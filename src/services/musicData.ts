@@ -1,0 +1,223 @@
+import { MusicStyle, PresetSample, SongWork } from '../types';
+
+export const MUSIC_STYLES: MusicStyle[] = [
+  {
+    id: 'rock',
+    name: '热血摇滚',
+    enName: 'ROCK',
+    description: '激情电吉他与澎湃重鼓点，释放内心情绪',
+    color: 'from-red-500/20 to-orange-500/10',
+    iconName: 'Flame',
+    bpm: 132,
+    scale: 'E Minor',
+  },
+  {
+    id: 'guofeng',
+    name: '东方国风',
+    enName: 'GUOFENG',
+    description: '古筝琵琶与五声音阶，诗意典雅悠远',
+    color: 'from-amber-500/20 to-yellow-500/10',
+    iconName: 'Scroll',
+    bpm: 82,
+    scale: 'D Yu / Chinese Pentatonic',
+  },
+  {
+    id: 'rap',
+    name: '律动说唱',
+    enName: 'RAP / HIP-HOP',
+    description: '重低音808与切分节奏，随性押韵流动',
+    color: 'from-purple-500/20 to-indigo-500/10',
+    iconName: 'Zap',
+    bpm: 95,
+    scale: 'F Minor',
+  },
+  {
+    id: 'folk',
+    name: '温暖民谣',
+    enName: 'FOLK',
+    description: '原木吉他与清澈旋律，娓娓道来的日常故事',
+    color: 'from-amber-500/20 to-orange-500/10',
+    iconName: 'Guitar',
+    bpm: 88,
+    scale: 'C Major',
+  },
+  {
+    id: 'pop',
+    name: '阳光流行',
+    enName: 'POP',
+    description: '抓耳副歌与明亮声线，活力欢快的小确幸',
+    color: 'from-emerald-500/20 to-teal-500/10',
+    iconName: 'Sun',
+    bpm: 116,
+    scale: 'G Major',
+  },
+  {
+    id: 'jazz',
+    name: '松弛爵士',
+    enName: 'JAZZ / LO-FI',
+    description: '复古电钢琴与慵懒蓝调和弦，深夜治愈',
+    color: 'from-blue-500/20 to-cyan-500/10',
+    iconName: 'Coffee',
+    bpm: 76,
+    scale: 'D Minor 7',
+  },
+  {
+    id: 'musicbox',
+    name: '治愈八音盒',
+    enName: 'MUSIC BOX',
+    description: '清脆纯真的叮咚音符，童真与温馨安眠',
+    color: 'from-pink-500/20 to-rose-500/10',
+    iconName: 'Sparkles',
+    bpm: 104,
+    scale: 'C Major',
+  },
+  {
+    id: 'edm',
+    name: '未来电子',
+    enName: 'EDM / SYNTH',
+    description: '梦幻合成器音浪与高能节拍，极具空间感',
+    color: 'from-teal-500/20 to-emerald-500/10',
+    iconName: 'Activity',
+    bpm: 128,
+    scale: 'A Minor',
+  },
+];
+
+export interface MoodPreset {
+  id: string;
+  name: string;
+  enName: string;
+  desc: string;
+}
+
+export const MOOD_PRESETS: MoodPreset[] = [
+  { id: 'healing', name: '治愈温暖', enName: 'HEALING', desc: '舒缓抚平焦躁，如春风拂面' },
+  { id: 'passionate', name: '激昂澎湃', enName: 'PASSION', desc: '充满力量与冲劲，高潮爆发' },
+  { id: 'romantic', name: '浪漫唯美', enName: 'ROMANTIC', desc: '轻甜细腻，诉说温柔心事' },
+  { id: 'nostalgic', name: '复古怀旧', enName: 'NOSTALGIA', desc: '岁月留痕，带有一丝胶片质感' },
+  { id: 'joyful', name: '欢快雀跃', enName: 'JOYFUL', desc: '脚步轻快，随时随地想跳舞' },
+];
+
+export interface TrackPreset {
+  id: string;
+  name: string;
+  enName: string;
+  desc: string;
+}
+
+export const TRACK_PRESETS: TrackPreset[] = [
+  { id: 'band', name: '丰满全乐队', enName: 'FULL BAND', desc: '主唱+和声+贝斯鼓组全套编曲' },
+  { id: 'guitar', name: '原声木吉他', enName: 'ACOUSTIC', desc: '不插电纯粹木吉他扫弦伴奏' },
+  { id: 'piano', name: '深情钢琴伴奏', enName: 'PIANO SOLO', desc: '黑白键流淌的唯美古典质感' },
+  { id: 'instrumental', name: '纯伴奏器乐', enName: 'INSTRUMENT', desc: '无AI人声，纯粹乐器演奏版' },
+];
+
+export const IDLE_DIALOGUES = [
+  '想到“这句必须做成歌”，按住红键试一试',
+  '旅行到了海边 “把这里的声音留下来”',
+  '哼两句调子、说句情话，AI 自动谱曲',
+  '录下窗外雨声、猫咪呼噜，还你一首专属歌',
+  '无论跑调还是随口唠叨，都是独一无二的旋律',
+];
+
+export const PRESET_SAMPLES: PresetSample[] = [
+  {
+    id: 'sample-hum',
+    name: '一段随口哼唱',
+    category: '个人创作',
+    tag: '哼唱旋律',
+    duration: 8,
+    audioWaveSeed: 42,
+    description: '“啦啦啦~ 随心哼出的一段欢快小调”',
+    sampleAudioTone: 'folk',
+  },
+  {
+    id: 'sample-rain',
+    name: '海边浪花与雨声',
+    category: '自然环境',
+    tag: '海边灵感',
+    duration: 12,
+    audioWaveSeed: 88,
+    description: '“海风拂过、浪花拍打沙滩的声音”',
+    sampleAudioTone: 'jazz',
+  },
+  {
+    id: 'sample-cat',
+    name: '小猫满足的呼噜声',
+    category: '萌宠声音',
+    tag: '治愈陪伴',
+    duration: 6,
+    audioWaveSeed: 105,
+    description: '“午后阳光里小猫舒服的呼噜声”',
+    sampleAudioTone: 'musicbox',
+  },
+  {
+    id: 'sample-cheer',
+    name: '热血喊麦念白',
+    category: '激情说唱',
+    tag: '律动念白',
+    duration: 7,
+    audioWaveSeed: 120,
+    description: '“出发！奔向山海，无畏前行！”',
+    sampleAudioTone: 'rock',
+  },
+];
+
+export const INITIAL_DEMO_WORKS: SongWork[] = [
+  {
+    id: 'work-demo-1',
+    userId: 'user-demo-me',
+    taskId: 'task-demo-1',
+    title: '海风吹过的八月',
+    styleName: '热血摇滚',
+    styleKey: 'rock',
+    coverUrl: 'https://images.unsplash.com/photo-1518495973542-4542c06a5843?w=600&auto=format&fit=crop&q=80',
+    audioUrl: '',
+    durationMs: 68000,
+    chorusStartSec: 18,
+    chorusEndSec: 43,
+    lyrics: [
+      '[00:00.00] 录音里的呼吸 变成了汹涌回响',
+      '[00:06.00] 这一句必须做成歌 留在心房',
+      '[00:12.00] 电吉他划破长夜 奔向自由方向',
+      '[00:18.00] 属于你的声音 就是最强乐章（副歌高潮）',
+      '[00:26.00] 把海边的浪花 写进青春的诗行',
+      '[00:34.00] 每一个音符 都在为你呐喊欢唱',
+      '[00:48.00] 乘风破浪 追逐无尽的晴朗',
+      '[00:58.00] 随风回荡 是你永恒的光芒',
+    ],
+    story: '由您在海边录制的声音提取动机，注入热血摇滚能量，电吉他与重鼓点交织出自由之声。',
+    inputDescription: '海浪原声 · 6秒',
+    createdAt: '2026-08-26 14:20',
+    isLiked: true,
+    sharesCount: 5,
+    moderationStatus: 'approved',
+  },
+  {
+    id: 'work-demo-2',
+    userId: 'user-demo-me',
+    taskId: 'task-demo-2',
+    title: '雨滴敲打青石板',
+    styleName: '东方国风',
+    styleKey: 'guofeng',
+    coverUrl: 'https://images.unsplash.com/photo-1519692933481-e162a57d6721?w=600&auto=format&fit=crop&q=80',
+    audioUrl: '',
+    durationMs: 65000,
+    chorusStartSec: 14,
+    chorusEndSec: 39,
+    lyrics: [
+      '[00:00.00] 雨落江南檐下 古筝清音流转',
+      '[00:07.00] 随口哼唱的小调 染了墨色微澜',
+      '[00:14.00] 琵琶声声慢 诉说岁月悠缓（副歌高潮）',
+      '[00:22.00] 这一刻的声音 留作一生清欢',
+      '[00:35.00] 烟雨朦胧处 墨香染了红笺',
+      '[00:48.00] 弦音虽已远 余韵长留心间',
+    ],
+    story: '捕捉雨天环境音，融入东方五声调式与古筝琵琶编曲，清幽典雅。',
+    inputDescription: '环境录音 · 10秒',
+    createdAt: '2026-08-25 18:30',
+    isLiked: false,
+    sharesCount: 2,
+    moderationStatus: 'approved',
+  },
+];
