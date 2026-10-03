@@ -47,7 +47,7 @@ export function isConfigured() {
 }
 
 function cfg() {
-  const base = process.env.MUREKA_BASE_URL || 'https://api.mureka.ai';
+  const base = process.env.MUREKA_BASE_URL || 'https://api.mureka.cn';
   const key = process.env.MUREKA_API_KEY;
   if (!key) {
     throw new Error('Mureka 未配置：请在 .env 设置 MUREKA_API_KEY（国内站为 platform.mureka.cn 申请的 key）');
@@ -252,7 +252,7 @@ export function describe() {
   return {
     name: 'mureka',
     vendor: '昆仑万维（境内主体，可申请算法备案材料）',
-    base: process.env.MUREKA_BASE_URL || 'https://api.mureka.ai',
+    base: process.env.MUREKA_BASE_URL || 'https://api.mureka.cn',
     model: process.env.MUREKA_MODEL || 'V7.6',
     pricePerSongCNY: 0.25,
     supportsAlignedLyrics: false,
