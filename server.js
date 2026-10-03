@@ -365,24 +365,34 @@ app.get('/api/v1/account/entries', async (req, res) => {
   res.json({ ok: true, entries: listEntries(owner, { limit }), audit: auditBalance(owner) });
 });
 
-// P0 · 付费入账（MVP 内测直通，仅接受白名单 SKU）。
-// ⚠️⚠️ 上线前必须替换为「微信支付回调 + 验签」，由服务端在支付成功后入账；
-//        否则任何客户端都能伪造「我付了钱」给自己充值，扣减服务端化也挡不住入账被刷。
+// 内测人工入账通道：正式环境默认关闭，避免客户端伪造充值。
+// 只有显式设置 ALLOW_INTERNAL_CREDIT=1 时才开放，且套餐与真实支付保持同一白名单。
 app.post('/api/v1/account/credit', async (req, res) => {
+  if (String(process.env.ALLOW_INTERNAL_CREDIT || '0') !== '1') {
+    return res.status(404).json({ error: '接口未开放', errorCode: 'NOT_AVAILABLE' });
+  }
   const owner = await userIdOf(req, res);
   if (!owner) return;
   const { sku } = req.body || {};
-  const PACK_CREDITS = { credits_5_tier1: 5, credits_30_tier2: 30 };
-  const credits = PACK_CREDITS[sku];
-  if (!credits) return res.status(400).json({ error: '未知套餐', errorCode: 'BAD_SKU' });
+  const PACKS = {
+    credits_7_tier1: { credits: 7, amountFen: 1290 },
+    credits_31_tier2: { credits: 31, amountFen: 3990 },
+  };
+  const pack = PACKS[sku];
+  if (!pack) return res.status(400).json({ error: '未知套餐', errorCode: 'BAD_SKU' });
 
-  // 内测直通也走订单：留下收款侧的痕迹，将来真支付只需换入账来源，账单格式不变
-  const order = await createOrder({ userId: owner, sku, amountFen: sku === 'credits_30_tier2' ? 3990 : 1290, credits, channel: 'internal' });
+  const order = await createOrder({
+    userId: owner,
+    sku,
+    amountFen: pack.amountFen,
+    credits: pack.credits,
+    channel: 'internal',
+  });
   if (order.ok) {
     await markPaid(order.order.outTradeNo, { amountFen: order.order.amountFen });
     await markCredited(order.order.outTradeNo);
   }
-  res.json(creditPaid(owner, credits, sku, { ref: order.order?.outTradeNo || '' }));
+  res.json(creditPaid(owner, pack.credits, sku, { ref: order.order?.outTradeNo || '' }));
 });
 
 // P0 · MV 消耗 1 次创作额度（服务端原子扣减，堵白拿）
