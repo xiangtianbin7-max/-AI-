@@ -8,11 +8,11 @@
  *
  * 录音：
  *   - Chromium/Edge 出 audio/webm;codecs=opus，Safari 回退 audio/mp4
- *   - 停止后解码读出**真实时长**，供 5–15s 钳制校验
+ *   - 停止后解码读出**真实时长**，供 5–30s 钳制校验（8–15s 为最佳采样区间）
  *   - 麦克风不可用时合成一段 WAV 哼鸣兜底，保证链路仍可跑通
  */
 
-import { MAX_RECORD_SEC, MIN_RECORD_SEC, resolveAudioUrl } from './api';
+import { IDEAL_RECORD_MAX_SEC, IDEAL_RECORD_MIN_SEC, MAX_RECORD_SEC, MIN_RECORD_SEC, resolveAudioUrl } from './api';
 
 export interface PlayTarget {
   /** 真实音频地址；有值则走真实播放 */
@@ -128,7 +128,7 @@ class AudioEngine {
   /**
    * 停止录音。返回真实 Blob、可播 URL 与**解码出的真实时长**。
    * 只有在「麦克风不可用 / 没录到任何数据」时才用合成 WAV 兜底（isFallback = true）；
-   * 录到但太短的片段会如实返回，交给 UI 按 5–15s 规则拦截。
+   * 录到但太短的片段会如实返回，交给 UI 按 5–30s 规则拦截。
    */
   stopRecording(): Promise<{ blob: Blob; url: string; durationMs: number; isFallback: boolean }> {
     const elapsedMs = this.recordStartedAt ? performance.now() - this.recordStartedAt : 0;
@@ -631,5 +631,5 @@ class AudioEngine {
   }
 }
 
-export { MAX_RECORD_SEC, MIN_RECORD_SEC };
+export { IDEAL_RECORD_MAX_SEC, IDEAL_RECORD_MIN_SEC, MAX_RECORD_SEC, MIN_RECORD_SEC };
 export const audioEngine = new AudioEngine();
