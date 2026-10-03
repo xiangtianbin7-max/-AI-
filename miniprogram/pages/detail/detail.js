@@ -6,6 +6,7 @@ Page({
     jobId: '',
     workId: '',
     title: '未命名',
+    inputDescription: '这段声音',
     playing: false,
 
     // 一次创作交付 A/B 两首；songIndex 0=A 面，1=B 面。
@@ -57,8 +58,11 @@ Page({
 
   // 微信好友/群：分享当前正在听的 A 面或 B 面，落地仍回这个作品页。
   onShareAppMessage() {
+    const source = this.data.inputDescription && this.data.inputDescription !== '这段声音'
+      ? this.data.inputDescription
+      : '刚才随手录的声音';
     return {
-      title: 'AI 生成 · ' + this.data.title + ' · ' + this.data.sideLabel,
+      title: '我把' + source + '做成了两首歌 · 听听' + (this.data.songIndex === 0 ? 'A面' : 'B面'),
       path:
         '/pages/detail/detail?jobId=' + encodeURIComponent(this.data.jobId) +
         '&side=' + this.data.songIndex,
@@ -90,6 +94,7 @@ Page({
     this.setData({
       songs,
       songCount: songs.length,
+      inputDescription: job.inputDescription || job.prompt || '这段声音',
       lyricLines,
       createdText: fmt.fromNow(job.createdAt || job.updatedAt),
       error: '',
@@ -278,5 +283,9 @@ Page({
         '&workId=' + encodeURIComponent(this.data.workId) +
         '&side=' + this.data.songIndex,
     });
+  },
+
+  goRecord() {
+    wx.switchTab({ url: '/pages/index/index' });
   },
 });
