@@ -494,6 +494,107 @@ app.post('/api/v1/upload', cheapGuard('session'), express.raw({ type: () => true
   }
 });
 
+// 录音完成后的真实声音预分析：给三个实体旋钮提供“AI推荐落点”。
+//
+// 这一步会真实调用一次 Qwen Omni，但返回一个绑定“用户 + 原始音频哈希”的服务端签名票据。
+// 用户随后点“生成”时，/api/v1/generate 校验票据后直接复用分析结果，避免重复调用 Qwen。
+// 失败时前端可以退回“随机灵感”，不影响正式生成链路。
+app.post('/api/v1/audio/analyze', async (req, res) => {
+  try {
+    const gate = guardCheap(clientIp(req), {
+      limit: Number(process.env.RISK_AUDIO_ANALYZE_PER_MIN) || 12,
+      rule: 'audio-analyze',
+    });
+    if (!gate.allowed) {
+      res.setHeader('Retry-After', String(gate.retryAfterSec));
+      return res.status(429).json({
+        error: gate.message,
+        errorCode: gate.code,
+        retryAfterSec: gate.retryAfterSec,
+      });
+    }
+
+    if (isOverDailyLimit(getDailyLimitFen())) {
+      return res.status(429).json({
+        error: '今日上游成本已达安全上限，暂不进行声音预分析；仍可直接生成',
+        errorCode: 'DAILY_COST_LIMIT_EXCEEDED',
+      });
+    }
+
+    const { audio, mimeType, deviceId, userId } = req.body || {};
+    if (!audio) {
+      return res.status(400).json({ error: 'audio(base64) 不能为空', errorCode: 'BAD_REQUEST' });
+    }
+
+    const ident = resolveRequestIdentity(req);
+    if (ident.via === 'none') {
+      return res.status(401).json({
+        error: '需要登录凭据',
+        errorCode: 'UNAUTHORIZED',
+        reason: ident.reason || 'missing_token',
+      });
+    }
+
+    let ownerId = '';
+    if (ident.via === 'token') {
+      ownerId = ident.userId;
+    } else {
+      const did = String(deviceId || userId || '').trim();
+      const resolved = await resolveUserId(did);
+      ownerId = resolved.ok ? resolved.userId : String(userId || deviceId || 'anonymous');
+    }
+
+    const buffer = Buffer.from(String(audio), 'base64');
+    if (!buffer.length) {
+      return res.status(400).json({ error: '音频为空', errorCode: 'BAD_AUDIO' });
+    }
+
+    const inputMedia = await checkMedia({
+      buffer,
+      mimeType: mimeType || 'audio/webm',
+      kind: 'audio',
+      scene: 'input:audio:preflight',
+    });
+    if (inputMedia.action === 'block') {
+      return res.status(400).json({
+        error: '上传的音频未通过内容检测，请更换素材后重试',
+        errorCode: 'INPUT_AUDIO_BLOCKED',
+      });
+    }
+
+    const { buffer: wav, format } = await toWav16k(buffer, mimeType || 'audio/webm');
+    const startedAt = Date.now();
+    const analysis = await analyzeAudio({ base64: wav.toString('base64'), format });
+    recordCost({
+      provider: 'qwen-omni',
+      action: 'audio_preanalyze',
+      amountFen: TEXT_MODEL_COST_FEN,
+      userId: ownerId,
+      latencyMs: Date.now() - startedAt,
+      ok: true,
+    });
+
+    const analysisTicket = issueAnalysisTicket({
+      analysis,
+      audioBuffer: buffer,
+      userId: ownerId,
+    });
+
+    return res.json({
+      ok: true,
+      analysis,
+      analysisTicket,
+      moderationStatus: inputMedia.action === 'review' ? 'pending' : 'approved',
+    });
+  } catch (e) {
+    logWarn('[audio/analyze]', e?.message || String(e));
+    return res.status(502).json({
+      error: '声音分析暂时不可用，可继续使用随机灵感或直接生成',
+      errorCode: 'AUDIO_ANALYSIS_FAILED',
+    });
+  }
+});
+
 // 微信支付 · 支付配置状态（前端据此判断「真实支付可用 / 未配置」）
 app.get('/api/v1/wxpay/status', (req, res) => {
   res.json(getWxpayConfig());
