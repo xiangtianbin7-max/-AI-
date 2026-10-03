@@ -1090,32 +1090,23 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
             {/* AI Perception Badge */}
             {isAiAnalyzingKnobs && (
               <span className="absolute top-1.5 right-1.5 flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00FF66] opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#00FF66]" />
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#7AA57B] opacity-40" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#7AA57B]" />
               </span>
             )}
             {/* Knob Outer Concave Dish Well with Chamfered Rim */}
             <div className={`relative w-16 h-16 sm:w-18 sm:h-18 rounded-full concave-well flex items-center justify-center border border-[#383C42] group-hover:scale-102 transition-transform ${
-              isAiAnalyzingKnobs ? 'shadow-[0_0_12px_rgba(0,255,102,0.4)]' : ''
+              isAiAnalyzingKnobs ? 'ring-1 ring-[#75A878]/45' : ''
             }`}>
-              {/* Cylindrical Raised Dial Cap */}
-              <div className="w-13 h-13 sm:w-15 sm:h-15 rounded-full hardware-knob-dial flex items-center justify-center relative border border-[#5A5E64]">
-                {/* Inner Dial Center Ring */}
-                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full hardware-knob-cap flex items-center justify-center">
-                  {/* Rotating Indicator Needle with Recessed Jewel Lens */}
-                  <div
-                    className="w-full h-full relative transition-transform duration-200 ease-out"
-                    style={{
-                      transform: `rotate(${getKnobAngle(selectedStyleIndex, MUSIC_STYLES.length)}deg)`,
-                    }}
-                  >
-                    {/* Glowing Precision Indicator Lens */}
-                    <div className="absolute top-1 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full led-jewel-bezel flex items-center justify-center p-[0.5px]">
-                      <span className={`w-1.5 h-1.5 rounded-full bg-[#FF4500] shadow-[0_0_6px_#FF4500] ${
-                        isAiAnalyzingKnobs ? 'animate-pulse bg-[#00FF66] shadow-[0_0_8px_#00FF66]' : ''
-                      }`} />
-                    </div>
-                  </div>
+              {/* One-piece machined aluminum dial */}
+              <div className="w-13 h-13 sm:w-15 sm:h-15 rounded-full hardware-knob-dial relative border border-[#666A6E]">
+                <div
+                  className="absolute inset-0 transition-transform duration-200 ease-out"
+                  style={{ transform: `rotate(${getKnobAngle(selectedStyleIndex, MUSIC_STYLES.length)}deg)` }}
+                >
+                  <span className={`absolute top-1.5 left-1/2 -translate-x-1/2 hardware-knob-indicator ${
+                    isAiAnalyzingKnobs ? 'bg-[#75A878]' : ''
+                  }`} />
                 </div>
               </div>
             </div>
@@ -1137,27 +1128,21 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
           >
             {isAiAnalyzingKnobs && (
               <span className="absolute top-1.5 right-1.5 flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00FF66] opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#00FF66]" />
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#7AA57B] opacity-40" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#7AA57B]" />
               </span>
             )}
             <div className={`relative w-16 h-16 sm:w-18 sm:h-18 rounded-full concave-well flex items-center justify-center border border-[#383C42] group-hover:scale-102 transition-transform ${
-              isAiAnalyzingKnobs ? 'shadow-[0_0_12px_rgba(0,255,102,0.4)]' : ''
+              isAiAnalyzingKnobs ? 'ring-1 ring-[#75A878]/45' : ''
             }`}>
-              <div className="w-13 h-13 sm:w-15 sm:h-15 rounded-full hardware-knob-dial flex items-center justify-center relative border border-[#5A5E64]">
-                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full hardware-knob-cap flex items-center justify-center">
-                  <div
-                    className="w-full h-full relative transition-transform duration-200 ease-out"
-                    style={{
-                      transform: `rotate(${getKnobAngle(selectedMoodIndex, MOOD_PRESETS.length)}deg)`,
-                    }}
-                  >
-                    <div className="absolute top-1 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full led-jewel-bezel flex items-center justify-center p-[0.5px]">
-                      <span className={`w-1.5 h-1.5 rounded-full bg-[#FF4500] shadow-[0_0_6px_#FF4500] ${
-                        isAiAnalyzingKnobs ? 'animate-pulse bg-[#00FF66] shadow-[0_0_8px_#00FF66]' : ''
-                      }`} />
-                    </div>
-                  </div>
+              <div className="w-13 h-13 sm:w-15 sm:h-15 rounded-full hardware-knob-dial relative border border-[#666A6E]">
+                <div
+                  className="absolute inset-0 transition-transform duration-200 ease-out"
+                  style={{ transform: `rotate(${getKnobAngle(selectedMoodIndex, MOOD_PRESETS.length)}deg)` }}
+                >
+                  <span className={`absolute top-1.5 left-1/2 -translate-x-1/2 hardware-knob-indicator ${
+                    isAiAnalyzingKnobs ? 'bg-[#75A878]' : ''
+                  }`} />
                 </div>
               </div>
             </div>
@@ -1178,27 +1163,21 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
           >
             {isAiAnalyzingKnobs && (
               <span className="absolute top-1.5 right-1.5 flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00FF66] opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#00FF66]" />
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#7AA57B] opacity-40" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#7AA57B]" />
               </span>
             )}
             <div className={`relative w-16 h-16 sm:w-18 sm:h-18 rounded-full concave-well flex items-center justify-center border border-[#383C42] group-hover:scale-102 transition-transform ${
-              isAiAnalyzingKnobs ? 'shadow-[0_0_12px_rgba(0,255,102,0.4)]' : ''
+              isAiAnalyzingKnobs ? 'ring-1 ring-[#75A878]/45' : ''
             }`}>
-              <div className="w-13 h-13 sm:w-15 sm:h-15 rounded-full hardware-knob-dial flex items-center justify-center relative border border-[#5A5E64]">
-                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full hardware-knob-cap flex items-center justify-center">
-                  <div
-                    className="w-full h-full relative transition-transform duration-200 ease-out"
-                    style={{
-                      transform: `rotate(${getKnobAngle(selectedTrackIndex, TRACK_PRESETS.length)}deg)`,
-                    }}
-                  >
-                    <div className="absolute top-1 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full led-jewel-bezel flex items-center justify-center p-[0.5px]">
-                      <span className={`w-1.5 h-1.5 rounded-full bg-[#FF4500] shadow-[0_0_6px_#FF4500] ${
-                        isAiAnalyzingKnobs ? 'animate-pulse bg-[#00FF66] shadow-[0_0_8px_#00FF66]' : ''
-                      }`} />
-                    </div>
-                  </div>
+              <div className="w-13 h-13 sm:w-15 sm:h-15 rounded-full hardware-knob-dial relative border border-[#666A6E]">
+                <div
+                  className="absolute inset-0 transition-transform duration-200 ease-out"
+                  style={{ transform: `rotate(${getKnobAngle(selectedTrackIndex, TRACK_PRESETS.length)}deg)` }}
+                >
+                  <span className={`absolute top-1.5 left-1/2 -translate-x-1/2 hardware-knob-indicator ${
+                    isAiAnalyzingKnobs ? 'bg-[#75A878]' : ''
+                  }`} />
                 </div>
               </div>
             </div>
