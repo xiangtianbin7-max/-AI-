@@ -6,13 +6,37 @@
     <view class="quota__label hl-muted">剩余创作次数</view>
   </view>
 
-  <!-- 充值：iOS 上整块不渲染（虚拟支付红线：连按钮和价格都不能出现） -->
+  <!-- 充值：用户主动进入“我的”后再展示套餐，不在首次创作前制造价格锚点 -->
   <view wx:if="{{canShowPurchase}}" class="hl-panel hl-panel--metal buy">
-    <view class="hl-title">补充额度</view>
+    <view class="hl-title">补充创作次数</view>
     <view class="hl-dim buy__note">
-      {{wxpayReady ? '通过微信支付购买创作次数' : '支付通道配置中，内测期间由运营发放'}}
+      {{wxpayReady ? '一次创作交付 A/B 两首完整歌，并各自包含高光分享版' : '支付通道配置中，内测期间由运营发放'}}
     </view>
-    <view class="hl-btn hl-btn--ghost" bindtap="goBuy">了解套餐</view>
+
+    <view class="buy__packs">
+      <view
+        wx:for="{{packages}}"
+        wx:key="sku"
+        class="pack {{item.sku === 'credits_31_tier2' ? 'pack--value' : ''}}"
+      >
+        <view class="pack__main">
+          <view class="pack__top">
+            <text class="pack__title">{{item.title}}</text>
+            <text class="pack__tag">{{item.tag}}</text>
+          </view>
+          <view class="pack__note">{{item.note}}</view>
+        </view>
+        <view
+          class="pack__buy {{payingSku ? 'pack__buy--busy' : ''}}"
+          data-sku="{{item.sku}}"
+          bindtap="goBuy"
+        >
+          <text class="pack__currency">¥</text>
+          <text class="pack__price">{{item.price}}</text>
+          <text class="pack__cta">{{payingSku === item.sku ? '支付中' : '购买'}}</text>
+        </view>
+      </view>
+    </view>
   </view>
 
   <!-- 合规信息：提审与备案都要求可查 -->
