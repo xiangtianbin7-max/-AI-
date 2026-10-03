@@ -179,7 +179,6 @@ function analyzeAudio({ audioId, mimeType }) {
       mimeType: mimeType || 'audio/mpeg',
       deviceId: session.getDeviceId(),
       userId: session.getUserId(),
-      analysisTicket: analysisTicket || '',
     },
     timeout: 60000,
   });
@@ -201,6 +200,7 @@ function generate({ audioId, mimeType, knobs, idemKey, analysisTicket }) {
       knobs: knobs || {},
       deviceId: session.getDeviceId(),
       userId: session.getUserId(),
+      analysisTicket: analysisTicket || '',
     },
     timeout: 60000,
   });
