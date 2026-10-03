@@ -521,9 +521,9 @@ app.post('/api/v1/audio/analyze', async (req, res) => {
       });
     }
 
-    const { audio, mimeType, deviceId, userId } = req.body || {};
-    if (!audio) {
-      return res.status(400).json({ error: 'audio(base64) 不能为空', errorCode: 'BAD_REQUEST' });
+    const { audio, audioId, mimeType, deviceId, userId } = req.body || {};
+    if (!audio && !audioId) {
+      return res.status(400).json({ error: 'audio(base64) 或 audioId 不能为空', errorCode: 'BAD_REQUEST' });
     }
 
     const ident = resolveRequestIdentity(req);
@@ -544,14 +544,25 @@ app.post('/api/v1/audio/analyze', async (req, res) => {
       ownerId = resolved.ok ? resolved.userId : String(userId || deviceId || 'anonymous');
     }
 
-    const buffer = Buffer.from(String(audio), 'base64');
-    if (!buffer.length) {
+    let buffer;
+    let actualMime = mimeType || 'audio/webm';
+    if (audioId && !audio) {
+      const up = await readUpload(audioId);
+      if (!up.ok) {
+        return res.status(400).json({ error: up.error, errorCode: 'BAD_UPLOAD', reason: up.reason });
+      }
+      buffer = up.bytes;
+      actualMime = up.meta?.mimeType || actualMime;
+    } else {
+      buffer = Buffer.from(String(audio), 'base64');
+    }
+    if (!buffer?.length) {
       return res.status(400).json({ error: '音频为空', errorCode: 'BAD_AUDIO' });
     }
 
     const inputMedia = await checkMedia({
       buffer,
-      mimeType: mimeType || 'audio/webm',
+      mimeType: actualMime,
       kind: 'audio',
       scene: 'input:audio:preflight',
     });
@@ -562,7 +573,7 @@ app.post('/api/v1/audio/analyze', async (req, res) => {
       });
     }
 
-    const { buffer: wav, format } = await toWav16k(buffer, mimeType || 'audio/webm');
+    const { buffer: wav, format } = await toWav16k(buffer, actualMime);
     const startedAt = Date.now();
     const analysis = await analyzeAudio({ base64: wav.toString('base64'), format });
     recordCost({
