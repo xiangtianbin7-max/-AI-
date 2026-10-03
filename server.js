@@ -679,7 +679,7 @@ app.post('/api/v1/generate', async (req, res) => {
   /** @type {{key:string,userId:string}|null} */
   let idem = null;
   try {
-    const { audio, mimeType, knobs, deviceId, userId, audioId } = req.body || {};
+    const { audio, mimeType, knobs, deviceId, userId, audioId, analysisTicket } = req.body || {};
     if (!audio && !audioId) {
       return res.status(400).json({ error: 'audio(base64) 或 audioId 不能为空', errorCode: 'BAD_REQUEST' });
     }
@@ -747,6 +747,21 @@ app.post('/api/v1/generate', async (req, res) => {
       return res.status(400).json({ error: 'audio(base64) 不能为空', errorCode: 'BAD_REQUEST' });
     }
 
+    // 录音结束时若已经做过真实声音预分析，就校验“用户 + 音频哈希 + HMAC”票据并复用。
+    // 票据失效/不匹配时不报错：直接让 pipeline 正常再分析一次，保证生成可用性。
+    let preAnalysis = null;
+    if (analysisTicket) {
+      const verified = verifyAnalysisTicket(analysisTicket, {
+        audioBuffer: Buffer.from(String(audioBase64), 'base64'),
+        userId: ownerId,
+      });
+      if (verified.ok) {
+        preAnalysis = verified.analysis;
+      } else {
+        logWarn('analysis_ticket_rejected', { userId: ownerId, reason: verified.reason });
+      }
+    }
+
     // R3：风控闸门 —— **必须在 startPipeline 之前**。
     // 放在这里的意义：被限流的请求一次上游调用都不会发生，拒绝成本为 0。
     const ip = clientIp(req);
@@ -798,6 +813,7 @@ app.post('/api/v1/generate', async (req, res) => {
       audioBase64,
       mimeType: audioMime,
       knobs,
+      preAnalysis,
       userId: ownerId,
       deviceId: devId,
       jobId,
