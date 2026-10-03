@@ -1,0 +1,25 @@
+{
+  "desc": "作品详情页带 jobId 参数，不做索引（内容为用户私有，索引无意义且可能泄漏）",
+  "rules": [
+    {
+      "action": "allow",
+      "page": "pages/index/index"
+    },
+    {
+      "action": "allow",
+      "page": "pages/works/works"
+    },
+    {
+      "action": "disallow",
+      "page": "pages/detail/detail"
+    },
+    {
+      "action": "disallow",
+      "page": "pages/generating/generating"
+    },
+    {
+      "action": "disallow",
+      "page": "pages/mine/mine"
+    }
+  ]
+}

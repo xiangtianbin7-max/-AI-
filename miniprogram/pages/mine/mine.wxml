@@ -1,0 +1,77 @@
+<view class="page">
+
+  <!-- 额度 -->
+  <view class="hl-panel hl-panel--crt quota">
+    <view class="quota__num">{{remaining}}</view>
+    <view class="quota__label hl-muted">剩余创作次数</view>
+  </view>
+
+  <!-- 充值：iOS 上整块不渲染（虚拟支付红线：连按钮和价格都不能出现） -->
+  <view wx:if="{{canShowPurchase}}" class="hl-panel hl-panel--metal buy">
+    <view class="hl-title">补充额度</view>
+    <view class="hl-dim buy__note">
+      {{wxpayReady ? '通过微信支付购买创作次数' : '支付通道配置中，内测期间由运营发放'}}
+    </view>
+    <view class="hl-btn hl-btn--ghost" bindtap="goBuy">了解套餐</view>
+  </view>
+
+  <!-- 合规信息：提审与备案都要求可查 -->
+  <view class="hl-panel hl-panel--metal legal">
+    <view class="hl-title">关于</view>
+
+    <view class="legal__row">
+      <text class="legal__k hl-dim">内容标识</text>
+      <view class="legal__v"><ai-badge short="{{true}}" /></view>
+    </view>
+
+    <view class="legal__block">
+      <text class="hl-dim">本应用歌曲与歌词均由 AI 生成，已按法规显著标识。算法备案信息：</text>
+      <view wx:for="{{aiProviders}}" wx:key="*this" class="legal__line hl-dim">{{item}}</view>
+    </view>
+
+    <view wx:if="{{icp}}" class="legal__row" bindtap="copyIcp">
+      <text class="legal__k hl-dim">ICP 备案</text>
+      <text class="legal__v">{{icp}}</text>
+    </view>
+
+    <view class="legal__row" bindtap="goPrivacy">
+      <text class="legal__k hl-dim">隐私政策</text>
+      <text class="legal__v legal__link">查看 ›</text>
+    </view>
+  </view>
+
+  <!-- 资金安全承诺：对齐网页 CreditsPage -->
+  <view class="hl-panel hl-panel--metal promise">
+    <view class="hl-title">平台体验与资金安全承诺</view>
+    <view class="promise__item">
+      <view class="promise__badge">✓</view>
+      <view class="promise__txt"><text class="strong">生成失败全额秒退</text>：若网络中断、AI 生成异常或审核未通过，预占额度自动退回。</view>
+    </view>
+    <view class="promise__item">
+      <view class="promise__badge">✓</view>
+      <view class="promise__txt"><text class="strong">纯净无广告</text>：绝不为了赠送次数插入任何开屏或激励视频广告。</view>
+    </view>
+    <view class="promise__item">
+      <view class="promise__badge">✓</view>
+      <view class="promise__txt"><text class="strong">永久有效</text>：购买的次数不过期，随心随时创作。</view>
+    </view>
+  </view>
+
+  <!-- 额度变动明细：对齐网页 CreditsPage 的"额度变动明细记录" -->
+  <view class="hl-panel hl-panel--metal ledger">
+    <view class="hl-title">额度变动明细记录</view>
+
+    <view wx:if="{{ledger.length === 0}}" class="ledger__empty hl-dim">暂无明细</view>
+
+    <view wx:else class="ledger__list">
+      <view wx:for="{{ledger}}" wx:key="id" class="ledger__row">
+        <view class="ledger__main">
+          <view class="ledger__reason">{{item.reason}}</view>
+          <view class="ledger__time hl-dim">{{item.createdText}}</view>
+        </view>
+        <view class="ledger__amt {{item.amount > 0 ? 'ledger__amt--plus' : ''}}">{{item.amount > 0 ? '+' : ''}}{{item.amount}} 次</view>
+      </view>
+    </view>
+  </view>
+
+</view>

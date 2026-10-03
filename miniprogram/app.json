@@ -1,0 +1,48 @@
+{
+  "pages": [
+    "pages/index/index",
+    "pages/generating/generating",
+    "pages/detail/detail",
+    "pages/works/works",
+    "pages/mine/mine",
+    "pages/share/share",
+    "pages/mv/mv",
+    "pages/privacy/privacy"
+  ],
+  "window": {
+    "backgroundTextStyle": "light",
+    "navigationBarBackgroundColor": "#0C0E10",
+    "navigationBarTitleText": "哼两句成歌",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#0C0E10"
+  },
+  "tabBar": {
+    "color": "#8A9096",
+    "selectedColor": "#00E0A8",
+    "backgroundColor": "#101314",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/index/index",
+        "text": "创作"
+      },
+      {
+        "pagePath": "pages/works/works",
+        "text": "作品"
+      },
+      {
+        "pagePath": "pages/mine/mine",
+        "text": "我的"
+      }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json",
+  "requiredPrivateInfos": [],
+  "permission": {
+    "scope.record": {
+      "desc": "用于录制你的哼唱，交给 AI 生成一首完整的歌"
+    }
+  },
+  "lazyCodeLoading": "requiredComponents"
+}

@@ -1,0 +1,149 @@
+.page {
+  padding: 32rpx;
+}
+
+.head {
+  padding: 32rpx;
+}
+
+.head__row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.head__title {
+  flex: 1;
+  min-width: 0;
+  word-break: break-all;
+}
+
+.head__input {
+  flex: 1;
+  min-width: 0;
+  font-size: 34rpx;
+  color: #ecf0f1;
+  border-bottom: 2rpx solid #00ff66;
+  padding: 4rpx 0;
+}
+
+.head__ph {
+  color: #6b767a;
+}
+
+.head__edit {
+  flex-shrink: 0;
+  padding: 8rpx 20rpx;
+  border-radius: 999rpx;
+  border: 2rpx solid #353b3d;
+  background: #1d2224;
+  color: #b2bec3;
+  font-size: 24rpx;
+}
+
+.head__edit--ok {
+  border-color: #00b894;
+  color: #00e0a8;
+}
+
+.head__meta {
+  margin-top: 10rpx;
+}
+
+.head__badge {
+  margin-top: 20rpx;
+}
+
+/* 播放器：CRT 屏 */
+.player {
+  margin-top: 24rpx;
+  padding: 36rpx 32rpx 40rpx;
+}
+
+.variants {
+  display: flex;
+  gap: 16rpx;
+  justify-content: center;
+  margin-bottom: 36rpx;
+}
+
+.chip {
+  padding: 12rpx 32rpx;
+  border-radius: 999rpx;
+  border: 2rpx solid #353b3d;
+  background: #1d2224;
+  color: #b2bec3;
+  font-size: 26rpx;
+}
+
+.chip--on {
+  background: rgba(0, 184, 148, 0.15);
+  border-color: #00e0a8;
+  color: #00ff66;
+  text-shadow: 0 0 10rpx rgba(0, 255, 102, 0.5);
+}
+
+/* 播放钮：荧光宝石 */
+.play {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20rpx;
+  color: #f5f6f7;
+}
+
+.play__icon {
+  width: 132rpx;
+  height: 132rpx;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #00e8ac 0%, #00b894 60%, #008f72 100%);
+  color: #062018;
+  font-size: 40rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 26rpx rgba(0, 255, 102, 0.45),
+    inset 0 2rpx 3rpx rgba(255, 255, 255, 0.5), inset 0 -3rpx 6rpx rgba(0, 0, 0, 0.35);
+}
+
+.play__icon:active {
+  transform: translateY(3rpx);
+  box-shadow: 0 0 14rpx rgba(0, 255, 102, 0.4), inset 0 3rpx 6rpx rgba(0, 0, 0, 0.3);
+}
+
+.lyrics {
+  margin-top: 24rpx;
+  padding: 32rpx;
+}
+
+.lyrics__body {
+  margin-top: 20rpx;
+}
+
+.lyrics__line {
+  padding: 10rpx 0;
+  color: #dfe6e9;
+  font-size: 28rpx;
+  line-height: 1.8;
+}
+
+.ops {
+  display: flex;
+  gap: 20rpx;
+  margin-top: 32rpx;
+}
+
+.ops > view {
+  flex: 1;
+}
+
+.foot {
+  margin-top: 40rpx;
+  text-align: center;
+}
+
+.link {
+  color: #00e0a8;
+  margin-left: 12rpx;
+}

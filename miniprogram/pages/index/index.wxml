@@ -1,0 +1,85 @@
+<view class="page">
+
+  <!-- 录音台 -->
+  <view class="deck hl-panel hl-panel--crt">
+    <view class="deck__meter">
+      <block wx:for="{{12}}" wx:key="*this">
+        <view class="bar {{recording && index < (seconds % 12) + 3 ? 'bar--on' : ''}}"></view>
+      </block>
+    </view>
+
+    <view class="deck__time">{{seconds}}s</view>
+
+    <view class="deck__hint hl-dim">
+      {{recording ? '松开结束' : (hasTake ? '可以提交了' : '按住下面的圆钮，哼一段旋律')}}
+    </view>
+
+    <view
+      class="rec-btn {{recording ? 'rec-btn--on' : ''}}"
+      bindtouchstart="startRecord"
+      bindtouchend="stopRecord"
+      bindtouchcancel="stopRecord"
+      hover-class="none"
+    >
+      <view class="rec-btn__inner"></view>
+    </view>
+  </view>
+
+  <!-- 录完后的复核 -->
+  <view wx:if="{{hasTake}}" class="hl-panel hl-panel--metal form">
+    <view class="hl-title">确认您的声音片段</view>
+    <view class="hl-dim form__hint">听听刚才录下的声音，确认无误即可生成完整歌曲</view>
+
+    <!-- 试听 + 重录 -->
+    <view class="review__row">
+      <view class="hl-btn hl-btn--ghost review__play {{playing ? 'is-on' : ''}}" bindtap="togglePlay">
+        {{playing ? '暂停试听' : '▶ 试听录音'}}{{durationSec}}s
+      </view>
+      <view class="hl-btn hl-btn--ghost" bindtap="retake">重录</view>
+    </view>
+
+    <!-- 期望曲风：对齐网页端预设网格 -->
+    <view class="hl-dim form__label">期望曲风</view>
+    <view class="style-grid">
+      <view
+        wx:for="{{styles}}"
+        wx:key="id"
+        class="style-cell {{selectedStyle === item.id ? 'style-cell--on' : ''}}"
+        data-id="{{item.id}}"
+        bindtap="selectStyle"
+      >
+        <view class="style-cell__name">{{item.name}}</view>
+        <view class="style-cell__desc">{{item.description}}</view>
+      </view>
+    </view>
+
+    <input
+      class="field"
+      placeholder="情绪：例如 深夜、释然（可留空）"
+      placeholder-class="ph"
+      value="{{moodText}}"
+      bindinput="onMoodInput"
+      maxlength="60"
+    />
+    <input
+      class="field"
+      placeholder="歌名（可留空）"
+      placeholder-class="ph"
+      value="{{title}}"
+      bindinput="onTitleInput"
+      maxlength="30"
+    />
+
+    <view class="actions">
+      <view class="hl-btn {{busy ? 'is-disabled' : ''}}" bindtap="submit">
+        {{busy ? '处理中…' : '生成一首'}}
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{tip}}" class="tip hl-muted">{{tip}}</view>
+
+  <view class="foot hl-dim">
+    录 {{maxSec}} 秒以内。你的声音只用于这一次生成，不会被别人听到。
+  </view>
+</view>

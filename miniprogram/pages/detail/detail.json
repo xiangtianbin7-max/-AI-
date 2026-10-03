@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "作品",
+  "usingComponents": {
+    "ai-badge": "/components/ai-badge/ai-badge"
+  }
+}

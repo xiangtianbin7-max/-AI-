@@ -1,0 +1,40 @@
+<view class="page">
+
+  <view wx:if="{{loading}}" class="hl-empty">加载中…</view>
+  <view wx:elif="{{error}}" class="hl-empty">{{error}}</view>
+
+  <view wx:elif="{{list.length === 0}}" class="hl-empty">
+    <view>还没有作品</view>
+    <view class="hl-btn" bindtap="goCreate">去录一段</view>
+  </view>
+
+  <view wx:else class="list">
+    <view
+      wx:for="{{list}}"
+      wx:key="id"
+      class="item hl-panel"
+      data-job="{{item.jobId}}"
+      bindtap="open"
+    >
+      <view class="item__main">
+        <view class="item__title">{{item.title}}</view>
+        <view class="item__meta hl-dim">{{item.createdText}}</view>
+        <!-- 库列表每条都要带 AI 标注：合规要求「每一条内容」都可识别 -->
+        <view class="item__badge">
+          <ai-badge short="{{true}}" />
+        </view>
+      </view>
+
+      <view class="item__ops">
+        <view
+          class="op {{item.starred ? 'op--on' : ''}}"
+          data-id="{{item.id}}"
+          data-star="{{item.starred}}"
+          catchtap="toggleStar"
+        >{{item.starred ? '★' : '☆'}}</view>
+        <view class="op op--del" data-id="{{item.id}}" catchtap="remove">删</view>
+      </view>
+    </view>
+  </view>
+
+</view>

@@ -1,0 +1,33 @@
+<view class="page">
+
+  <view class="head">
+    <view class="head__title">隐私承诺与数据安全规范</view>
+    <view class="head__sub hl-dim">哼两句成歌 · 保护每一次发声</view>
+  </view>
+
+  <view class="hl-panel hl-panel--metal card">
+    <view class="card__title">🎙️ 麦克风与声音数据保护</view>
+    <view class="card__p hl-dim">• 麦克风权限仅在您<text class="strong">主动按住或点击录音</text>时调用，绝不在后台静默监听或搜集环境音。</view>
+    <view class="card__p hl-dim">• 您的录音片段仅用于本次 AI 音乐旋律提取与词曲创作，<text class="strong">绝不用于未授权的大模型训练或第三方声音库兜售</text>。</view>
+  </view>
+
+  <view class="hl-panel hl-panel--metal card">
+    <view class="card__title">🛡️ 作品归属与私密性保障</view>
+    <view class="card__p hl-dim">• <text class="strong">默认仅自己可见</text>：所有生成的歌曲默认保存在您的个人作品库中，只有在您主动点击微信分享后，持有有效分享链接的好友方可访问。</view>
+    <view class="card__p hl-dim">• <text class="strong">无听觉水印</text>：原始音频与生成的成品歌曲均不嵌入听觉水印，保留纯净音乐品质。</view>
+  </view>
+
+  <view class="hl-panel hl-panel--metal card">
+    <view class="card__title">⚠️ 内容合规与边界规范</view>
+    <view class="card__p hl-dim">• 严禁录制或生成包含违法违规、侵犯他人隐私、未经授权模仿公众人物名誉的声音内容。</view>
+    <view class="card__p hl-dim">• 系统配备多重文本与声学安全过滤机制，若触发风险拦截将自动终止并<text class="strong">全额退还创作额度</text>。</view>
+  </view>
+
+  <view class="hl-panel hl-panel--metal card">
+    <view class="card__title">🗑️ 彻底清理本地与缓存数据</view>
+    <view class="card__p hl-dim">您拥有完整的数据删除权。点击下方按钮将立即清空本地缓存、录音记录与个人作品（不影响已分享给他人的链接）。</view>
+    <view class="hl-btn hl-btn--danger" bindtap="clearAll">一键清空本地缓存与作品</view>
+  </view>
+
+  <view class="foot hl-dim">本应用歌曲与歌词均由 AI 生成，已按法规显著标识。</view>
+</view>

@@ -1,0 +1,8 @@
+{
+  "navigationBarTitleText": "制作 MV",
+  "navigationBarBackgroundColor": "#0C0E10",
+  "navigationBarTextStyle": "white",
+  "usingComponents": {
+    "ai-badge": "/components/ai-badge/ai-badge"
+  }
+}

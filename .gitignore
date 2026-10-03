@@ -1,0 +1,34 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# 转存下来的生成音频（体积大、且含用户内容，不入库）
+public/audio/
+
+# ⚠️ 密钥与用户数据：这两类东西一旦进仓库，删历史都救不回来
+#    .secrets* —— 部署用的真密钥（API Key / 商户号 / ADMIN_TOKEN）
+#    data/     —— 线上真实用户数据（账本、作品、上传音频、SQLite）
+.secrets
+.secrets.*
+data/
+
+# 测试临时产物（每次跑会重建，且含历史任务快照）
+.e2e-tmp/
+.e2e-out.txt
+.ui-smoke-summary.txt
+
+# 小程序开发者个人配置（含本地路径，每人不同）
+miniprogram/project.private.config.json
+
+# 小程序代码上传密钥（绝不进 git）
+private.*.key
+*.miniprogram.key
+
+# 本机 pnpm 安装产生的锁文件/工作区配置（项目以 npm/bun 为准）
+pnpm-lock.yaml
+pnpm-workspace.yaml

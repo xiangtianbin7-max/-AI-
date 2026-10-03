@@ -1,0 +1,190 @@
+.page {
+  padding: 32rpx;
+  min-height: 100vh;
+}
+
+/* ===== 录音台：CRT 主屏 ===== */
+.deck {
+  padding: 48rpx 32rpx 56rpx;
+  text-align: center;
+}
+
+/* LED 电平条 */
+.deck__meter {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 8rpx;
+  height: 120rpx;
+  margin-bottom: 28rpx;
+}
+
+.bar {
+  width: 12rpx;
+  height: 26rpx;
+  border-radius: 4rpx;
+  background: #1c2622;
+  box-shadow: inset 0 0 4rpx rgba(0, 0, 0, 0.6);
+  transition: height 0.18s, background 0.18s, box-shadow 0.18s;
+}
+
+.bar--on {
+  height: 96rpx;
+  background: #00ff66;
+  box-shadow: 0 0 12rpx rgba(0, 255, 102, 0.7), 0 0 24rpx rgba(0, 255, 102, 0.3);
+}
+
+/* 计时：荧光绿数码管 */
+.deck__time {
+  font-size: 88rpx;
+  font-weight: 700;
+  color: #00ff66;
+  font-family: 'Courier New', Consolas, monospace;
+  letter-spacing: 4rpx;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 12rpx rgba(0, 255, 102, 0.6), 0 0 30rpx rgba(0, 255, 102, 0.28);
+  line-height: 1.2;
+}
+
+.deck__hint {
+  margin: 12rpx 0 44rpx;
+}
+
+/* 录音钮：凹陷宝石槽 + 荧光按钮 */
+.rec-btn {
+  width: 172rpx;
+  height: 172rpx;
+  margin: 0 auto;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 45% 40%, #23272c 0%, #111417 100%);
+  border: 6rpx solid #00b894;
+  box-shadow: 0 0 26rpx rgba(0, 184, 148, 0.35),
+    inset 0 4rpx 10rpx rgba(0, 0, 0, 0.75), 0 2rpx 2rpx rgba(255, 255, 255, 0.15);
+}
+
+.rec-btn__inner {
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 35%, #00e8ac 0%, #00b894 60%, #008f72 100%);
+  box-shadow: 0 0 22rpx rgba(0, 255, 102, 0.55),
+    inset 0 2rpx 3rpx rgba(255, 255, 255, 0.5), inset 0 -3rpx 6rpx rgba(0, 0, 0, 0.35);
+}
+
+.rec-btn--on {
+  border-color: #00ff66;
+  animation: recPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes recPulse {
+  0%, 100% {
+    box-shadow: 0 0 22rpx rgba(0, 255, 102, 0.35), inset 0 4rpx 10rpx rgba(0, 0, 0, 0.75);
+  }
+  50% {
+    box-shadow: 0 0 52rpx rgba(0, 255, 102, 0.8), inset 0 4rpx 10rpx rgba(0, 0, 0, 0.75);
+  }
+}
+
+/* ===== 表单：金属机身面板 ===== */
+.form {
+  margin-top: 32rpx;
+  padding: 32rpx;
+}
+
+.form__hint {
+  font-size: 22rpx;
+  margin: 14rpx 0 24rpx;
+  line-height: 1.6;
+}
+
+/* 试听 + 重录 行 */
+.review__row {
+  display: flex;
+  gap: 20rpx;
+  margin-bottom: 28rpx;
+}
+.review__play {
+  flex: 1;
+  text-align: center;
+}
+.review__play.is-on {
+  border-color: #00b894;
+  color: #00e8ac;
+}
+
+.form__label {
+  font-size: 24rpx;
+  margin-bottom: 16rpx;
+}
+
+/* 预设曲风网格：对齐网页端 RecordReviewPage 的曲风选择器 */
+.style-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16rpx;
+  margin-bottom: 24rpx;
+}
+.style-cell {
+  padding: 20rpx 22rpx;
+  border-radius: 18rpx;
+  background: linear-gradient(180deg, #fbfaf8 0%, #f1efeb 100%);
+  border: 2rpx solid #e3e0d9;
+  box-shadow: 0 1rpx 2rpx rgba(0, 0, 0, 0.12), inset 0 1rpx 0 rgba(255, 255, 255, 0.9);
+  transition: all 0.15s;
+}
+.style-cell--on {
+  background: linear-gradient(180deg, #ffffff 0%, #fdfcfb 100%);
+  border-color: #1a1a1a;
+  box-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.18), inset 0 1rpx 0 rgba(255, 255, 255, 0.9);
+}
+.style-cell__name {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #2d3436;
+}
+.style-cell__desc {
+  font-size: 20rpx;
+  color: #8a9096;
+  margin-top: 6rpx;
+  line-height: 1.4;
+}
+
+/* 输入框：机身凹槽 */
+.field {
+  background: linear-gradient(180deg, #2e3237 0%, #3b3f45 100%);
+  border-radius: 14rpx;
+  padding: 22rpx 26rpx;
+  margin-top: 20rpx;
+  font-size: 28rpx;
+  color: #f5f6f7;
+  box-shadow: inset 0 4rpx 10rpx rgba(0, 0, 0, 0.55),
+    inset 0 -1rpx 2rpx rgba(255, 255, 255, 0.12), 0 1rpx 1rpx rgba(255, 255, 255, 0.3);
+}
+
+.ph {
+  color: #8a9096;
+}
+
+.actions {
+  display: flex;
+  gap: 20rpx;
+  margin-top: 32rpx;
+}
+
+.actions > view {
+  flex: 1;
+}
+
+.tip {
+  margin-top: 28rpx;
+  text-align: center;
+}
+
+.foot {
+  margin-top: 48rpx;
+  text-align: center;
+  line-height: 1.8;
+}

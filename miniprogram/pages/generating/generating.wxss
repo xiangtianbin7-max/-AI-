@@ -1,0 +1,89 @@
+.page {
+  padding: 32rpx;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+}
+
+.box {
+  width: 100%;
+  padding: 64rpx 40rpx;
+  text-align: center;
+}
+
+/* 磁带转动：荧光环 */
+.spinner {
+  width: 96rpx;
+  height: 96rpx;
+  margin: 0 auto 40rpx;
+  border-radius: 50%;
+  border: 8rpx solid #1c2a24;
+  border-top-color: #00ff66;
+  animation: spin 0.9s linear infinite;
+  box-shadow: 0 0 20rpx rgba(0, 255, 102, 0.25), inset 0 0 12rpx rgba(0, 255, 102, 0.12);
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.err-icon {
+  width: 96rpx;
+  height: 96rpx;
+  margin: 0 auto 40rpx;
+  border-radius: 50%;
+  border: 6rpx solid #ff7675;
+  color: #ff7675;
+  font-size: 56rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-shadow: 0 0 12rpx rgba(255, 51, 68, 0.6);
+}
+
+.stage {
+  font-size: 34rpx;
+  font-weight: 700;
+  margin-bottom: 32rpx;
+  color: #00ff66;
+  text-shadow: 0 0 10rpx rgba(0, 255, 102, 0.45);
+  font-family: 'Courier New', Consolas, monospace;
+  letter-spacing: 2rpx;
+}
+
+/* 进度槽：机身凹槽 + 荧光填充 */
+.track {
+  height: 14rpx;
+  background: linear-gradient(180deg, #2b2e32 0%, #3a3d42 100%);
+  border-radius: 999rpx;
+  overflow: hidden;
+  box-shadow: inset 0 3rpx 8rpx rgba(0, 0, 0, 0.55), 0 1rpx 1rpx rgba(255, 255, 255, 0.15);
+}
+
+.track__fill {
+  height: 100%;
+  background: linear-gradient(90deg, #00b894 0%, #00ff66 100%);
+  border-radius: 999rpx;
+  box-shadow: 0 0 14rpx rgba(0, 255, 102, 0.6);
+  transition: width 0.4s;
+}
+
+.pct {
+  margin-top: 16rpx;
+  font-family: 'Courier New', Consolas, monospace;
+}
+
+.note {
+  margin-top: 40rpx;
+}
+
+.actions {
+  display: flex;
+  gap: 20rpx;
+  margin-top: 40rpx;
+}
+
+.actions > view {
+  flex: 1;
+}

@@ -1,0 +1,158 @@
+.page {
+  padding: 24rpx;
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+}
+
+/* 额度：CRT 主屏 + 数码管数字 */
+.quota {
+  padding: 52rpx 32rpx;
+  text-align: center;
+}
+
+.quota__num {
+  font-size: 104rpx;
+  font-weight: 700;
+  color: #00ff66;
+  line-height: 1.1;
+  font-family: 'Courier New', Consolas, monospace;
+  text-shadow: 0 0 14rpx rgba(0, 255, 102, 0.6), 0 0 34rpx rgba(0, 255, 102, 0.28);
+}
+
+.quota__label {
+  margin-top: 10rpx;
+}
+
+/* 充值 / 关于：金属机身面板 */
+.buy {
+  padding: 32rpx;
+}
+
+.buy__note {
+  margin: 12rpx 0 24rpx;
+}
+
+.legal {
+  padding: 32rpx;
+}
+
+/* 金属面板上的分隔线改成压痕 */
+.legal__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 18rpx 0;
+  border-bottom: 2rpx solid rgba(0, 0, 0, 0.18);
+  box-shadow: 0 1rpx 0 rgba(255, 255, 255, 0.25);
+}
+
+.legal__k {
+  flex-shrink: 0;
+}
+
+.legal__v {
+  color: #23272b;
+  font-weight: 600;
+}
+
+.legal__link {
+  color: #00785f;
+}
+
+.legal__block {
+  padding: 18rpx 0;
+  border-bottom: 2rpx solid rgba(0, 0, 0, 0.18);
+  box-shadow: 0 1rpx 0 rgba(255, 255, 255, 0.25);
+}
+
+.legal__line {
+  margin-top: 8rpx;
+  line-height: 1.7;
+}
+
+/* 资金安全承诺卡 */
+.promise {
+  padding: 32rpx;
+}
+.promise__item {
+  display: flex;
+  align-items: flex-start;
+  gap: 14rpx;
+  padding: 14rpx 0;
+  border-bottom: 2rpx solid rgba(0, 0, 0, 0.12);
+  box-shadow: 0 1rpx 0 rgba(255, 255, 255, 0.22);
+}
+.promise__item:last-child {
+  border-bottom: none;
+  box-shadow: none;
+}
+.promise__badge {
+  flex-shrink: 0;
+  width: 34rpx;
+  height: 34rpx;
+  border-radius: 50%;
+  background: #1A1A1A;
+  color: #00E0A8;
+  font-size: 20rpx;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 4rpx;
+}
+.promise__txt {
+  flex: 1;
+  font-size: 23rpx;
+  line-height: 1.7;
+  color: #4A5158;
+}
+.strong {
+  color: #1A1A1A;
+  font-weight: 600;
+}
+
+/* 额度变动明细 */
+.ledger {
+  padding: 32rpx;
+}
+.ledger__empty {
+  text-align: center;
+  padding: 24rpx 0;
+  font-size: 23rpx;
+}
+.ledger__list {
+  max-height: 560rpx;
+  overflow-y: auto;
+}
+.ledger__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16rpx 0;
+  border-bottom: 2rpx solid rgba(0, 0, 0, 0.1);
+  box-shadow: 0 1rpx 0 rgba(255, 255, 255, 0.2);
+}
+.ledger__row:last-child {
+  border-bottom: none;
+  box-shadow: none;
+}
+.ledger__reason {
+  font-size: 24rpx;
+  color: #23272b;
+  font-weight: 500;
+}
+.ledger__time {
+  font-size: 20rpx;
+  margin-top: 4rpx;
+}
+.ledger__amt {
+  flex-shrink: 0;
+  font-size: 26rpx;
+  font-weight: 600;
+  font-family: 'Courier New', Consolas, monospace;
+  color: #23272b;
+}
+.ledger__amt--plus {
+  color: #00A878;
+}

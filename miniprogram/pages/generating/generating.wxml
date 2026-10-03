@@ -1,0 +1,22 @@
+<view class="page">
+
+  <view wx:if="{{!error}}" class="hl-panel hl-panel--crt box">
+    <view class="spinner"></view>
+    <view class="stage">{{stage}}</view>
+    <view class="track">
+      <view class="track__fill" style="width: {{progress}}%"></view>
+    </view>
+    <view class="pct hl-dim">{{progress}}%</view>
+    <view class="note hl-dim">大概要 1–2 分钟，可以先去做点别的</view>
+  </view>
+
+  <view wx:else class="hl-panel hl-panel--crt box">
+    <view class="err-icon">!</view>
+    <view class="stage">{{error}}</view>
+    <view class="actions">
+      <view class="hl-btn hl-btn--ghost" bindtap="goHome">再录一次</view>
+      <view class="hl-btn" bindtap="goWorks">看作品库</view>
+    </view>
+  </view>
+
+</view>

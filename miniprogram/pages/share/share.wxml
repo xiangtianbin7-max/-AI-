@@ -1,0 +1,225 @@
+<view class="spage">
+
+  <!-- Header -->
+  <view class="hd">
+    <view class="hd__title">
+      <view class="hd__icon">⇪</view>
+      <text>分享与下载这首歌</text>
+    </view>
+    <view class="hd__close" bindtap="goBack">✕</view>
+  </view>
+
+  <scroll-view scroll-y class="body">
+
+    <!-- 歌曲预览卡 -->
+    <view class="card pcard">
+      <view class="pcard__cover">
+        <view class="pcard__disc">♫</view>
+      </view>
+      <view class="pcard__main">
+        <block wx:if="{{!editingTitle}}">
+          <view class="pcard__title-row">
+            <text class="pcard__title">{{displayTitle}}</text>
+            <view class="pcard__pen" bindtap="startEditTitle">✎</view>
+          </view>
+        </block>
+        <view wx:else class="pcard__edit">
+          <input
+            class="pcard__input"
+            value="{{titleDraft}}"
+            maxlength="20"
+            focus="{{editingTitle}}"
+            placeholder="给这首歌起个名字"
+            bindinput="onTitleInput"
+            bindconfirm="commitTitle"
+          />
+          <view class="pcard__ok" bindtap="commitTitle">✓</view>
+        </view>
+        <view class="pcard__meta">
+          <text>{{styleName}}</text>
+          <text class="pcard__dot">·</text>
+          <text>来自“{{inputDescription}}”</text>
+        </view>
+        <view class="pcard__badge"><ai-badge short="{{true}}" /></view>
+      </view>
+    </view>
+
+    <!-- 输出版本 -->
+    <view class="block">
+      <view class="block__head">
+        <text>选择输出版本：</text>
+        <text class="block__tip">短歌由完整歌本地裁剪，不额外消耗</text>
+      </view>
+      <view class="vergrid">
+        <view
+          class="ver {{shareMode==='short' ? 'ver--on' : ''}}"
+          bindtap="pickShort"
+        >
+          <view wx:if="{{shareMode==='short'}}" class="ver__rec">推荐分享</view>
+          <view class="ver__row">
+            <text class="ver__fire">🔥</text>
+            <text class="ver__name">短歌版</text>
+          </view>
+          <view class="ver__sec">{{shortSecText}}</view>
+          <view class="ver__desc">适合朋友圈 / 群聊快速体验</view>
+        </view>
+        <view
+          class="ver {{shareMode==='full' ? 'ver--on' : ''}}"
+          bindtap="pickFull"
+        >
+          <view class="ver__row">
+            <text class="ver__clock">⏱</text>
+            <text class="ver__name">完整版</text>
+          </view>
+          <view class="ver__sec">{{fullSecText}}</view>
+          <view class="ver__desc">个人独享、收藏与商用</view>
+        </view>
+      </view>
+
+      <!-- 试听 -->
+      <view class="audition">
+        <view class="audition__play" bindtap="togglePreview">
+          <text>{{isPlayingPreview ? '❚❚' : '▶'}}</text>
+        </view>
+        <text class="audition__txt">{{isPlayingPreview ? '正在试听所选版本…' : '试听所选版本音频'}}</text>
+        <text class="audition__sec">{{shareMode==='short' ? shortSecText : fullSecText}}</text>
+      </view>
+    </view>
+
+    <!-- MV 制作入口 -->
+    <view class="mvbanner" bindtap="goMv">
+      <view class="mvbanner__icon">🎬</view>
+      <view class="mvbanner__txt">
+        <view class="mvbanner__t">进阶：制作 9:16 专属歌词 MV</view>
+        <view class="mvbanner__d">自选相册照片 · 动效歌词 · 署名微信昵称</view>
+      </view>
+      <view class="mvbanner__go">去制作 ›</view>
+    </view>
+
+    <!-- 下载格式 -->
+    <view class="card">
+      <view class="card__head">
+        <text>音频下载格式</text>
+        <view class="fmtgroup">
+          <view
+            class="fmt {{downloadFormat==='mp3' ? 'fmt--on' : ''}}"
+            bindtap="pickMp3"
+          >MP3</view>
+          <view
+            class="fmt {{downloadFormat==='wav' ? 'fmt--on' : ''}} {{ (!wavAllowed) ? 'fmt--dis' : '' }}"
+            bindtap="pickWav"
+          >WAV</view>
+        </view>
+      </view>
+      <view wx:if="{{!wavAllowed}}" class="card__note">
+        完整版约 30MB，WAV 仅对短歌版开放 · 切到短歌版即可下载无损
+      </view>
+      <view class="lybtn" bindtap="downloadLyrics">
+        <text>📄</text>
+        <text>下载完整歌词（.txt）</text>
+      </view>
+    </view>
+
+    <!-- 朋友圈/小红书海报物料：对齐网页 ShareExportPage -->
+    <view class="block">
+      <view class="block__head">
+        <text>生成社交分享物料</text>
+        <text class="block__tip">竖版海报 · 适合朋友圈与小红书</text>
+      </view>
+
+      <!-- 主题选择 -->
+      <view class="theme-row">
+        <text class="theme-label">色调风格：</text>
+        <view class="theme-group">
+          <view
+            wx:for="{{['warm','dark','emerald']}}"
+            wx:key="*this"
+            class="theme-chip {{posterTheme===item ? 'theme-chip--on' : ''}}"
+            data-theme="{{item}}"
+            bindtap="pickPosterTheme"
+          >{{themeNames[item]}}</view>
+        </view>
+      </view>
+
+      <!-- 海报预览（CSS 反映主题，真机导出用 canvas 同样主题） -->
+      <view class="poster-preview poster-preview--{{posterTheme}}">
+        <view class="poster-preview__brand">♪ hum2.cn</view>
+        <view class="poster-preview__disc">♪</view>
+        <view class="poster-preview__title">{{displayTitle}}</view>
+        <view class="poster-preview__desc">原声采样：{{inputDescription}}</view>
+        <view class="poster-preview__quote">“{{highlightLyric}}”</view>
+        <view class="poster-preview__foot">长按扫码 听完整歌曲</view>
+      </view>
+
+      <view class="poster-actions">
+        <view class="hl-btn hl-btn--ghost" bindtap="savePosterAlbum">
+          {{posterSaved ? '✓ 已存相册' : '保存海报到相册'}}
+        </view>
+        <view class="hl-btn" bindtap="copyCaption">
+          {{captionCopied ? '✓ 已复制' : '复制分享文案'}}
+        </view>
+      </view>
+
+      <!-- 发布指引 -->
+      <view class="guide">
+        <view class="guide__t">💡 发布小指引：</view>
+        <view class="guide__l">1. 点击上方保存海报至手机相册</view>
+        <view class="guide__l">2. 打开微信朋友圈、小红书或视频号，选取刚保存的海报</view>
+        <view class="guide__l">3. 粘贴已复制的文案即可发布分享</view>
+      </view>
+    </view>
+
+    <!-- 分享目标 -->
+    <view class="sharegrid">
+      <view class="sbtn" bindtap="noop">
+        <button class="sbtn__circle sbtn__circle--dark" open-type="share">
+          <text class="sbtn__send">➤</text>
+        </button>
+        <text class="sbtn__name">微信好友</text>
+        <text class="sbtn__sub">{{shareMode==='short' ? '短歌卡片' : '完整卡片'}}</text>
+      </view>
+
+      <view class="sbtn" bindtap="makePoster">
+        <view class="sbtn__circle sbtn__circle--dark">
+          <text>🖼</text>
+        </view>
+        <text class="sbtn__name">朋友圈海报</text>
+        <text class="sbtn__sub">9:16 精美图</text>
+      </view>
+
+      <view class="sbtn" bindtap="downloadAudio">
+        <view class="sbtn__circle">
+          <text>{{downloadToast ? '✓' : '⤓'}}</text>
+        </view>
+        <text class="sbtn__name">{{downloadToast ? '已下载' : '下载音频'}}</text>
+        <text class="sbtn__sub">{{downloadFormat}} · {{shareMode==='short' ? '短歌' : '完整'}}</text>
+      </view>
+
+      <view class="sbtn" bindtap="copyLink">
+        <view class="sbtn__circle">
+          <text>{{copied ? '✓' : '⧉'}}</text>
+        </view>
+        <text class="sbtn__name">{{copied ? '已复制' : '复制口令'}}</text>
+        <text class="sbtn__sub">文案链接</text>
+      </view>
+    </view>
+
+    <view wx:if="{{sharedToast}}" class="toast toast--gray">
+      🎉 已发送至微信聊天！默认以【{{shareMode==='short' ? '短歌版 '+shortSecText : '完整版 '+fullSecText}}】分享。
+    </view>
+    <view wx:if="{{downloadToast}}" class="toast toast--green">
+      📥 {{downloadHint || '已下载到小程序沙盒'}}
+    </view>
+    <view wx:if="{{copyFallback}}" class="copyfallback">
+      <text class="copyfallback__t">自动复制受限，长按下方文案复制：</text>
+      <textarea class="copyfallback__area" value="{{copyFallback}}" auto-height></textarea>
+    </view>
+
+    <view class="foot">
+      私密创作保障 · 一次生成即含完整版与短歌版 · MP3 / 歌词全版本可下 · WAV 限短歌版
+    </view>
+  </scroll-view>
+
+  <!-- 海报画布（离屏） -->
+  <canvas type="2d" id="posterCanvas" class="poster-canvas"></canvas>
+</view>

@@ -1,0 +1,24 @@
+.hl-ai-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  padding: 6rpx 14rpx;
+  border-radius: 999rpx;
+  background: rgba(0, 184, 148, 0.12);
+  border: 2rpx solid rgba(0, 184, 148, 0.45);
+}
+
+.hl-ai-badge__dot {
+  width: 10rpx;
+  height: 10rpx;
+  border-radius: 50%;
+  background: #00b894;
+  flex-shrink: 0;
+}
+
+.hl-ai-badge__text {
+  font-size: 20rpx;
+  color: #00b894;
+  line-height: 1.4;
+  white-space: nowrap;
+}

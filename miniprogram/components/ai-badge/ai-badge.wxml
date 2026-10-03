@@ -1,0 +1,5 @@
+<!-- AI 生成标注：生成合成内容的显著标识（合规要求，不可移除、不可弱化） -->
+<view class="hl-ai-badge" role="text" aria-label="{{label}}">
+  <view class="hl-ai-badge__dot"></view>
+  <text class="hl-ai-badge__text">{{label}}</text>
+</view>

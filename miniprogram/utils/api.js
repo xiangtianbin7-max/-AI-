@@ -1,0 +1,265 @@
+/**
+ * 小程序端接口层 —— 与网页版共用同一个后端、同一套 /api/v1/* 契约。
+ *
+ * 三端（网页版 / 小程序 / 后台 Admin）共用接入层，差别只在显示层：
+ *   - 同样的版本前缀 /api/v1
+ *   - 同样的 Authorization: Bearer <token>
+ *   - 同样的 Idempotency-Key（连点两下不重复扣费）
+ *   - 同样的 errorCode 语义
+ */
+
+const session = require('./session.js');
+
+// 版本前缀与网页版保持同一个常量口径 —— 后端未来升 v2 时，三端各改一行。
+const API_VERSION = '/api/v1';
+
+/**
+ * 域名：必须用已备案 + 已在小程序后台配进 request 合法域名的 HTTPS 地址，
+ * 开发者工具里可以勾「不校验合法域名」临时绕过，但真机与体验版会直接失败。
+ */
+const HOSTS = {
+  develop: 'http://127.0.0.1:8787', // 本地后端（工具里勾「不校验合法域名」）
+  trial: 'https://hum2.cn',
+  release: 'https://hum2.cn',
+};
+
+function baseUrl() {
+  let env = 'release';
+  try {
+    env = (wx.getAccountInfoSync().miniProgram.envVersion || 'release');
+  } catch (e) { /* 老版本基础库没有这个 API，按正式环境走 */ }
+  return HOSTS[env] || HOSTS.release;
+}
+
+const url = (p) => `${baseUrl()}${API_VERSION}${p}`;
+/** 音频等静态资源不走版本前缀（它们不是 API） */
+const assetUrl = (p) => `${baseUrl()}${p}`;
+
+/** 401 / 令牌失效时只重签一次，避免死循环 */
+let refreshing = null;
+
+function authHeader() {
+  const tk = session.getToken();
+  return tk ? { Authorization: `Bearer ${tk}` } : {};
+}
+
+/**
+ * 统一请求。返回 { ok, data, status, errorCode, error }。
+ * 不抛异常 —— 页面层直接判 ok，省得满屏 try/catch。
+ */
+function request(opts) {
+  const { method = 'GET', path, data, header = {}, timeout = 30000 } = opts || {};
+  return new Promise((resolve) => {
+    wx.request({
+      url: url(path),
+      method,
+      // data 可以是普通对象，也可以是 ArrayBuffer（两阶段上传的二进制直传）。
+      // ⚠️ 注意：这里**不能**因为传了 ArrayBuffer 就把 dataType 改成非 json ——
+      //    那改的是「响应」怎么解析。上传接口返回的是 JSON，改了就拿不到 audioId。
+      data: data === undefined ? {} : data,
+      header: { ...authHeader(), ...header },
+      timeout,
+      dataType: 'json',
+      success: (res) => {
+        const status = res.statusCode;
+        const body = res.data;
+        if (status >= 200 && status < 300) {
+          resolve({ ok: true, status, data: body });
+        } else {
+          resolve({
+            ok: false,
+            status,
+            errorCode: (body && body.errorCode) || '',
+            error: (body && (body.error || body.message)) || `请求失败（${status}）`,
+            data: body,
+          });
+        }
+      },
+      fail: (err) => {
+        resolve({
+          ok: false,
+          status: 0,
+          errorCode: 'NETWORK_ERROR',
+          error: (err && err.errMsg) || '网络异常',
+        });
+      },
+    });
+  });
+}
+
+/**
+ * 确保有一张有效票。
+ * 小程序路径：wx.login() → code → 后端换 openid → 签发 token。
+ * 后端未配置 appid/secret 时返回 503，此时按匿名 deviceId 继续（后端 AUTH_MODE=optional）。
+ */
+function ensureSession() {
+  if (refreshing) return refreshing;
+  refreshing = new Promise((resolve) => {
+    const finish = (r) => {
+      refreshing = null;
+      resolve(r);
+    };
+    wx.login({
+      success: (lr) => {
+        if (!lr || !lr.code) {
+          // 拿不到 code（模拟器常见）→ 退化成匿名会话，功能仍可用
+          request({
+            method: 'POST',
+            path: '/session',
+            data: { deviceId: session.getDeviceId() },
+          }).then((r) => {
+            if (r.ok && r.data && r.data.token) session.setSession(r.data.token, r.data.userId);
+            finish(r);
+          });
+          return;
+        }
+        request({
+          method: 'POST',
+          path: '/session',
+          data: { deviceId: session.getDeviceId(), code: lr.code },
+        }).then((r) => {
+          if (r.ok && r.data && r.data.token) {
+            session.setSession(r.data.token, r.data.userId);
+          } else if (r.status === 503 || r.errorCode === 'WX_LOGIN_NOT_CONFIGURED') {
+            // appid/secret 未配置：回退匿名，不阻塞使用（内测阶段可接受）
+            request({
+              method: 'POST',
+              path: '/session',
+              data: { deviceId: session.getDeviceId() },
+            }).then((r2) => {
+              if (r2.ok && r2.data && r2.data.token) session.setSession(r2.data.token, r2.data.userId);
+              finish(r2);
+            });
+            return;
+          }
+          finish(r);
+        });
+      },
+      fail: () => finish({ ok: false, status: 0, errorCode: 'WX_LOGIN_FAILED', error: 'wx.login 失败' }),
+    });
+  });
+  return refreshing;
+}
+
+/**
+ * 带鉴权重试：401 时重签一次票再打一次。
+ */
+async function authRequest(opts) {
+  const first = await request(opts);
+  if (first.ok || first.status !== 401) return first;
+  const s = await ensureSession();
+  if (!s.ok) return first;
+  return request(opts);
+}
+
+// ---------------- 业务接口 ----------------
+
+/** 上传录音：两阶段上传的第一阶段（二进制直传，比 base64 省 33% 上行） */
+function uploadAudio(arrayBuffer, mimeType) {
+  return authRequest({
+    method: 'POST',
+    path: '/upload',
+    data: arrayBuffer,
+    header: { 'content-type': mimeType || 'audio/mpeg' },
+    timeout: 60000,
+  });
+}
+
+/**
+ * 发起生成。
+ * ⚠️ idemKey 必须由调用方在**这一次创作**内保持不变：
+ *    连点两下、断网重试都复用同一个键，后端才认得出是同一笔，不会扣两次额度。
+ */
+function generate({ audioId, mimeType, knobs, idemKey }) {
+  return authRequest({
+    method: 'POST',
+    path: '/generate',
+    header: { 'Idempotency-Key': idemKey },
+    data: {
+      audioId,
+      mimeType,
+      knobs: knobs || {},
+      deviceId: session.getDeviceId(),
+      userId: session.getUserId(),
+    },
+    timeout: 60000,
+  });
+}
+
+function getTask(jobId) {
+  return authRequest({ path: `/task/${encodeURIComponent(jobId)}` });
+}
+
+function getAccount() {
+  return authRequest({ path: `/account?deviceId=${encodeURIComponent(session.getDeviceId())}` });
+}
+
+function listWorks() {
+  return authRequest({ path: `/works?deviceId=${encodeURIComponent(session.getDeviceId())}` });
+}
+
+function starWork(id, starred) {
+  return authRequest({ method: 'POST', path: `/works/${encodeURIComponent(id)}/star`, data: { starred } });
+}
+
+function deleteWork(id) {
+  return authRequest({ method: 'DELETE', path: `/works/${encodeURIComponent(id)}` });
+}
+
+/**
+ * 改名：AI 只会起一个临时歌名，分享前用户可改成自己喜欢的。
+ * 后端限 30 字、去空白后会拒绝空串（返回 { ok:false, error:'歌名不能为空' }）。
+ */
+function renameWork(id, title) {
+  return authRequest({ method: 'POST', path: `/works/${encodeURIComponent(id)}/rename`, data: { title } });
+}
+
+/** 音频播放地址（小程序 innerAudioContext 直连 HTTPS，不需要先下载） */
+function audioSrc(jobId, index, variant, format) {
+  return assetUrl(
+    `/api/v1/download/${encodeURIComponent(jobId)}/${encodeURIComponent(index || 0)}` +
+      `?kind=audio&variant=${variant || 'full'}&format=${format || 'mp3'}`,
+  );
+}
+
+/** 歌词下载地址（.txt） */
+function lyricsSrc(jobId, index) {
+  return assetUrl(
+    `/api/v1/download/${encodeURIComponent(jobId)}/${encodeURIComponent(index || 0)}?kind=lyrics`,
+  );
+}
+
+/** 额度变动明细（账单）：每一笔额度变动可追溯，对齐网页 CreditsPage 的 getLedger */
+function getLedger(limit) {
+  return authRequest({ path: `/account/entries?limit=${encodeURIComponent(limit || 100)}` });
+}
+
+/** 消耗 1 次创作机会（MV 制作等场景，对齐网页端 appStore.consumeOneCredit） */
+function consumeCredit(ref) {
+  return authRequest({
+    method: 'POST',
+    path: '/account/consume',
+    data: { ref: ref || 'mv' },
+  });
+}
+
+module.exports = {
+  baseUrl,
+  url,
+  assetUrl,
+  request,
+  authRequest,
+  ensureSession,
+  uploadAudio,
+  generate,
+  getTask,
+  getAccount,
+  listWorks,
+  starWork,
+  deleteWork,
+  renameWork,
+  audioSrc,
+  lyricsSrc,
+  getLedger,
+  consumeCredit,
+};

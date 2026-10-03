@@ -1,0 +1,173 @@
+/**
+ * 小程序全局样式 —— 复古实体音乐工作站视觉（对齐网页版 H5）
+ * 三层质感：CRT 荧光绿屏幕（deep dark + glow）／金属机身面板（chassis）／触感按键（tactile keys）
+ */
+
+page {
+  --bg: #0c0e10;
+  --panel: #171b1d;
+  --line: #262d30;
+  --text: #eef1f2;
+  --muted: #9aa5a8;
+  --dim: #6b767a;
+  --crt: #00ff66;
+  --crt-soft: #00e0a8;
+  --accent: #00b894;
+  --warn: #fdcb6e;
+  --danger: #ff7675;
+
+  /* CRT 屏幕底：中心微亮、四角压暗 */
+  background: radial-gradient(circle at 50% 18%, #15181a 0%, #0c0e10 62%, #090b0c 100%);
+  background-attachment: fixed;
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Helvetica Neue', sans-serif;
+  font-size: 28rpx;
+  line-height: 1.6;
+}
+
+view, text, button, input {
+  box-sizing: border-box;
+}
+
+/* 扫描线：全屏纯装饰覆盖层，不拦截触摸 */
+page::after {
+  content: '';
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+  z-index: 9999;
+  background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.18) 50%);
+  background-size: 100% 6rpx;
+}
+
+/* 数字/时间：等宽字体 */
+.digital {
+  font-family: 'Courier New', Consolas, monospace;
+  font-weight: 700;
+  letter-spacing: 4rpx;
+  font-variant-numeric: tabular-nums;
+}
+
+.crt-glow {
+  color: var(--crt);
+  text-shadow: 0 0 12rpx rgba(0, 255, 102, 0.55), 0 0 28rpx rgba(0, 255, 102, 0.25);
+}
+
+/* ===== 面板三形态 ===== */
+
+/* 默认：暗色机内面板 */
+.hl-panel {
+  position: relative;
+  background: linear-gradient(180deg, #191e20 0%, #131719 100%);
+  border: 2rpx solid var(--line);
+  border-radius: 22rpx;
+  box-shadow: 0 10rpx 30rpx rgba(0, 0, 0, 0.45), inset 0 1rpx 0 rgba(255, 255, 255, 0.05);
+}
+
+/* CRT 屏幕：金属外框 + 内屏幽光 */
+.hl-panel--crt {
+  border: 6rpx solid #565b61;
+  background: radial-gradient(circle at 50% 42%, #15181a 0%, #0e1112 78%);
+  box-shadow: 0 12rpx 32rpx rgba(0, 0, 0, 0.55), inset 0 0 44rpx rgba(0, 255, 102, 0.05);
+}
+
+/* 金属机身面板 */
+.hl-panel--metal {
+  background: linear-gradient(175deg, #878b91 0%, #7c8086 55%, #6e7177 100%);
+  border: none;
+  box-shadow: 0 10rpx 26rpx rgba(0, 0, 0, 0.4),
+    inset 0 2rpx 2rpx rgba(255, 255, 255, 0.4),
+    inset 0 -2rpx 6rpx rgba(0, 0, 0, 0.25);
+}
+
+.hl-panel--metal .hl-title {
+  color: #23272b;
+}
+
+.hl-panel--metal .hl-muted,
+.hl-panel--metal .hl-dim {
+  color: #3f454b;
+}
+
+/* ===== 文字 ===== */
+.hl-title {
+  font-size: 32rpx;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: 1rpx;
+}
+
+.hl-muted {
+  color: var(--muted);
+  font-size: 26rpx;
+}
+
+.hl-dim {
+  color: var(--dim);
+  font-size: 24rpx;
+}
+
+/* ===== 触感按键 ===== */
+.hl-btn {
+  background: linear-gradient(180deg, #00e0a8 0%, #00b894 100%);
+  color: #062018;
+  font-size: 30rpx;
+  font-weight: 700;
+  border-radius: 999rpx;
+  padding: 22rpx 0;
+  text-align: center;
+  line-height: 1.2;
+  box-shadow: 0 8rpx 20rpx rgba(0, 184, 148, 0.35), 0 3rpx 6rpx rgba(0, 0, 0, 0.3),
+    inset 0 2rpx 2rpx rgba(255, 255, 255, 0.45), inset 0 -3rpx 5rpx rgba(0, 0, 0, 0.25);
+}
+
+.hl-btn:active {
+  transform: translateY(3rpx);
+  box-shadow: 0 3rpx 8rpx rgba(0, 184, 148, 0.3), inset 0 3rpx 6rpx rgba(0, 0, 0, 0.3);
+}
+
+.hl-btn--ghost {
+  background: linear-gradient(180deg, #4c5055 0%, #3b3f44 100%);
+  color: #e6e9ea;
+  box-shadow: 0 6rpx 14rpx rgba(0, 0, 0, 0.35),
+    inset 0 2rpx 2rpx rgba(255, 255, 255, 0.18), inset 0 -2rpx 4rpx rgba(0, 0, 0, 0.4);
+}
+
+/* 金属面板上的幽灵键 = 金属键帽 */
+.hl-panel--metal .hl-btn--ghost {
+  background: linear-gradient(180deg, #94989e 0%, #83878e 100%);
+  color: #23272b;
+  box-shadow: 0 6rpx 12rpx rgba(0, 0, 0, 0.3),
+    inset 0 2rpx 2rpx rgba(255, 255, 255, 0.5), inset 0 -2rpx 4rpx rgba(0, 0, 0, 0.3);
+}
+
+.hl-btn--danger {
+  background: transparent;
+  color: var(--danger);
+  border: 2rpx solid var(--danger);
+  box-shadow: none;
+}
+
+.hl-btn.is-disabled {
+  opacity: 0.4;
+}
+
+.hl-row {
+  display: flex;
+  align-items: center;
+}
+
+/* 空态/加载态：CRT 屏卡片 */
+.hl-empty {
+  margin: 40rpx 8rpx;
+  padding: 100rpx 40rpx;
+  text-align: center;
+  color: var(--dim);
+  background: radial-gradient(circle at 50% 42%, #15181a 0%, #0e1112 78%);
+  border: 6rpx solid #565b61;
+  border-radius: 22rpx;
+  box-shadow: 0 12rpx 32rpx rgba(0, 0, 0, 0.55), inset 0 0 44rpx rgba(0, 255, 102, 0.05);
+}
