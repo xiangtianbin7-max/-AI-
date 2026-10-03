@@ -21,8 +21,9 @@ import {
 import { MUSIC_STYLES, MOOD_PRESETS, TRACK_PRESETS, IDLE_DIALOGUES, PRESET_SAMPLES } from '../services/musicData';
 import { audioEngine, IDEAL_RECORD_MAX_SEC, IDEAL_RECORD_MIN_SEC, MAX_RECORD_SEC, MIN_RECORD_SEC } from '../services/audioEngine';
 import { appStore } from '../services/store';
+import { analyzeRecording } from '../services/api';
 import { haptics } from '../services/haptics';
-import { PageRoute, PresetSample, SongWork, UploadRecord } from '../types';
+import { AudioAnalysis, PageRoute, PresetSample, SongWork, UploadRecord } from '../types';
 
 interface WorkstationProps {
   onNavigate: (route: PageRoute) => void;
@@ -104,21 +105,48 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   // AI Knobs Smart Auto-Rotation & Perception State
   const [isAiAnalyzingKnobs, setIsAiAnalyzingKnobs] = useState(false);
 
-  // --- AI SMART RANDOMIZE / PERCEIVE KNOBS ACCORDING TO RECORDING ---
-  const triggerAiKnobRandomize = (recordingDurationSec = 5, reason = '录音内容') => {
+  // --- KNOB AUTO-MATCH ---
+  // 有真实 Qwen 声音分析时落到推荐组合；分析失败/预设样例时才走“随机灵感”。
+  const triggerAiKnobRandomize = (
+    recordingDurationSec = 5,
+    reason = '录音内容',
+    analysis?: AudioAnalysis | null,
+    mode: 'analysis' | 'random' | 'preset' = analysis ? 'analysis' : 'random'
+  ) => {
     setIsAiAnalyzingKnobs(true);
-    triggerKnobHint(`⚡ AI 正在分析${reason}与旋律动机… 智能适配曲风配器`);
 
-    // Target random indices ensuring a fresh inspirational combination
-    const targetStyleIdx = Math.floor(Math.random() * MUSIC_STYLES.length);
-    const targetMoodIdx = Math.floor(Math.random() * MOOD_PRESETS.length);
-    const targetTrackIdx = Math.floor(Math.random() * TRACK_PRESETS.length);
+    const styleFromAnalysis = analysis?.recommendedStyle
+      ? MUSIC_STYLES.findIndex((item) => item.id === analysis.recommendedStyle)
+      : -1;
+    const moodFromAnalysis = analysis?.recommendedMood
+      ? MOOD_PRESETS.findIndex((item) => item.id === analysis.recommendedMood)
+      : -1;
+    const trackFromAnalysis = analysis?.recommendedTrack
+      ? TRACK_PRESETS.findIndex((item) => item.id === analysis.recommendedTrack)
+      : -1;
+
+    const hasRealRecommendation =
+      mode === 'analysis' && styleFromAnalysis >= 0 && moodFromAnalysis >= 0 && trackFromAnalysis >= 0;
+
+    if (hasRealRecommendation) {
+      triggerKnobHint('⚡ 已听懂这段声音，正在把三个旋钮转到建议位置…');
+    } else if (mode === 'preset') {
+      triggerKnobHint(`◉ 正在加载${reason}的推荐搭配…`);
+    } else {
+      triggerKnobHint('🎲 声音分析暂时没返回，先给你一组随机灵感；三个旋钮都可以自己改');
+    }
+
+    const targetStyleIdx =
+      styleFromAnalysis >= 0 ? styleFromAnalysis : Math.floor(Math.random() * MUSIC_STYLES.length);
+    const targetMoodIdx =
+      moodFromAnalysis >= 0 ? moodFromAnalysis : Math.floor(Math.random() * MOOD_PRESETS.length);
+    const targetTrackIdx =
+      trackFromAnalysis >= 0 ? trackFromAnalysis : Math.floor(Math.random() * TRACK_PRESETS.length);
 
     let step = 0;
     const totalSteps = 6;
     const stepInterval = window.setInterval(() => {
       step++;
-      // Intermediate spinning jitter with rotary notch haptic tick
       setSelectedStyleIndex((prev) => (prev + 1) % MUSIC_STYLES.length);
       setSelectedMoodIndex((prev) => (prev + 1) % MOOD_PRESETS.length);
       setSelectedTrackIndex((prev) => (prev + 1) % TRACK_PRESETS.length);
@@ -126,7 +154,6 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
       if (step >= totalSteps) {
         clearInterval(stepInterval);
-        // Land precisely on target with tactile lock sensation
         setSelectedStyleIndex(targetStyleIdx);
         setSelectedMoodIndex(targetMoodIdx);
         setSelectedTrackIndex(targetTrackIdx);
@@ -137,9 +164,20 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
         const targetMood = MOOD_PRESETS[targetMoodIdx];
         const targetTrack = TRACK_PRESETS[targetTrackIdx];
 
-        triggerKnobHint(
-          `✨ AI声学感知已匹配：【${targetStyle.name} · ${targetMood.name} · ${targetTrack.name}】（可点击旋钮微调）`
-        );
+        if (hasRealRecommendation) {
+          const why = analysis?.recommendationReason ? ` · ${analysis.recommendationReason}` : '';
+          triggerKnobHint(
+            `✓ AI建议：【${targetStyle.name} · ${targetMood.name} · ${targetTrack.name}】${why}（可自己转旋钮）`
+          );
+        } else if (mode === 'preset') {
+          triggerKnobHint(
+            `✓ 灵感预设：【${targetStyle.name} · ${targetMood.name} · ${targetTrack.name}】（可自己转旋钮）`
+          );
+        } else {
+          triggerKnobHint(
+            `🎲 随机灵感：【${targetStyle.name} · ${targetMood.name} · ${targetTrack.name}】（可自己转旋钮）`
+          );
+        }
       }
     }, 140);
   };
@@ -252,7 +290,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     }
   };
 
-  /** 停止录音；auto=true 表示到了 15 秒上限被自动收尾 */
+  /** 停止录音；auto=true 表示到了 30 秒上限被自动收尾 */
   const handleStopRecording = async (auto = false) => {
     if (!recordingActiveRef.current) return;
     recordingActiveRef.current = false;
@@ -301,13 +339,36 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     appStore.setCurrentUpload(uploadRecord);
 
     setMachineState('audition_ready');
-    // AI analyzes the newly recorded voice and dynamically rotates the 3 style knobs
-    triggerAiKnobRandomize(Math.round(clampedMs / 1000), '自录声音');
 
     if (result.isFallback) {
-      triggerKnobHint('未检测到麦克风，已用内置兜底音频代替（可继续完成生成）');
-    } else if (auto) {
-      triggerKnobHint(`已录到 ${MAX_RECORD_SEC} 秒上限，自动完成录制`);
+      // 兜底合成音没有必要再花一次声音理解费用；明确按随机灵感处理。
+      triggerAiKnobRandomize(Math.round(clampedMs / 1000), '兜底声音', null, 'random');
+      triggerKnobHint('未检测到麦克风，已用内置兜底音频代替；本次先给随机灵感');
+    } else {
+      // 真录音：先让 Qwen 真听，再让三个物理旋钮落到推荐位置。
+      setIsAiAnalyzingKnobs(true);
+      triggerKnobHint('⚡ 正在听这段声音：嗓音、韵律和内容都会参与推荐…');
+      void analyzeRecording({
+        audioBlob: result.blob,
+        mimeType: result.blob.type || 'audio/webm',
+        userId: appStore.getUser().id,
+      })
+        .then((preview) => {
+          const enriched: UploadRecord = {
+            ...uploadRecord,
+            analysis: preview.analysis,
+            analysisTicket: preview.analysisTicket,
+          };
+          appStore.setCurrentUpload(enriched);
+          triggerAiKnobRandomize(Math.round(clampedMs / 1000), '自录声音', preview.analysis, 'analysis');
+        })
+        .catch(() => {
+          triggerAiKnobRandomize(Math.round(clampedMs / 1000), '自录声音', null, 'random');
+        });
+    }
+
+    if (auto && !result.isFallback) {
+      triggerKnobHint(`已录到 ${MAX_RECORD_SEC} 秒上限，正在分析声音`);
     }
   };
 
@@ -356,6 +417,12 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
   // --- GENERATE SONG ---
   const handleConfirmGenerate = () => {
+    if (isAiAnalyzingKnobs) {
+      haptics.lightTick();
+      triggerKnobHint('再等一下，AI 正在听声音并调整三个旋钮…');
+      return;
+    }
+
     if (!appStore.getCurrentUpload() && !recordedAudioUrl) {
       haptics.warning();
       triggerKnobHint('请先按下方红色【REC】录入一段声音或哼唱');
@@ -497,8 +564,14 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     setRecordSeconds(sample.duration);
     setMachineState('audition_ready');
     setShowInspirationDrawer(false);
-    // AI dynamically spins and matches knobs for the selected sample
-    triggerAiKnobRandomize(sample.duration, `原声「${sample.name}」`);
+    // 内置样例使用策划好的风格落点，不冒充“刚刚做了声学分析”。
+    const presetAnalysis: AudioAnalysis = {
+      audioType: sample.category.includes('自然') ? 'nature' : 'human_voice',
+      recommendedStyle: (sample.sampleAudioTone || 'folk') as AudioAnalysis['recommendedStyle'],
+      recommendedMood: sample.id === 'sample-cheer' ? 'passionate' : sample.id === 'sample-cat' ? 'healing' : 'joyful',
+      recommendedTrack: sample.id === 'sample-rain' ? 'instrumental' : sample.id === 'sample-cat' ? 'piano' : 'band',
+    };
+    triggerAiKnobRandomize(sample.duration, `原声「${sample.name}」`, presetAnalysis, 'preset');
   };
 
   // Helper: Format Timecode 00:MM:SS —— 完全由**真实播放秒数**驱动。
