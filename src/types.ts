@@ -52,6 +52,10 @@ export interface UploadRecord {
   audioBlob?: Blob;
   /** 录音真实 mimeType，如 audio/webm;codecs=opus / audio/mp4 */
   mimeType?: string;
+  /** 录音结束后的真实声音预分析；只存在内存，不写 localStorage */
+  analysis?: AudioAnalysis;
+  /** 服务端签名的分析票据；生成时校验音频哈希后复用，避免重复调用声音理解模型 */
+  analysisTicket?: string;
   sampleType?: string;
   status: 'ready' | 'expired';
   createdAt: string;
@@ -65,6 +69,12 @@ export interface AudioAnalysis {
   voiceDesc?: string;
   rhythmDesc?: string;
   asrText?: string;
+  /** AI 为首页三个实体旋钮给出的首选落点 */
+  recommendedStyle?: 'rock' | 'guofeng' | 'rap' | 'folk' | 'pop' | 'jazz' | 'musicbox' | 'edm' | '';
+  recommendedMood?: 'healing' | 'passionate' | 'romantic' | 'nostalgic' | 'joyful' | '';
+  recommendedTrack?: 'band' | 'guitar' | 'piano' | 'instrumental' | '';
+  recommendationReason?: string;
+  confidence?: number;
   raw?: string;
 }
 
@@ -89,7 +99,7 @@ export interface SongWork {
   mp3Url?: string;
   /** 完整版时长（后端 2:30–3:30，均由 SUNO 实际产出决定） */
   durationMs: number;
-  /** 短歌（传播版）在线播放地址：本地从完整版裁出的 60–90s 片段 */
+  /** 高光分享版在线播放地址：本地按同步歌词/副歌自然边界从完整版裁出，通常 15–28s */
   shortAudioUrl?: string;
   /** 短歌版真 MP3 地址（下载用） */
   shortMp3Url?: string;
