@@ -207,6 +207,12 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
   const { count: remainingCount, isTrialAvailable } = appStore.getRemainingGenerations();
   const currentTask = appStore.getCurrentTask();
+  const currentPair = currentTask?.id
+    ? appStore.getWorks().filter((work) => work.taskId === currentTask.id).slice(0, 2)
+    : [];
+  const activeSideIndex = currentPlayingWork
+    ? currentPair.findIndex((work) => work.id === currentPlayingWork.id)
+    : -1;
 
   // Clock Update
   useEffect(() => {
@@ -456,6 +462,18 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     });
   };
 
+  const handleSelectSide = (work: SongWork) => {
+    if (work.id === currentPlayingWork?.id) return;
+    audioEngine.stopPlayback();
+    setIsSongPlaying(false);
+    setPlaybackSeconds(0);
+    playWorkIdRef.current = null;
+    setCurrentPlayingWork(work);
+    appStore.setCurrentPlayingWork(work);
+    haptics.knobTick();
+    triggerKnobHint(`${work === currentPair[0] ? 'A面' : 'B面'}已切换 · 同一个声音，另一种音乐答案`);
+  };
+
   // --- PLAY GENERATED SONG ---
   const handleToggleSongPlay = () => {
     if (!currentPlayingWork) return;
@@ -701,7 +719,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
             <span className="tracking-wider">AI MUSIC WORKSTATION</span>
           </div>
           <span className="text-[10px] text-[#C2C6CC] font-mono font-medium drop-shadow-xs">
-            {isTrialAvailable ? '首首免费' : `余量:${remainingCount}首`}
+            {isTrialAvailable ? '首作免费' : `余量:${remainingCount}次`}
           </span>
         </div>
 
@@ -774,7 +792,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
       {/* ========================================================================= */}
       <div className="relative w-full rounded-3xl overflow-hidden shadow-[0_16px_36px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.2)] border-2 border-[#121417] bg-[#0A0C0E] text-[#00FF66] crt-screen flex flex-col justify-between p-4 min-h-[260px] sm:min-h-[290px]">
         {/* CRT Scanline Overlay Texture */}
-        <div className="absolute inset-0 crt-scanlines opacity-40 z-20 pointer-events-none" />
+        <div className="absolute inset-0 crt-scanlines opacity-15 z-20 pointer-events-none" />
 
         {/* Display Status Bar */}
         <div className="relative z-10 flex items-center justify-between text-xs font-mono tracking-wider opacity-90 border-b border-[#00FF66]/20 pb-1.5">
@@ -807,10 +825,10 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
             {machineState === 'generating' && (
               <span className="text-[#00FF66] animate-pulse">⚡ SYNTH</span>
             )}
-            {/* Audio Engine Specs / Studio Status Tag */}
-            <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#1A2520] border border-[#00FF66]/30 text-[9px] font-mono text-[#00FF66]">
-              <span className="w-1 h-1 rounded-full bg-[#00FF66] inline-block animate-pulse" />
-              <span>AI-DSP · 48kHz / 24bit</span>
+            {/* 只展示真实状态，不伪装固定采样规格 */}
+            <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#171C19] border border-[#36E978]/20 text-[9px] font-mono text-[#36E978]">
+              <span className="w-1 h-1 rounded-full bg-[#36E978] inline-block" />
+              <span>{isAiAnalyzingKnobs ? 'AI LISTENING' : 'AI READY'}</span>
             </div>
           </div>
         </div>
@@ -868,20 +886,18 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
             </div>
           )}
 
-          {/* STATE C: Generating Animation */}
+          {/* STATE C: Generating Animation —— 用真实阶段，不制造“精确百分比”焦虑 */}
           {machineState === 'generating' && (
             <div className="w-full flex flex-col items-center py-2">
-              <div className="flex items-center gap-1.5 mb-2">
-                <Disc3 className="w-6 h-6 text-[#00FF66] animate-spin-slow" />
-                <span className="font-mono text-sm tracking-widest text-[#00FF66]">
-                  AI SYNTHESIZING {currentTask?.progressPercent || 45}%
+              <div className="flex items-center gap-2 mb-2">
+                <Disc3 className="w-6 h-6 text-[#36E978] animate-spin-slow" />
+                <span className="font-mono text-sm tracking-[0.18em] text-[#36E978]">
+                  A / B · SYNTHESIZING
                 </span>
               </div>
-              <div className="w-48 h-2 bg-[#1A2520] rounded-full overflow-hidden border border-[#00FF66]/30">
-                <motion.div
-                  className="h-full bg-[#00FF66] shadow-[0_0_10px_#00FF66]"
-                  style={{ width: `${currentTask?.progressPercent || 45}%` }}
-                />
+              <div className="flex items-center gap-2 text-[10px] font-mono text-[#AEB6B0]">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#36E978]" />
+                <span>{currentTask?.statusMessage || '正在把这段声音变成两种音乐答案'}</span>
               </div>
             </div>
           )}
@@ -963,14 +979,31 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            {machineState === 'playing_song' && currentPair.length > 1 && (
+              <div className="flex items-center rounded-md border border-[#36E978]/20 bg-[#101412] p-0.5">
+                {currentPair.map((work, index) => (
+                  <button
+                    key={work.id}
+                    onClick={() => handleSelectSide(work)}
+                    className={`px-1.5 py-0.5 rounded text-[9px] font-mono transition-colors ${
+                      activeSideIndex === index
+                        ? 'bg-[#36E978] text-[#0A0C0E]'
+                        : 'text-[#AEB6B0] hover:text-white'
+                    }`}
+                  >
+                    {index === 0 ? 'A SIDE' : 'B SIDE'}
+                  </button>
+                ))}
+              </div>
+            )}
             {machineState === 'playing_song' && currentPlayingWork && (
               <button
                 onClick={() => {
                   haptics.buttonPress();
                   if (onOpenShareModal) onOpenShareModal(currentPlayingWork);
                 }}
-                className="px-2.5 py-1 rounded-lg bg-[#00FF66] text-[#0A0C0E] font-bold text-[11px] flex items-center gap-1 shadow-[0_0_8px_rgba(0,255,102,0.8)] cursor-pointer hover:bg-white transition-all active:scale-95"
+                className="px-2.5 py-1 rounded-lg bg-[#36E978] text-[#0A0C0E] font-bold text-[11px] flex items-center gap-1 shadow-[0_2px_4px_rgba(0,0,0,0.22)] cursor-pointer hover:bg-[#55EE8A] transition-all active:translate-y-px"
               >
                 <Share2 className="w-3 h-3" />
                 <span>分享</span>
@@ -997,8 +1030,16 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
               style={{ width: `${getPlaybackPercentage()}%` }}
             />
           </div>
-          <span className="tracking-tight text-[#FFFFFF] font-extrabold font-mono min-w-[28px] text-right drop-shadow-xs">
-            {getPlaybackPercentage()}%
+          <span className="tracking-tight text-[#FFFFFF] font-extrabold font-mono min-w-[34px] text-right drop-shadow-xs">
+            {machineState === 'idle'
+              ? 'READY'
+              : machineState === 'recording'
+                ? `REC ${recordSeconds}s`
+                : machineState === 'generating'
+                  ? 'SYNTH'
+                  : machineState === 'audition_ready' && !isAuditionPlaying
+                    ? 'TAKE'
+                    : `${getPlaybackPercentage()}%`}
           </span>
         </div>
 
@@ -1017,22 +1058,12 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
             return (
               <div key={rowIdx} className="flex items-center justify-between gap-[1.5px] leading-none">
                 {Array.from({ length: totalDots }).map((_, dotIdx) => {
-                  const isLit = dotIdx < litCount && (isRecording || isSongPlaying || isAuditionPlaying);
-                  const ratio = dotIdx / totalDots;
-
-                  let litDotColor = 'bg-[#00FF66] shadow-[0_0_3px_#00FF66]';
-                  if (ratio > 0.88) {
-                    litDotColor = 'bg-[#FF3344] shadow-[0_0_4px_#FF3344]';
-                  } else if (ratio > 0.7) {
-                    litDotColor = 'bg-[#FFB300] shadow-[0_0_3px_#FFB300]';
-                  }
-
+                  const active = dotIdx < litCount && (isRecording || isSongPlaying || isAuditionPlaying);
                   return (
                     <div
                       key={dotIdx}
-                      className={`w-[2.5px] h-[2.5px] sm:w-[3px] sm:h-[3px] rounded-full transition-colors duration-75 ${
-                        isLit ? litDotColor : 'cnc-micro-hole'
-                      }`}
+                      className="w-[2.5px] h-[2.5px] sm:w-[3px] sm:h-[3px] rounded-full cnc-micro-hole transition-opacity duration-100"
+                      style={{ opacity: active ? 1 : 0.82 }}
                     />
                   );
                 })}
@@ -1236,18 +1267,14 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
                 handleStopRecording();
               }
             }}
-            className={`h-28 sm:h-32 transition-colors cursor-pointer select-none flex flex-col items-center justify-center group ${
-              isRecording
-                ? 'bg-[#E02636] text-white shadow-[inset_0_0_24px_rgba(0,0,0,0.5)]'
-                : 'metal-tile-bg hover:metal-tile-hover active:metal-tile-active'
-            }`}
+            className="h-28 sm:h-32 metal-tile-bg hover:metal-tile-hover transition-colors cursor-pointer select-none flex flex-col items-center justify-center group"
             title="按住录音，松开完成"
           >
             {/* Concave Dish Housing */}
             <div
               className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center mb-1 group-active:scale-95 transition-transform ${
                 isRecording
-                  ? 'bg-[#B01424] shadow-[inset_0_4px_8px_rgba(0,0,0,0.6)] border border-[#8C0E1B]'
+                  ? 'bg-[#51555A] shadow-[inset_0_4px_7px_rgba(0,0,0,0.46)] border border-[#3C4044]'
                   : 'concave-well border border-[#3A3D44]'
               }`}
             >
@@ -1255,27 +1282,27 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
               <div
                 className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-all ${
                   isRecording
-                    ? 'bg-white shadow-[0_0_16px_#FFFFFF] animate-pulse'
-                    : 'bg-gradient-to-b from-[#FF453A] to-[#D6202A] shadow-[0_4px_8px_rgba(214,32,42,0.6),inset_0_1px_1px_rgba(255,255,255,0.6)] border border-[#B01822]'
+                    ? 'translate-y-[2px] bg-gradient-to-b from-[#C8332B] to-[#A92325] shadow-[0_1px_2px_rgba(0,0,0,0.35),inset_0_2px_3px_rgba(0,0,0,0.28)] border border-[#8F2022]'
+                    : 'bg-gradient-to-b from-[#E86046] to-[#C83A32] shadow-[0_4px_7px_rgba(92,31,26,0.38),inset_0_1px_1px_rgba(255,255,255,0.55)] border border-[#A92D29]'
                 }`}
               >
                 {isRecording ? (
-                  <Square className="w-3.5 h-3.5 fill-[#FF2D55] text-[#FF2D55]" />
+                  <Square className="w-3 h-3 fill-white text-white" />
                 ) : (
-                  <div className="w-3 h-3 rounded-full bg-white/40 shadow-[inset_0_1px_1px_rgba(255,255,255,0.8)]" />
+                  <div className="w-2.5 h-2.5 rounded-full bg-[#FFB09F]/55 shadow-[inset_0_1px_1px_rgba(255,255,255,0.55)]" />
                 )}
               </div>
             </div>
             <span
               className={`text-[11px] font-extrabold leading-tight ${
-                isRecording ? 'text-white drop-shadow-md' : 'text-[#F0F1F3] drop-shadow-xs'
+                'text-[#F0F1F3] drop-shadow-xs'
               }`}
             >
               {isRecording ? '录音中…' : '按住录音'}
             </span>
             <span
               className={`text-[9px] font-mono font-bold leading-none ${
-                isRecording ? 'text-white/90' : 'text-[#FF453A] drop-shadow-[0_0_4px_rgba(255,69,58,0.4)]'
+                isRecording ? 'text-[#F07B61]' : 'text-[#D86A53]'
               }`}
             >
               REC / HOLD
@@ -1294,11 +1321,11 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
             >
               {/* Small Concave Dish */}
               <div className="w-8 h-8 rounded-full concave-well border border-[#3A3D44] flex items-center justify-center group-active:scale-95 transition-transform">
-                <Sparkles className="w-4 h-4 text-[#FFA028] drop-shadow-[0_0_3px_#FFA028]" />
+                <Disc3 className="w-4 h-4 text-[#D99A43]" />
               </div>
               <div className="text-left">
                 <p className="text-[11px] font-bold text-[#F0F1F3] leading-tight drop-shadow-xs">生成</p>
-                <p className="text-[8px] font-mono text-[#00FF66] font-bold leading-none drop-shadow-[0_0_2px_#00FF66]">SYNTH</p>
+                <p className="text-[8px] font-mono text-[#BFC6C1] font-bold leading-none">SYNTH</p>
               </div>
             </button>
 
@@ -1331,8 +1358,28 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
           const url = URL.createObjectURL(file);
           setRecordedAudioUrl(url);
           setRecordSeconds(10);
+          const uploadRecord: UploadRecord = {
+            id: 'upload_file_' + Date.now(),
+            userId: appStore.getUser().id,
+            objectKey: file.name || 'imported-audio',
+            durationMs: 10000,
+            audioBlobUrl: url,
+            audioBlob: file,
+            mimeType: file.type || 'audio/webm',
+            sampleType: '本地导入声音',
+            status: 'ready',
+            createdAt: new Date().toISOString(),
+          };
+          appStore.setCurrentUpload(uploadRecord);
           setMachineState('audition_ready');
-          triggerKnobHint('本地音频已导入！按左侧【试听】检查，满意后按【生成】');
+          setIsAiAnalyzingKnobs(true);
+          triggerKnobHint('⚡ 本地音频已导入，正在听声音并调整三个旋钮…');
+          void analyzeRecording({ audioBlob: file, mimeType: file.type || 'audio/webm', userId: appStore.getUser().id })
+            .then((preview) => {
+              appStore.setCurrentUpload({ ...uploadRecord, analysis: preview.analysis, analysisTicket: preview.analysisTicket });
+              triggerAiKnobRandomize(10, '本地导入声音', preview.analysis, 'analysis');
+            })
+            .catch(() => triggerAiKnobRandomize(10, '本地导入声音', null, 'random'));
         }}
         accept="audio/*"
         className="hidden"
