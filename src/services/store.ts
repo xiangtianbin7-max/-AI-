@@ -696,12 +696,12 @@ class AppStore {
     const newWorks: SongWork[] = okSongs.map((song, i) => {
       const fullSec = Number(song.duration) > 0 ? Number(song.duration) : FULL_SONG_DEFAULT_SEC;
 
-      // 短歌（传播版）：后端已本地裁好（60–90s），优先直接用它；
-      // 拿不到短歌时退回「30% 处起 75 秒」的客户端播放窗口启发式。
+      // 高光分享版：后端已按同步歌词/副歌定位裁好（通常 15–28s，完整性优先）；
+      // 拿不到服务端高光时退回「30% 处起约 23 秒」的客户端兜底窗口。
       const shortSec = Number(song.short?.durationSec) > 0 ? Number(song.short?.durationSec) : 0;
       const shortStart = Number(song.short?.startSec) >= 0 ? Number(song.short?.startSec) : Math.round(fullSec * 0.3);
       const chorusStartSec = shortSec > 0 ? shortStart : Math.round(fullSec * 0.3);
-      const chorusEndSec = shortSec > 0 ? shortStart + shortSec : Math.min(fullSec, chorusStartSec + 75);
+      const chorusEndSec = shortSec > 0 ? shortStart + shortSec : Math.min(fullSec, chorusStartSec + 23);
 
       return {
         id: 'work_' + Date.now() + '_' + i,
@@ -823,7 +823,7 @@ class AppStore {
 
     const preset = SIMULATED_PRESETS[styleKey] || SIMULATED_PRESETS.folk;
     const coverUrl = FALLBACK_COVERS[Math.floor(Math.random() * FALLBACK_COVERS.length)];
-    // 与真实链路保持同一时长口径：完整版 3:00、短歌版 75s（演示模式无真实音频，仅用于 UI 展示）
+    // 与真实链路保持同一时长口径：完整版 3:00、高光分享版约 23s（演示模式无真实音频，仅用于 UI 展示）
     const durationMs = FULL_SONG_DEFAULT_SEC * 1000;
 
     const newWork: SongWork = {
@@ -837,7 +837,7 @@ class AppStore {
       audioUrl: '', // 空 → 播放器走合成音降级
       durationMs,
       chorusStartSec: 54,
-      chorusEndSec: 129,
+      chorusEndSec: 77,
       lyrics: preset.lyrics,
       story: `${preset.story}（演示模式：后端未接入，本作品为本地模拟产物，无真实音频）`,
       inputDescription: inputDesc,
