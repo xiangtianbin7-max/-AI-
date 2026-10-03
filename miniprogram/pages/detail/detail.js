@@ -7,7 +7,14 @@ Page({
     workId: '',
     title: '未命名',
     playing: false,
-    // 当前播的是完整版还是短歌版
+
+    // 一次创作交付 A/B 两首；songIndex 0=A 面，1=B 面。
+    songs: [],
+    songCount: 0,
+    songIndex: 0,
+    sideLabel: 'A SIDE',
+
+    // 当前播完整版还是高光分享版
     variant: 'full',
     hasShort: false,
     lyricLines: [],
@@ -15,7 +22,7 @@ Page({
     createdText: '',
     error: '',
     starred: false,
-    // 歌名编辑：AI 只给临时名，分享前用户可改成自己喜欢的
+
     editingTitle: false,
     titleDraft: '',
   },
@@ -26,7 +33,10 @@ Page({
       this.setData({ error: '缺少作品标识' });
       return;
     }
+    const requestedSide = Math.max(0, Number(q && q.side) || 0);
+    this._requestedSide = requestedSide;
     this.setData({ jobId });
+
     this.audio = wx.createInnerAudioContext();
     this.audio.onEnded(() => this.setData({ playing: false }));
     this.audio.onError((e) => {
@@ -45,11 +55,13 @@ Page({
     }
   },
 
-  // 分享出去的卡片也要带 AI 标注：转发链路上不能出现「看起来像人写的歌」
+  // 微信好友/群：分享当前正在听的 A 面或 B 面，落地仍回这个作品页。
   onShareAppMessage() {
     return {
-      title: `AI 生成 · ${this.data.title}`,
-      path: `/pages/detail/detail?jobId=${encodeURIComponent(this.data.jobId)}`,
+      title: 'AI 生成 · ' + this.data.title + ' · ' + this.data.sideLabel,
+      path:
+        '/pages/detail/detail?jobId=' + encodeURIComponent(this.data.jobId) +
+        '&side=' + this.data.songIndex,
     };
   },
 
@@ -59,25 +71,62 @@ Page({
       this.setData({ error: r.error || '加载失败' });
       return;
     }
+
     const job = r.data || {};
-    const song = (job.songs || [])[0] || {};
+    const songs = Array.isArray(job.songs) ? job.songs.filter(Boolean) : [];
+    if (!songs.length) {
+      this.setData({ error: '作品还没有准备好' });
+      return;
+    }
+
+    this._job = job;
     const lyrics = String(job.lyrics || '');
-    // 剥离 [Verse]/[Chorus] 这类段落标记 —— 它们是给模型看的，不是给人看的
     const lyricLines = lyrics
       .split('\n')
       .map((l) => l.replace(/^\s*\[[^\]]*\]\s*/, '').trim())
       .filter(Boolean);
 
+    const songIndex = Math.min(songs.length - 1, Math.max(0, this._requestedSide || 0));
     this.setData({
-      title: job.title || song.title || '未命名',
-      hasShort: Boolean(song.short && song.short.audioUrl),
-      durationText: fmt.mmss(song.durationSec || job.fullDuration),
-      createdText: fmt.fromNow(job.createdAt || job.updatedAt),
+      songs,
+      songCount: songs.length,
       lyricLines,
+      createdText: fmt.fromNow(job.createdAt || job.updatedAt),
+      error: '',
     });
-    this._setSrc('full');
-    // 作品是客户端入库的（POST /works），job 自身不带 workId。
-    // 标星/删除都按 workId 走，所以这里按 jobId 回查一次作品库；查不到就只提供播放。
+    this._applySong(songIndex, 'full');
+    this._matchWork();
+  },
+
+  _applySong(index, variant) {
+    const songs = this.data.songs || [];
+    const job = this._job || {};
+    const i = Math.min(Math.max(0, Number(index) || 0), Math.max(0, songs.length - 1));
+    const song = songs[i] || {};
+    const nextVariant = variant === 'short' && song.short && song.short.audioUrl ? 'short' : 'full';
+    const title = song.title || job.aiTitle || job.title || '未命名';
+
+    this.setData({
+      songIndex: i,
+      sideLabel: i === 0 ? 'A SIDE' : 'B SIDE',
+      title,
+      titleDraft: '',
+      editingTitle: false,
+      variant: nextVariant,
+      hasShort: Boolean(song.short && song.short.audioUrl),
+      durationText: fmt.mmss(song.durationSec || song.duration || job.fullDuration),
+      playing: false,
+      workId: '',
+      starred: false,
+    });
+    this._setSrc(nextVariant);
+  },
+
+  selectSide(e) {
+    const index = Number(e.currentTarget.dataset.index) || 0;
+    if (index === this.data.songIndex) return;
+    if (this.audio) this.audio.stop();
+    this._applySong(index, 'full');
     this._matchWork();
   },
 
@@ -85,14 +134,22 @@ Page({
     const r = await api.listWorks();
     if (!r.ok) return;
     const raw = (r.data && (r.data.works || r.data)) || [];
-    const hit = (Array.isArray(raw) ? raw : []).find((w) => w.jobId === this.data.jobId);
+    const works = Array.isArray(raw) ? raw : [];
+    const exact = works.find(
+      (w) => w.jobId === this.data.jobId && Number(w.songIndex || 0) === Number(this.data.songIndex || 0),
+    );
+    const fallback = works.find((w) => w.jobId === this.data.jobId);
+    const hit = exact || fallback;
     if (hit) this.setData({ workId: hit.id, starred: Boolean(hit.starred) });
   },
 
   _setSrc(variant) {
     if (!this.audio) return;
-    this.setData({ variant, playing: false });
-    this.audio.src = api.audioSrc(this.data.jobId, 0, variant);
+    const songs = this.data.songs || [];
+    const song = songs[this.data.songIndex] || {};
+    const safeVariant = variant === 'short' && song.short && song.short.audioUrl ? 'short' : 'full';
+    this.setData({ variant: safeVariant, playing: false });
+    this.audio.src = api.audioSrc(this.data.jobId, this.data.songIndex, safeVariant);
   },
 
   togglePlay() {
@@ -118,14 +175,12 @@ Page({
   },
 
   /**
-   * 保存音频。
-   * ⚠️ 小程序不能把音频存进相册，也不能直接「下载到手机」——
-   *    唯一合规做法是 wx.downloadFile → wx.saveFile 存进小程序沙盒，
-   *    或引导用户用浏览器打开网页版下载。这里走沙盒 + 明确告知位置。
+   * 保存当前 A/B 面的完整版或高光版。
+   * 小程序不能把音频直接存进系统相册；这里只保存到小程序沙盒。
    */
   async saveAudio() {
     wx.showLoading({ title: '保存中' });
-    const url = api.audioSrc(this.data.jobId, 0, this.data.variant);
+    const url = api.audioSrc(this.data.jobId, this.data.songIndex, this.data.variant);
     wx.downloadFile({
       url,
       success: (res) => {
@@ -140,7 +195,7 @@ Page({
             wx.hideLoading();
             wx.showModal({
               title: '已保存到小程序',
-              content: '文件存在小程序沙盒里（微信 → 我 → 设置 → 通用 → 存储空间可查看）。要存到手机本地，请用浏览器打开网页版下载。',
+              content: '当前' + (this.data.songIndex === 0 ? 'A面' : 'B面') + '已保存到小程序沙盒。需要导出到手机时，可使用网页版下载。',
               showCancel: false,
             });
             this.savedPath = sf.savedFilePath;
@@ -159,7 +214,6 @@ Page({
   },
 
   async toggleStar() {
-    // 标星的作品不会被 60 天保留策略清理掉
     if (!this.data.workId) {
       wx.showToast({ title: '作品还没入库', icon: 'none' });
       return;
@@ -171,7 +225,7 @@ Page({
     }
   },
 
-  // ------- 歌名编辑（与网页版一致：AI 起名，用户可改） -------
+  // ------- 歌名编辑 -------
   startEditTitle() {
     this.setData({ editingTitle: true, titleDraft: this.data.title });
   },
@@ -191,9 +245,8 @@ Page({
       return;
     }
     this.setData({ editingTitle: false, title: clean });
-    // 作品还没入库（客户端 POST /works 异步）时只改本地，入库后下次进来会带上
     if (!this.data.workId) {
-      wx.showToast({ title: '已改名（作品入库后同步）', icon: 'none' });
+      wx.showToast({ title: '已改名（入库后同步）', icon: 'none' });
       return;
     }
     const r = await api.renameWork(this.data.workId, clean);
@@ -208,15 +261,22 @@ Page({
     });
   },
 
+  // 路由仍复用现有程序合成页，但产品语言改成“分享短片”，不是 AI 生成 MV。
   goMv() {
     wx.navigateTo({
-      url: `/pages/mv/mv?jobId=${encodeURIComponent(this.data.jobId)}&workId=${encodeURIComponent(this.data.workId)}`,
+      url:
+        '/pages/mv/mv?jobId=' + encodeURIComponent(this.data.jobId) +
+        '&workId=' + encodeURIComponent(this.data.workId) +
+        '&side=' + this.data.songIndex,
     });
   },
 
   goShare() {
     wx.navigateTo({
-      url: `/pages/share/share?jobId=${encodeURIComponent(this.data.jobId)}&workId=${encodeURIComponent(this.data.workId)}`,
+      url:
+        '/pages/share/share?jobId=' + encodeURIComponent(this.data.jobId) +
+        '&workId=' + encodeURIComponent(this.data.workId) +
+        '&side=' + this.data.songIndex,
     });
   },
 });
