@@ -113,6 +113,10 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     analysis?: AudioAnalysis | null,
     mode: 'analysis' | 'random' | 'preset' = analysis ? 'analysis' : 'random'
   ) => {
+    if (knobSpinIntervalRef.current) {
+      clearInterval(knobSpinIntervalRef.current);
+      knobSpinIntervalRef.current = null;
+    }
     setIsAiAnalyzingKnobs(true);
 
     const styleFromAnalysis = analysis?.recommendedStyle
@@ -154,6 +158,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
       if (step >= totalSteps) {
         clearInterval(stepInterval);
+        if (knobSpinIntervalRef.current === stepInterval) knobSpinIntervalRef.current = null;
         setSelectedStyleIndex(targetStyleIdx);
         setSelectedMoodIndex(targetMoodIdx);
         setSelectedTrackIndex(targetTrackIdx);
@@ -180,6 +185,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
         }
       }
     }, 140);
+    knobSpinIntervalRef.current = stepInterval;
   };
   // Dialogue & CRT Text State
   const [dialogueText, setDialogueText] = useState(IDLE_DIALOGUES[0]);
@@ -200,6 +206,10 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   const recordSecondsRef = useRef(0);
   /** 是否处于一次有效录音中，防止重复触发停止 */
   const recordingActiveRef = useRef(false);
+  /** 每次录音/导入递增；旧的异步声音分析回来时若序号过期，直接丢弃，避免覆盖新录音。 */
+  const analysisSeqRef = useRef(0);
+  /** 三旋钮机械转动动画句柄；开始新操作时清掉旧动画。 */
+  const knobSpinIntervalRef = useRef<number | null>(null);
 
   const selectedStyle = MUSIC_STYLES[selectedStyleIndex];
   const selectedMood = MOOD_PRESETS[selectedMoodIndex];
@@ -268,6 +278,12 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   const handleStartRecording = async () => {
     if (recordingActiveRef.current) return;
     recordingActiveRef.current = true;
+    analysisSeqRef.current += 1;
+    if (knobSpinIntervalRef.current) {
+      clearInterval(knobSpinIntervalRef.current);
+      knobSpinIntervalRef.current = null;
+    }
+    setIsAiAnalyzingKnobs(false);
 
     // Tactile dual-pulse mechanical latch engagement for REC switch
     haptics.recordStart();
@@ -321,7 +337,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
       setRecordSeconds(0);
       setMachineState('idle');
       triggerKnobHint(
-        `太短了（${sec.toFixed(1)} 秒）。请至少哼 ${MIN_RECORD_SEC} 秒，最长 ${MAX_RECORD_SEC} 秒`
+        `太短了（${sec.toFixed(1)} 秒）。请至少录 ${MIN_RECORD_SEC} 秒，最长 ${MAX_RECORD_SEC} 秒`
       );
       return;
     }
@@ -352,6 +368,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
       triggerKnobHint('未检测到麦克风，已用内置兜底音频代替；本次先给随机灵感');
     } else {
       // 真录音：先让 Qwen 真听，再让三个物理旋钮落到推荐位置。
+      const analysisSeq = ++analysisSeqRef.current;
       setIsAiAnalyzingKnobs(true);
       triggerKnobHint('⚡ 正在听这段声音：嗓音、韵律和内容都会参与推荐…');
       void analyzeRecording({
@@ -360,6 +377,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
         userId: appStore.getUser().id,
       })
         .then((preview) => {
+          if (analysisSeq !== analysisSeqRef.current) return;
           const enriched: UploadRecord = {
             ...uploadRecord,
             analysis: preview.analysis,
@@ -369,6 +387,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
           triggerAiKnobRandomize(Math.round(clampedMs / 1000), '自录声音', preview.analysis, 'analysis');
         })
         .catch(() => {
+          if (analysisSeq !== analysisSeqRef.current) return;
           triggerAiKnobRandomize(Math.round(clampedMs / 1000), '自录声音', null, 'random');
         });
     }
@@ -517,6 +536,12 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   const handleRetake = () => {
     // Mechanical reset / eject feedback
     haptics.reset();
+    analysisSeqRef.current += 1;
+    if (knobSpinIntervalRef.current) {
+      clearInterval(knobSpinIntervalRef.current);
+      knobSpinIntervalRef.current = null;
+    }
+    setIsAiAnalyzingKnobs(false);
 
     if (auditionAudioRef.current) auditionAudioRef.current.pause();
     audioEngine.stopPlayback();
@@ -541,6 +566,11 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   };
 
   const handleRotateStyleKnob = () => {
+    if (isAiAnalyzingKnobs) {
+      haptics.lightTick();
+      triggerKnobHint('AI 还在听声音并调整旋钮，马上就好');
+      return;
+    }
     haptics.knobTick();
     const nextIdx = (selectedStyleIndex + 1) % MUSIC_STYLES.length;
     setSelectedStyleIndex(nextIdx);
@@ -549,6 +579,11 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   };
 
   const handleRotateMoodKnob = () => {
+    if (isAiAnalyzingKnobs) {
+      haptics.lightTick();
+      triggerKnobHint('AI 还在听声音并调整旋钮，马上就好');
+      return;
+    }
     haptics.knobTick();
     const nextIdx = (selectedMoodIndex + 1) % MOOD_PRESETS.length;
     setSelectedMoodIndex(nextIdx);
@@ -557,6 +592,11 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   };
 
   const handleRotateTrackKnob = () => {
+    if (isAiAnalyzingKnobs) {
+      haptics.lightTick();
+      triggerKnobHint('AI 还在听声音并调整旋钮，马上就好');
+      return;
+    }
     haptics.knobTick();
     const nextIdx = (selectedTrackIndex + 1) % TRACK_PRESETS.length;
     setSelectedTrackIndex(nextIdx);
@@ -567,6 +607,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   // Preset Sample Loading
   const handleLoadSample = (sample: PresetSample) => {
     haptics.buttonPress();
+    analysisSeqRef.current += 1;
     audioEngine.stopPlayback();
     const uploadRecord: UploadRecord = {
       id: 'upload_sample_' + sample.id,
@@ -1351,14 +1392,19 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
           };
           appStore.setCurrentUpload(uploadRecord);
           setMachineState('audition_ready');
+          const analysisSeq = ++analysisSeqRef.current;
           setIsAiAnalyzingKnobs(true);
           triggerKnobHint('⚡ 本地音频已导入，正在听声音并调整三个旋钮…');
           void analyzeRecording({ audioBlob: file, mimeType: file.type || 'audio/webm', userId: appStore.getUser().id })
             .then((preview) => {
+              if (analysisSeq !== analysisSeqRef.current) return;
               appStore.setCurrentUpload({ ...uploadRecord, analysis: preview.analysis, analysisTicket: preview.analysisTicket });
               triggerAiKnobRandomize(10, '本地导入声音', preview.analysis, 'analysis');
             })
-            .catch(() => triggerAiKnobRandomize(10, '本地导入声音', null, 'random'));
+            .catch(() => {
+              if (analysisSeq !== analysisSeqRef.current) return;
+              triggerAiKnobRandomize(10, '本地导入声音', null, 'random');
+            });
         }}
         accept="audio/*"
         className="hidden"
