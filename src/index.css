@@ -16,107 +16,134 @@
 
   /* Scanline CRT Texture */
   .crt-screen {
-    background: radial-gradient(circle at 50% 50%, #15181a 0%, #0c0e10 100%);
+    /* 黑玻璃显示窗：保留复古设备气质，但不再依赖强烈“赛博发光” */
+    background:
+      linear-gradient(180deg, rgba(255,255,255,0.035), transparent 18%),
+      radial-gradient(circle at 50% 45%, #171a1c 0%, #0b0d0f 72%, #070809 100%);
     position: relative;
   }
 
   .crt-scanlines {
+    /* 扫描线只作为近乎不可察觉的屏幕纹理，不主导界面 */
     background: linear-gradient(
-      rgba(18, 16, 16, 0) 50%, 
-      rgba(0, 0, 0, 0.35) 50%
+      rgba(255, 255, 255, 0.012) 50%,
+      rgba(0, 0, 0, 0.12) 50%
     );
     background-size: 100% 4px;
     pointer-events: none;
   }
 
-  /* Green Dot-Matrix / Pixel Glowing Text */
+  /* OLED / 点阵文字：留光，但把“霓虹”压到工业设备状态灯级别 */
   .pixel-green-glow {
-    color: #00FF66;
-    text-shadow: 0 0 5px rgba(0, 255, 102, 0.7), 0 0 10px rgba(0, 255, 102, 0.4);
+    color: #36E978;
+    text-shadow: 0 0 3px rgba(54, 233, 120, 0.35), 0 0 7px rgba(54, 233, 120, 0.14);
     font-family: 'VT323', 'JetBrains Mono', monospace;
   }
 
   .pixel-amber-glow {
-    color: #FFB300;
-    text-shadow: 0 0 5px rgba(255, 179, 0, 0.7), 0 0 10px rgba(255, 179, 0, 0.4);
+    color: #F2A23A;
+    text-shadow: 0 0 3px rgba(242, 162, 58, 0.32);
     font-family: 'VT323', 'JetBrains Mono', monospace;
   }
 
   .pixel-red-glow {
-    color: #FF3344;
-    text-shadow: 0 0 5px rgba(255, 51, 68, 0.8), 0 0 10px rgba(255, 51, 68, 0.5);
+    color: #E75A46;
+    text-shadow: 0 0 3px rgba(231, 90, 70, 0.32);
     font-family: 'VT323', 'JetBrains Mono', monospace;
   }
 
   /* High-Precision Metallic & Physical Hardware Textures */
   .metal-chassis-bg {
-    background: linear-gradient(175deg, #878B91 0%, #797C82 50%, #6E7177 100%);
-    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.35);
+    background:
+      linear-gradient(105deg, rgba(255,255,255,0.08), transparent 26%, rgba(0,0,0,0.035) 70%, transparent),
+      linear-gradient(175deg, #9DA1A5 0%, #888C91 52%, #777B80 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.48),
+      inset 0 -1px 0 rgba(38, 40, 43, 0.22);
   }
 
   .metal-tile-bg {
-    background: linear-gradient(180deg, #8C9096 0%, #7C8086 100%);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -1px 1px rgba(0, 0, 0, 0.25);
+    background:
+      linear-gradient(100deg, rgba(255,255,255,0.07), transparent 34%),
+      linear-gradient(180deg, #9A9EA3 0%, #85898E 54%, #7B7F84 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.48),
+      inset 0 -1px 0 rgba(30, 32, 35, 0.28);
   }
 
   .metal-tile-hover {
-    background: linear-gradient(180deg, #94989E 0%, #83878E 100%);
+    background:
+      linear-gradient(100deg, rgba(255,255,255,0.08), transparent 34%),
+      linear-gradient(180deg, #A1A5AA 0%, #8D9196 55%, #82868B 100%);
   }
 
   .metal-tile-active {
-    background: linear-gradient(180deg, #74777D 0%, #696C72 100%);
-    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.35);
+    background: linear-gradient(180deg, #7D8186 0%, #73777C 100%);
+    box-shadow:
+      inset 0 2px 4px rgba(0, 0, 0, 0.28),
+      inset 0 -1px 0 rgba(255,255,255,0.14);
   }
 
   /* 3D Concave Wells / Dishes for Knobs and Buttons */
   .concave-well {
-    background: radial-gradient(circle at 50% 40%, #5E6268 0%, #4D5055 100%);
-    box-shadow: 
-      inset 0 3px 6px rgba(0, 0, 0, 0.45),
-      inset 0 -1px 2px rgba(255, 255, 255, 0.2),
-      0 1px 1px rgba(255, 255, 255, 0.3);
+    background: radial-gradient(circle at 50% 44%, #62666B 0%, #55595E 64%, #4B4F54 100%);
+    box-shadow:
+      inset 0 2px 5px rgba(0, 0, 0, 0.38),
+      inset 0 -1px 1px rgba(255, 255, 255, 0.16),
+      0 1px 0 rgba(255, 255, 255, 0.2);
   }
 
-  /* Raised Cylindrical Knob Body */
+  /* 一体式机加工铝旋钮：减少“多层同心游戏按钮”感 */
   .hardware-knob-dial {
-    background: radial-gradient(circle at 36% 32%, #A4A8AE 0%, #888C92 55%, #6B6F75 100%);
-    box-shadow: 
-      0 6px 14px rgba(0, 0, 0, 0.35),
-      0 2px 4px rgba(0, 0, 0, 0.25),
-      inset 0 1.5px 1.5px rgba(255, 255, 255, 0.65),
-      inset 0 -2px 4px rgba(0, 0, 0, 0.4);
+    background:
+      radial-gradient(circle at 40% 32%, rgba(255,255,255,0.52) 0%, rgba(255,255,255,0.12) 20%, transparent 38%),
+      repeating-conic-gradient(from 0deg, #AEB2B5 0deg 1deg, #989C9F 1deg 2deg),
+      radial-gradient(circle, #A6AAAD 0%, #85898D 72%, #696D72 100%);
+    box-shadow:
+      0 5px 9px rgba(0, 0, 0, 0.28),
+      0 1px 1px rgba(0, 0, 0, 0.22),
+      inset 0 1px 1px rgba(255, 255, 255, 0.68),
+      inset 0 -2px 2px rgba(45, 48, 51, 0.36);
   }
 
   .hardware-knob-cap {
-    background: radial-gradient(circle at 40% 35%, #94989E 0%, #7A7E84 65%, #64676D 100%);
-    box-shadow: 
-      inset 0 2px 4px rgba(0, 0, 0, 0.35),
-      inset 0 -1px 1px rgba(255, 255, 255, 0.3),
-      0 1px 2px rgba(0, 0, 0, 0.2);
+    background: radial-gradient(circle at 42% 34%, #B0B4B7 0%, #94989B 56%, #7A7E82 100%);
+    box-shadow:
+      inset 0 1px 1px rgba(255, 255, 255, 0.5),
+      inset 0 -1px 1px rgba(0, 0, 0, 0.2);
+  }
+
+  .hardware-knob-indicator {
+    width: 5px;
+    height: 5px;
+    border-radius: 999px;
+    background: #E96A38;
+    border: 1px solid rgba(74, 36, 22, 0.45);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.42);
   }
 
   /* Raised Tactile Push Key / Button */
   .tactile-key-raised {
-    box-shadow: 
-      0 5px 10px rgba(0, 0, 0, 0.3),
-      0 2px 3px rgba(0, 0, 0, 0.2),
-      inset 0 1px 1px rgba(255, 255, 255, 0.55),
-      inset 0 -2px 3px rgba(0, 0, 0, 0.35);
+    box-shadow:
+      0 4px 7px rgba(0, 0, 0, 0.27),
+      0 1px 1px rgba(0, 0, 0, 0.22),
+      inset 0 1px 1px rgba(255, 255, 255, 0.58),
+      inset 0 -1px 2px rgba(0, 0, 0, 0.28);
   }
 
   .tactile-key-raised:active {
-    transform: translateY(1.5px);
-    box-shadow: 
-      0 2px 4px rgba(0, 0, 0, 0.35),
-      inset 0 2px 4px rgba(0, 0, 0, 0.4);
+    transform: translateY(2px);
+    box-shadow:
+      0 1px 2px rgba(0, 0, 0, 0.28),
+      inset 0 2px 4px rgba(0, 0, 0, 0.34);
   }
 
   /* CNC Micro-Perforated Grille Hole */
   .cnc-micro-hole {
-    background: radial-gradient(circle at 40% 40%, #15181B 0%, #0D0F11 100%);
-    box-shadow: 
-      inset 0 1px 1.5px rgba(0, 0, 0, 0.8),
-      0 0.5px 0.5px rgba(255, 255, 255, 0.35);
+    background: radial-gradient(circle at 42% 38%, #1B1E20 0%, #0C0E10 70%, #08090A 100%);
+    box-shadow:
+      inset 0 1px 1px rgba(0, 0, 0, 0.82),
+      0 0.5px 0 rgba(255, 255, 255, 0.22);
   }
 
   /* Recessed Jewel Indicator LED */
