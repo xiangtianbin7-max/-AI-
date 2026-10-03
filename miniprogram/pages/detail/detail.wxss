@@ -147,3 +147,61 @@
   color: #00e0a8;
   margin-left: 12rpx;
 }
+
+
+/* A/B 双面：保持原页面结构，只补一次创作的两首交付入口 */
+.sides {
+  padding: 26rpx;
+}
+.sides__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-bottom: 18rpx;
+}
+.sides__tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14rpx;
+}
+.side {
+  min-width: 0;
+  padding: 22rpx 20rpx;
+  border-radius: 18rpx;
+  background: linear-gradient(180deg, #a0a4a8 0%, #898d92 100%);
+  border: 2rpx solid rgba(30, 33, 36, .34);
+  box-shadow: inset 0 2rpx 0 rgba(255,255,255,.42), inset 0 -2rpx 0 rgba(0,0,0,.16);
+}
+.side--on {
+  background: linear-gradient(180deg, #2a2e31 0%, #171a1c 100%);
+  border-color: rgba(54,233,120,.42);
+  box-shadow: inset 0 2rpx 0 rgba(255,255,255,.08), 0 0 0 2rpx rgba(54,233,120,.08);
+}
+.side__label {
+  font-family: 'Courier New', Consolas, monospace;
+  font-size: 20rpx;
+  letter-spacing: 2rpx;
+  color: #d8dbdd;
+}
+.side--on .side__label {
+  color: #36e978;
+}
+.side__name {
+  margin-top: 7rpx;
+  font-size: 26rpx;
+  font-weight: 700;
+  color: #f4f5f5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.side__meta {
+  margin-top: 5rpx;
+  font-size: 19rpx;
+  color: #d0d3d5;
+}
+.record-again {
+  margin-top: 6rpx;
+  text-align: center;
+}
