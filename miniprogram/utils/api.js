@@ -166,11 +166,31 @@ function uploadAudio(arrayBuffer, mimeType) {
 }
 
 /**
+ * 录音结束后的真实声音预分析。
+ * 小程序已经先二进制上传拿到 audioId，这里直接让后端读取同一份上传，避免再传一遍 base64。
+ * 返回 analysisTicket；正式生成时带回即可复用 Qwen 结果。
+ */
+function analyzeAudio({ audioId, mimeType }) {
+  return authRequest({
+    method: 'POST',
+    path: '/audio/analyze',
+    data: {
+      audioId,
+      mimeType: mimeType || 'audio/mpeg',
+      deviceId: session.getDeviceId(),
+      userId: session.getUserId(),
+      analysisTicket: analysisTicket || '',
+    },
+    timeout: 60000,
+  });
+}
+
+/**
  * 发起生成。
  * ⚠️ idemKey 必须由调用方在**这一次创作**内保持不变：
  *    连点两下、断网重试都复用同一个键，后端才认得出是同一笔，不会扣两次额度。
  */
-function generate({ audioId, mimeType, knobs, idemKey }) {
+function generate({ audioId, mimeType, knobs, idemKey, analysisTicket }) {
   return authRequest({
     method: 'POST',
     path: '/generate',
@@ -251,6 +271,7 @@ module.exports = {
   authRequest,
   ensureSession,
   uploadAudio,
+  analyzeAudio,
   generate,
   getTask,
   getAccount,
