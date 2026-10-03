@@ -453,6 +453,48 @@ export function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+
+export interface AudioAnalysisPreview {
+  ok: boolean;
+  analysis: AudioAnalysis;
+  analysisTicket: string;
+  moderationStatus?: ModerationStatus;
+}
+
+/**
+ * 录音结束后的真实声音预分析。
+ * 返回服务端签名票据；正式生成时带回票据即可复用这次 Qwen 结果，不重复调用。
+ */
+export async function analyzeRecording(params: {
+  audioBlob: Blob;
+  mimeType?: string;
+  userId?: string;
+}): Promise<AudioAnalysisPreview> {
+  const audio = await blobToBase64(params.audioBlob);
+  const t = withTimeout(30000);
+  try {
+    const res = await fetch(`${apiBase()}${API_VERSION_PREFIX}/audio/analyze`, {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        audio,
+        mimeType: params.mimeType || params.audioBlob.type || 'audio/webm',
+        deviceId: deviceId(),
+        userId: params.userId,
+        analysisTicket: params.analysisTicket,
+      }),
+      signal: t.signal,
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}) as Record<string, unknown>);
+      throw new Error(String((data as { error?: string })?.error || `声音分析失败 HTTP ${res.status}`));
+    }
+    return (await res.json()) as AudioAnalysisPreview;
+  } finally {
+    t.done();
+  }
+}
+
 /**
  * 提交生成任务。
  * 后端会立刻返回 jobId（流水线在服务端异步推进），随后用 pollJob 轮询。
@@ -468,6 +510,8 @@ export async function startGeneration(params: {
    * ⚠️ 没有它，后端每次都生成新 jobId → 连点两下就扣两次额度。
    */
   idempotencyKey?: string;
+  /** 录音结束后的服务端签名分析票据；有效时后端复用声音理解结果 */
+  analysisTicket?: string;
 }): Promise<BackendJob> {
   const audio = await blobToBase64(params.audioBlob);
   const t = withTimeout(30000);
