@@ -214,6 +214,25 @@ function getAccount() {
   return authRequest({ path: `/account?deviceId=${encodeURIComponent(session.getDeviceId())}` });
 }
 
+
+/** 微信支付 JSAPI 下单：后端从当前登录会话读取 openid，客户端只传 SKU。 */
+function createWxpayOrder(sku) {
+  return authRequest({
+    method: 'POST',
+    path: '/wxpay/order',
+    data: { sku: String(sku || '') },
+    timeout: 30000,
+  });
+}
+
+/** 主动查单：支付面板成功后作为回调延迟的兜底。 */
+function queryWxpayOrder(outTradeNo) {
+  return authRequest({
+    path: `/wxpay/query/${encodeURIComponent(outTradeNo || '')}`,
+    timeout: 30000,
+  });
+}
+
 function listWorks() {
   return authRequest({ path: `/works?deviceId=${encodeURIComponent(session.getDeviceId())}` });
 }
@@ -275,6 +294,8 @@ module.exports = {
   generate,
   getTask,
   getAccount,
+  createWxpayOrder,
+  queryWxpayOrder,
   listWorks,
   starWork,
   deleteWork,
