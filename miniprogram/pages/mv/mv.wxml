@@ -4,8 +4,8 @@
   <view class="hd">
     <view class="hd__icon">🎬</view>
     <view class="hd__t">
-      <view class="hd__title">制作专属 9:16 歌词短视频 MV</view>
-      <view class="hd__sub">相册照片撑满画面 · 自动排版封面 · 署名微信昵称</view>
+      <view class="hd__title">准备 9:16 短视频发布素材</view>
+      <view class="hd__sub">高光音频 · 竖版封面 · 动态歌词预览 · 不额外消耗创作次数</view>
     </view>
     <view class="hd__close" bindtap="goBack">✕</view>
   </view>
@@ -24,7 +24,7 @@
 
     <!-- 舞台切换 -->
     <view class="stageswitch">
-      <view class="stbtn {{stageView==='video' ? 'stbtn--on' : ''}}" bindtap="setVideoStage">▶ MV 预览</view>
+      <view class="stbtn {{stageView==='video' ? 'stbtn--on' : ''}}" bindtap="setVideoStage">▶ 动态预览</view>
       <view class="stbtn {{stageView==='cover' ? 'stbtn--on' : ''}}" bindtap="setCoverStage">▣ 封面设计</view>
     </view>
 
@@ -60,8 +60,8 @@
           <view class="vid__top">
             <view class="vid__avatar"></view>
             <view class="vid__meta">
-              <view class="vid__name">@{{nickname}}<text class="vid__tag">原声MV</text></view>
-              <view class="vid__song">《{{title}}》· 短歌版</view>
+              <view class="vid__name">@{{nickname}}<text class="vid__tag">高光分享</text></view>
+              <view class="vid__song">《{{title}}》· 高光分享版</view>
             </view>
           </view>
 
@@ -89,7 +89,7 @@
             <view class="hw__left">
               <view class="hw__avatar"></view>
               <view class="hw__meta">
-                <view class="hw__name">@{{nickname}}<text class="hw__rec">REC-MV</text></view>
+                <view class="hw__name">@{{nickname}}<text class="hw__rec">SHARE</text></view>
                 <view class="hw__song">《{{title}}》</view>
               </view>
             </view>
@@ -130,7 +130,7 @@
 
           <view class="hw__status">
             <text>{{curSecText}} / {{durSecText}}</text>
-            <text class="hw__statusbrand">● {{brand}} · 独家录屏MV</text>
+            <text class="hw__statusbrand">● {{brand}} · 高光发布素材</text>
           </view>
         </view>
       </block>
@@ -176,11 +176,11 @@
 
     <!-- 合成成功 -->
     <view wx:if="{{renderSuccess}}" class="success">
-      <view class="success__head">✓ 专属 MV 视频已合成完毕！</view>
-      <view class="hint">9:16 高清画质 · {{durSecText}} 短歌版{{photos.length > 1 ? ' · '+photos.length+' 张照片轮播' : ''}} · 署名 @{{nickname}} 原创</view>
+      <view class="success__head">✓ 分享素材已准备好</view>
+      <view class="hint">9:16 竖版封面 · {{durSecText}} 高光音频{{photos.length > 1 ? ' · '+photos.length+' 张照片可选' : ''}} · 动态歌词预览</view>
       <view class="success__ops">
-        <view class="bigbtn bigbtn--white" bindtap="saveToAlbum">保存到相册</view>
-        <view class="bigbtn" bindtap="shareMv">分享至视频号/朋友圈</view>
+        <view class="bigbtn bigbtn--white" bindtap="saveToAlbum">保存竖版封面</view>
+        <view class="bigbtn" bindtap="shareMv">回到分享页</view>
       </view>
     </view>
   </scroll-view>
@@ -188,10 +188,10 @@
   <!-- 底部操作 -->
   <view class="footbar" wx:if="{{!renderSuccess}}">
     <view wx:if="{{!isRendering}}" class="bigbtn bigbtn--green" bindtap="startSynthesize">
-      立即合成 9:16 专属短视频 MV
+      准备 9:16 分享素材
     </view>
-    <view wx:else class="bigbtn bigbtn--green bigbtn--dis">正在合成短视频…</view>
-    <view class="footbar__note">💡 消耗 1 次制作机会（剩余 {{remaining}} 次）</view>
+    <view wx:else class="bigbtn bigbtn--green bigbtn--dis">正在准备素材…</view>
+    <view class="footbar__note">💡 分享素材不额外消耗音乐创作次数</view>
   </view>
 
   <canvas type="2d" id="mvCanvas" class="mv-canvas"></canvas>
