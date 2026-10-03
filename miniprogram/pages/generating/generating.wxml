@@ -1,18 +1,51 @@
 <view class="page">
 
-  <view wx:if="{{!error}}" class="hl-panel hl-panel--crt box">
-    <view class="spinner"></view>
-    <view class="stage">{{stage}}</view>
-    <view class="track">
-      <view class="track__fill" style="width: {{progress}}%"></view>
+  <view wx:if="{{!error}}" class="studio">
+    <view class="studio__label">AI RECORDING STUDIO</view>
+
+    <view class="tape">
+      <view class="reel reel--a">
+        <view class="reel__hub"></view>
+        <view class="reel__label">A</view>
+      </view>
+      <view class="tape__bridge">
+        <view class="tape__line"></view>
+        <view class="tape__line"></view>
+      </view>
+      <view class="reel reel--b">
+        <view class="reel__hub"></view>
+        <view class="reel__label">B</view>
+      </view>
     </view>
-    <view class="pct hl-dim">{{progress}}%</view>
-    <view class="note hl-dim">大概要 1–2 分钟，可以先去做点别的</view>
+
+    <view class="stage">{{stage}}</view>
+    <view class="note">{{note}}</view>
+
+    <view class="steps">
+      <view class="step {{stepIndex >= 1 ? 'step--done' : 'step--active'}}">
+        <view class="step__dot"></view>
+        <text>听懂声音</text>
+      </view>
+      <view class="step {{stepIndex >= 2 ? 'step--done' : (stepIndex === 1 ? 'step--active' : '')}}">
+        <view class="step__dot"></view>
+        <text>写成歌曲</text>
+      </view>
+      <view class="step {{stepIndex >= 4 ? 'step--done' : (stepIndex >= 2 ? 'step--active' : '')}}">
+        <view class="step__dot"></view>
+        <text>录制 A / B</text>
+      </view>
+      <view class="step {{stepIndex >= 5 ? 'step--done' : (stepIndex === 4 ? 'step--active' : '')}}">
+        <view class="step__dot"></view>
+        <text>挑选高光</text>
+      </view>
+    </view>
+
+    <view class="studio__foot">不用盯着进度条。哪一步完成，机器就往下一步走。</view>
   </view>
 
-  <view wx:else class="hl-panel hl-panel--crt box">
+  <view wx:else class="hl-panel hl-panel--crt error-box">
     <view class="err-icon">!</view>
-    <view class="stage">{{error}}</view>
+    <view class="stage stage--error">{{error}}</view>
     <view class="actions">
       <view class="hl-btn hl-btn--ghost" bindtap="goHome">再录一次</view>
       <view class="hl-btn" bindtap="goWorks">看作品库</view>
