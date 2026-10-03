@@ -540,6 +540,7 @@ function buildPayload(params) {
     audioBase64: params?.audioBase64 || '',
     mimeType: params?.mimeType || '',
     knobs: params?.knobs || {},
+    preAnalysis: params?.preAnalysis || null,
     userId: params?.userId || null,
     deviceId: params?.deviceId || null,
     creditUsed: params?.creditUsed || null,
@@ -672,7 +673,7 @@ function recordCheck(job, check) {
   if (check.action === 'review') job.moderation.status = 'pending';
 }
 
-async function executePipeline(job, { audioBase64, mimeType, knobs = {} }) {
+async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnalysis = null }) {
   try {
     // S1 · 日成本熔断（在「花钱」之前）：上游只重试查询、绝不重试提交，
     //    这里把"今日已花的上游钱"先盘一遍 —— 达上限就拒生成。
@@ -710,19 +711,27 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {} }) {
     job.progress = 20;
     job.updatedAt = Date.now();
 
-    // 1) 声音理解（Qwen-Omni 声音理解模型）
-    //    埋点：每次真实 LLM 调用记一笔（provider=qwen-omni），下游据此算真实毛利。
-    const tAnalyze = Date.now();
-    const analysis = await analyzeAudio({ base64: wav.toString('base64'), format });
-    recordCost({
-      provider: 'qwen-omni',
-      action: 'audio_understand',
-      amountFen: TEXT_MODEL_COST_FEN,
-      jobId: job.jobId,
-      userId: job.userId,
-      latencyMs: Date.now() - tAnalyze,
-      ok: true,
-    });
+    // 1) 声音理解（Qwen-Omni）。
+    //    录音结束后如果前端已经拿到“服务端签名的预分析票据”，generate 接口会校验音频哈希后
+    //    把可信 preAnalysis 传进来，这里直接复用，避免同一段声音再花一次 Qwen 调用。
+    let analysis = preAnalysis && typeof preAnalysis === 'object' ? preAnalysis : null;
+    if (analysis) {
+      job.analysisReused = true;
+      job.analysisSource = 'preflight';
+    } else {
+      const tAnalyze = Date.now();
+      analysis = await analyzeAudio({ base64: wav.toString('base64'), format });
+      recordCost({
+        provider: 'qwen-omni',
+        action: 'audio_understand',
+        amountFen: TEXT_MODEL_COST_FEN,
+        jobId: job.jobId,
+        userId: job.userId,
+        latencyMs: Date.now() - tAnalyze,
+        ok: true,
+      });
+      job.analysisSource = 'pipeline';
+    }
     job.analysis = analysis;
 
     // 1.5) 输入侧 · 文本检测
