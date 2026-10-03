@@ -19,7 +19,7 @@ import {
   Download,
 } from 'lucide-react';
 import { MUSIC_STYLES, MOOD_PRESETS, TRACK_PRESETS, IDLE_DIALOGUES, PRESET_SAMPLES } from '../services/musicData';
-import { audioEngine, MAX_RECORD_SEC, MIN_RECORD_SEC } from '../services/audioEngine';
+import { audioEngine, IDEAL_RECORD_MAX_SEC, IDEAL_RECORD_MIN_SEC, MAX_RECORD_SEC, MIN_RECORD_SEC } from '../services/audioEngine';
 import { appStore } from '../services/store';
 import { haptics } from '../services/haptics';
 import { PageRoute, PresetSample, SongWork, UploadRecord } from '../types';
@@ -269,7 +269,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     const result = await audioEngine.stopRecording();
     const sec = result.durationMs / 1000;
 
-    // ==== 5–15s 硬约束 ====
+    // ==== 5–30s 硬约束；8–15s 为最佳采样区间 ====
     if (!auto && !result.isFallback && sec < MIN_RECORD_SEC) {
       haptics.warning();
       URL.revokeObjectURL(result.url);
@@ -307,7 +307,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     if (result.isFallback) {
       triggerKnobHint('未检测到麦克风，已用内置兜底音频代替（可继续完成生成）');
     } else if (auto) {
-      triggerKnobHint(`已录满 ${MAX_RECORD_SEC} 秒，自动完成录制`);
+      triggerKnobHint(`已录到 ${MAX_RECORD_SEC} 秒上限，自动完成录制`);
     }
   };
 
@@ -531,9 +531,16 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
     switch (machineState) {
       case 'recording':
-        return recordSeconds < MIN_RECORD_SEC
-          ? `▶ 正在拾取声音… 还需 ${MIN_RECORD_SEC - recordSeconds} 秒（有效时长 ${MIN_RECORD_SEC}–${MAX_RECORD_SEC}s）`
-          : `▶ 录制中 ${recordSeconds}s · 到 ${MAX_RECORD_SEC}s 自动收尾`;
+        if (recordSeconds < MIN_RECORD_SEC) {
+          return `▶ 正在拾取声音… 再录 ${MIN_RECORD_SEC - recordSeconds} 秒就能用了`;
+        }
+        if (recordSeconds < IDEAL_RECORD_MIN_SEC) {
+          return `▶ 已可用 · 再录到 ${IDEAL_RECORD_MIN_SEC} 秒，AI 会听得更充分`;
+        }
+        if (recordSeconds <= IDEAL_RECORD_MAX_SEC) {
+          return `✓ 已经够用了 · ${recordSeconds}s 正在最佳采样区间，可随时松开`;
+        }
+        return `✓ 采样很充分 · 可继续到 ${MAX_RECORD_SEC}s，或现在松开`;
       case 'audition_ready':
         return isAuditionPlaying
           ? '▶ 正在回放试听录音片段… 检查音质'
@@ -583,7 +590,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     return 0;
   };
 
-  // 录音计时 —— 5–15s 硬约束：到 15s 自动收尾并提示
+  // 录音计时 —— 5–30s 硬约束：8–15s 最佳，到 30s 自动收尾
   useEffect(() => {
     if (isRecording) {
       recordSecondsRef.current = 0;
