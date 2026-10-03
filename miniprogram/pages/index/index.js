@@ -3,8 +3,10 @@ const fmt = require('../../utils/format.js');
 
 const app = getApp();
 
-const MAX_SEC = 15; // 最长 15s：再长用户会失去耐心，且上行体积与转码耗时都翻倍
-const MIN_SEC = 3; // 太短连旋律轮廓都提不出来
+const MAX_SEC = 30; // 允许最多 30s，给环境声/长一点的哼唱更多采样空间
+const MIN_SEC = 5; // 低于 5s 信息量通常不足
+const IDEAL_MIN_SEC = 8;
+const IDEAL_MAX_SEC = 15; // 8–15s 是默认最佳采样区间
 
 // 预设曲风（对齐网页端 MUSIC_STYLES 的 id/name/description）
 const MUSIC_STYLES = [
@@ -96,7 +98,13 @@ Page({
         this.stopRecord();
         return;
       }
-      this.setData({ seconds: s });
+      const patch = { seconds: s };
+      if (s === IDEAL_MIN_SEC) {
+        patch.tip = '已经够用了，可随时结束；想多留一点细节可以继续录';
+      } else if (s === IDEAL_MAX_SEC) {
+        patch.tip = '采样已经很充分了，也可以继续录到 30 秒';
+      }
+      this.setData(patch);
     }, 1000);
   },
 
@@ -118,7 +126,7 @@ Page({
       fail: () => {
         wx.showModal({
           title: '需要麦克风权限',
-          content: '录一段你的哼唱，AI 才能还你一首歌。请允许使用麦克风。',
+          content: '录一段你的声音，AI 才能还你一首歌。请允许使用麦克风。',
           confirmText: '去设置',
           success: (r) => {
             if (r.confirm) wx.openSetting();
@@ -158,7 +166,7 @@ Page({
       tempFilePath: tooShort ? '' : (res && res.tempFilePath) || '',
       durationSec: d,
       playing: false,
-      tip: tooShort ? `太短了，至少哼 ${MIN_SEC} 秒` : '',
+      tip: tooShort ? `太短了，至少录 ${MIN_SEC} 秒` : (d >= IDEAL_MIN_SEC && d <= IDEAL_MAX_SEC ? '这段长度刚刚好' : ''),
     });
   },
 
