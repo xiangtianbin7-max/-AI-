@@ -269,38 +269,102 @@ export function pickShortWindow(fullSec) {
  *   - 前带最多 1.5s，后留约 0.8s 呼吸；
  *   - 找不到能完整装下的副歌时返回 null，交回原 R10 起点算法。
  */
-function pickNaturalChorusWindow(fullSec, chorusSpans = []) {
+export function pickNaturalChorusWindow(fullSec, chorusSpans = [], chorusLineSpans = []) {
   const total = Number(fullSec) > 0 ? Number(fullSec) : FULL_SONG_DEFAULT_SEC;
   const spans = (Array.isArray(chorusSpans) ? chorusSpans : [])
     .map((sp, index) => ({
       index,
+      sectionIndex: Number.isFinite(Number(sp?.sectionIndex)) ? Number(sp.sectionIndex) : index,
       start: Number(sp?.start),
       end: Number(sp?.end),
     }))
     .filter((sp) => Number.isFinite(sp.start) && Number.isFinite(sp.end) && sp.end > sp.start && sp.start >= 0 && sp.start < total);
 
-  for (const sp of spans) {
-    const leadIn = Math.min(1.5, sp.start);
-    const startSec = Math.max(0, sp.start - leadIn);
-    let endSec = Math.min(total, sp.end + 0.8);
+  const normalizeWindow = ({ start, end, anchor, chorusIndex, lineRange = null }) => {
+    const leadIn = Math.min(1.5, Math.max(0, start));
+    const startSec = Math.max(0, start - leadIn);
+    let endSec = Math.min(total, end + 0.8);
     let durationSec = Math.ceil(endSec - startSec);
 
-    // 副歌很短时补足到最低分享长度，但不破坏副歌本身。
+    // 自然段本身不足 15s 时只向后补齐，不会截掉已经识别出的完整歌词。
     if (durationSec < SHORT_MIN_SEC) {
       endSec = Math.min(total, startSec + SHORT_MIN_SEC);
       durationSec = Math.ceil(endSec - startSec);
     }
+    return {
+      // 起点只向下取到 0.1s，避免“数学四舍五入”反而跨进第一个字。
+      startSec: Math.floor(startSec * 10) / 10,
+      durationSec,
+      anchor,
+      chorusIndex,
+      lineRange,
+    };
+  };
 
-    // 先选严格落在 15–28s 的完整副歌；略超时允许到 32s，完整性优先。
-    if (durationSec >= SHORT_MIN_SEC && durationSec <= SHORT_NATURAL_MAX_SEC) {
+  // 1) 最优：完整副歌本身就能落在目标范围；略长时可放宽到 32s。
+  for (const sp of spans) {
+    const w = normalizeWindow({
+      start: sp.start,
+      end: sp.end,
+      anchor: 'chorus',
+      chorusIndex: sp.index,
+    });
+    if (w.durationSec <= SHORT_NATURAL_MAX_SEC) {
       return {
-        startSec: Math.round(startSec),
-        durationSec,
-        anchor: durationSec <= SHORT_MAX_SEC ? 'chorus' : 'chorus_complete',
-        chorusIndex: sp.index,
+        ...w,
+        anchor: w.durationSec <= SHORT_MAX_SEC ? 'chorus' : 'chorus_complete',
       };
     }
   }
+
+  // 2) 完整副歌太长：只在“完整歌词行”之间找 15–28s 的连续窗口。
+  //    这一步就是为了避免为了卡 28s 把一句歌词从中间砍断。
+  const lines = (Array.isArray(chorusLineSpans) ? chorusLineSpans : [])
+    .map((line, index) => ({
+      index,
+      sectionIndex: Number(line?.sectionIndex),
+      start: Number(line?.start),
+      end: Number(line?.end),
+    }))
+    .filter((line) =>
+      Number.isFinite(line.sectionIndex) &&
+      Number.isFinite(line.start) &&
+      Number.isFinite(line.end) &&
+      line.end > line.start &&
+      line.start >= 0 &&
+      line.start < total
+    );
+
+  const candidates = [];
+  const sectionIds = [...new Set(lines.map((line) => line.sectionIndex))];
+  for (const sectionIndex of sectionIds) {
+    const sectionLines = lines.filter((line) => line.sectionIndex === sectionIndex).sort((a, b) => a.start - b.start);
+    for (let i = 0; i < sectionLines.length; i++) {
+      for (let j = i; j < sectionLines.length; j++) {
+        const raw = normalizeWindow({
+          start: sectionLines[i].start,
+          end: sectionLines[j].end,
+          anchor: 'chorus_lines',
+          chorusIndex: spans.findIndex((sp) => sp.sectionIndex === sectionIndex),
+          lineRange: [i, j],
+        });
+        if (raw.durationSec >= SHORT_MIN_SEC && raw.durationSec <= SHORT_NATURAL_MAX_SEC) {
+          candidates.push(raw);
+        }
+      }
+    }
+  }
+
+  if (candidates.length) {
+    // 优先严格落在 15–28s；同档里取最接近约 22s 的完整行组合。
+    candidates.sort((a, b) => {
+      const aPenalty = a.durationSec > SHORT_MAX_SEC ? 100 : 0;
+      const bPenalty = b.durationSec > SHORT_MAX_SEC ? 100 : 0;
+      return (aPenalty + Math.abs(a.durationSec - 22)) - (bPenalty + Math.abs(b.durationSec - 22));
+    });
+    return candidates[0];
+  }
+
   return null;
 }
 
@@ -315,15 +379,16 @@ function pickNaturalChorusWindow(fullSec, chorusSpans = []) {
  *
  * @param {string} fullPublicPath 完整歌的公开路径
  * @param {number} fullSec 整曲时长
- * @param {{chorusStarts?:number[], chorusSpans?:Array, claimed?:number}} [anchor] 副歌信息
+ * @param {{chorusStarts?:number[], chorusSpans?:Array, chorusLineSpans?:Array, claimed?:number}} [anchor] 副歌信息
  */
 async function buildShortVariant(fullPublicPath, fullSec, anchor = {}) {
   const chorusStarts = Array.isArray(anchor.chorusStarts) ? anchor.chorusStarts : [];
   const chorusSpans = Array.isArray(anchor.chorusSpans) ? anchor.chorusSpans : [];
+  const chorusLineSpans = Array.isArray(anchor.chorusLineSpans) ? anchor.chorusLineSpans : [];
 
-  // R10 原理不变：有同步歌词就优先副歌；现在只是把传播时长收敛到 15–28s。
-  // 为避免“卡 28 秒”把最后一句切断，完整副歌若只略超时，可自然延长到 32s。
-  const natural = pickNaturalChorusWindow(fullSec, chorusSpans);
+  // R10 原理不变：有同步歌词就优先副歌；先尝试完整副歌，再按完整歌词行组合。
+  // 只有完全拿不到自然边界时，才回退到定长窗口。
+  const natural = pickNaturalChorusWindow(fullSec, chorusSpans, chorusLineSpans);
   const durationSec = natural?.durationSec ?? pickShortDuration(fullSec);
   const picked = natural ?? pickShortStart(fullSec, durationSec, chorusStarts);
   const startSec = picked ? picked.startSec : pickShortWindow(fullSec).startSec;
@@ -357,11 +422,12 @@ async function buildShortVariant(fullPublicPath, fullSec, anchor = {}) {
     ok: true,
     startSec: usedStart,
     durationSec,
-    /** 落点依据：chorus / chorus_complete / climax / ratio / head —— 供前端展示与回归观测 */
+    /** 落点依据：chorus / chorus_complete / chorus_lines / climax / ratio / head —— 供前端展示与回归观测 */
     anchor: usedAnchor,
     anchorChorusIndex: picked?.chorusIndex ?? null,
     chorusStarts,
     chorusSpans: anchor.chorusSpans || [],
+    chorusLineSpans: anchor.chorusLineSpans || [],
     audioUrl: play.publicPath,
     mp3Url: mp3.ok ? mp3.publicPath : '',
     mp3Error: mp3.ok ? undefined : mp3.error,
@@ -371,14 +437,14 @@ async function buildShortVariant(fullPublicPath, fullSec, anchor = {}) {
 /**
  * 花 ¥0.01 拿歌词时间戳，定位副歌起点（R10）。
  * **任何失败都只是回退到比例启发式**，绝不拖垮出歌主流程。
- * @returns {Promise<{chorusStarts:number[], chorusSpans:Array, ok:boolean, note:string}>}
+ * @returns {Promise<{chorusStarts:number[], chorusSpans:Array, chorusLineSpans:Array, ok:boolean, note:string}>}
  */
 async function resolveChorusAnchor({ lyrics, customId, durationSec, provider, jobId, userId }) {
   if (String(process.env.SUNO_ALIGN_LYRICS || '1') === '0') {
-    return { ok: false, chorusStarts: [], chorusSpans: [], note: '已关闭（SUNO_ALIGN_LYRICS=0），走比例落点' };
+    return { ok: false, chorusStarts: [], chorusSpans: [], chorusLineSpans: [], note: '已关闭（SUNO_ALIGN_LYRICS=0），走比例落点' };
   }
   if (!lyrics || !customId) {
-    return { ok: false, chorusStarts: [], chorusSpans: [], note: `缺少${!lyrics ? '歌词' : 'custom_id'}，走比例落点` };
+    return { ok: false, chorusStarts: [], chorusSpans: [], chorusLineSpans: [], note: `缺少${!lyrics ? '歌词' : 'custom_id'}，走比例落点` };
   }
 
   // ⚠️ 发给代理商的必须是**去掉段落标签的纯歌词**：
@@ -387,7 +453,7 @@ async function resolveChorusAnchor({ lyrics, customId, durationSec, provider, jo
   //    Mureka 无此能力，会返回 ok:false，这里自然回退到比例落点。
   const al = await fetchAlignedLyrics({ lyrics: stripSectionTags(lyrics), sunoId: customId }, provider);
   if (!al.ok) {
-    return { ok: false, chorusStarts: [], chorusSpans: [], note: `时间戳获取失败（${al.error}），走比例落点` };
+    return { ok: false, chorusStarts: [], chorusSpans: [], chorusLineSpans: [], note: `时间戳获取失败（${al.error}），走比例落点` };
   }
 
   // 埋点：歌词时间戳（仅 SUNO 支持）每次成功对齐记一笔 ¥0.01
@@ -395,13 +461,14 @@ async function resolveChorusAnchor({ lyrics, customId, durationSec, provider, jo
 
   const located = locateChorus(lyrics, al.alignment);
   if (!located.ok) {
-    return { ok: false, chorusStarts: [], chorusSpans: [], note: `副歌定位失败（${located.error}），走比例落点` };
+    return { ok: false, chorusStarts: [], chorusSpans: [], chorusLineSpans: [], note: `副歌定位失败（${located.error}），走比例落点` };
   }
 
   return {
     ok: true,
     chorusStarts: located.chorusStarts,
     chorusSpans: located.chorusSpans,
+    chorusLineSpans: located.chorusLineSpans,
     note: `副歌 ${located.chorusStarts.length} 处（${located.matched ? '精确' : '比例'}对齐，${located.alignedChars}/${located.chars} 字）`,
   };
 }
