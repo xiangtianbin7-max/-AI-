@@ -481,7 +481,6 @@ export async function analyzeRecording(params: {
         mimeType: params.mimeType || params.audioBlob.type || 'audio/webm',
         deviceId: deviceId(),
         userId: params.userId,
-        analysisTicket: params.analysisTicket,
       }),
       signal: t.signal,
     });
@@ -529,6 +528,7 @@ export async function startGeneration(params: {
         // R3：设备号 + 用户号一起上送；后端优先用设备号做滑动窗口计数
         deviceId: deviceId(),
         userId: params.userId,
+        analysisTicket: params.analysisTicket,
       }),
       signal: t.signal,
     });
