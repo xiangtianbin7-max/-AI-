@@ -9,7 +9,9 @@ Page({
   data: {
     jobId: '',
     progress: 0,
-    stage: '排队中',
+    stage: '录音棚准备中',
+    note: '这次会同时录出 A 面和 B 面',
+    stepIndex: 0,
     error: '',
     done: false,
   },
@@ -40,9 +42,12 @@ Page({
     if (r.ok && r.data) {
       const job = r.data;
       // 后端返回的 stage 是英文标识，这里翻成人话
+      const meta = this._stageMeta(job);
       this.setData({
         progress: Number(job.progress) || 0,
-        stage: this._stageText(job),
+        stage: meta.text,
+        note: meta.note,
+        stepIndex: meta.index,
       });
 
       if (job.status === 'success') {
@@ -73,20 +78,23 @@ Page({
     this._timer = setTimeout(() => this._poll(), POLL_MS);
   },
 
-  _stageText(job) {
+  _stageMeta(job) {
     const s = job.stage || '';
-    if (job.status === 'success') return '好了';
+    if (job.status === 'success') {
+      return { index: 5, text: 'A 面 / B 面都录好了', note: '正在打开你的两种音乐答案' };
+    }
     const map = {
-      queued: '排队中',
-      uploading: '上传中',
-      analyze: '在听你的旋律',
-      lyrics: '正在写词',
-      submit: '交给音乐模型',
-      poll: '等歌出来',
-      storing: '存档中',
-      done: '好了',
+      queued: { index: 0, text: '录音棚准备中', note: '正在为这次创作准备资源' },
+      uploading: { index: 0, text: '声音正在进入录音棚', note: '保留刚才那段声音的身份' },
+      analyze: { index: 1, text: '正在听懂这段声音', note: '嗓音、韵律和内容都会参与创作' },
+      lyrics: { index: 2, text: '正在把灵感写成歌', note: '抓住最好记的句子和副歌' },
+      submit: { index: 3, text: 'A 面 / B 面开始录制', note: '同一个声音，尝试两种音乐答案' },
+      generating: { index: 3, text: 'A 面 / B 面正在录制', note: '不用盯着百分比，录好后会自动出现' },
+      poll: { index: 3, text: 'A 面 / B 面正在录制', note: '两面可能前后几秒完成' },
+      storing: { index: 4, text: '正在收尾和挑高光', note: '同步歌词会帮助找到完整副歌和自然句尾' },
+      done: { index: 5, text: '录好了', note: '准备打开 A 面 / B 面' },
     };
-    return map[s] || (job.progress ? `进行中 ${job.progress}%` : '排队中');
+    return map[s] || { index: 0, text: '录音棚工作中', note: job.statusMessage || '正在把这段声音变成歌' };
   },
 
   goHome() {
