@@ -67,30 +67,28 @@ const FALLBACK_COVERS = [
   'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80',
 ];
 
-// 定价（v1.6 调价）：成本口径见 tools/calc-economics.mjs —— 1 次创作额度 = 2 首完整歌 + 2 首短歌，
-// 单次直接成本约 ¥0.39，故成本占售价 16%–21%。
-// ⚠️ 划线价已移除（R22 合规）：项目尚未按原价真实销售过，直接标「划线原价」涉嫌价格欺诈，
-//    冷启动阶段只展示单一售价。等真实按原价销售满 30 天后再恢复划线促销。
+// 定价（2026-10-04 冻结）：计费单位是“1 次创作”，一次 Suno 请求交付 A/B 两首完整歌，
+// 同时为两首各自产出高光分享版。前台不强调“每首多少钱”，避免用户每次创作都在心算单价。
 export const ORDER_PACKAGES: OrderPackage[] = [
   {
     id: 'pkg-standard',
-    sku: 'credits_5_tier1',
-    title: '新人创作包',
-    credits: 5,
-    amountFen: 1290, // ¥12.9（原 ¥6.9，+87%）
-    tag: '首次体验特惠 · 主推',
+    sku: 'credits_7_tier1',
+    title: '七次灵感包',
+    credits: 7,
+    amountFen: 1290, // ¥12.9 / 7 次创作
+    tag: '适合先玩一阵',
     isRecommended: true,
-    unitPriceDesc: '约 ¥1.29/首（每次含 2 首）',
+    unitPriceDesc: '7 次创作 · 每次交付 A/B 两首',
   },
   {
     id: 'pkg-value',
-    sku: 'credits_30_tier2',
-    title: '进阶灵感包',
-    credits: 30,
-    amountFen: 3990, // ¥39.9（v1.8：原 ¥19.9/20 次 → 加量至 30 次，价格不动）
-    tag: '单首低至 ¥0.67 · 超值',
+    sku: 'credits_31_tier2',
+    title: '灵感畅玩包',
+    credits: 31,
+    amountFen: 3990, // ¥39.9 / 31 次创作
+    tag: '常玩更合适',
     isRecommended: false,
-    unitPriceDesc: '约 ¥0.67/首（每次含 2 首）',
+    unitPriceDesc: '31 次创作 · 每次交付 A/B 两首',
   },
 ];
 
@@ -581,6 +579,7 @@ class AppStore {
         userId: this.user?.id,
         // S0 · 幂等键：这次创作的「身份证」。后端据此识别重试，绝不会开出第二单、扣第二次额度
         idempotencyKey: this.currentTask?.idempotencyKey,
+        analysisTicket: upload.analysisTicket,
         // 生成「完整长度」的歌（2:30–3:30）；短歌由后端本地裁剪产出，不额外消费
         knobs: {
           ...knobs,
