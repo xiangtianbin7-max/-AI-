@@ -3,60 +3,117 @@ const fmt = require('../../utils/format.js');
 
 const app = getApp();
 
-const MAX_SEC = 30; // 允许最多 30s，给环境声/长一点的哼唱更多采样空间
-const MIN_SEC = 5; // 低于 5s 信息量通常不足
+const MAX_SEC = 30;
+const MIN_SEC = 5;
 const IDEAL_MIN_SEC = 8;
-const IDEAL_MAX_SEC = 15; // 8–15s 是默认最佳采样区间
+const IDEAL_MAX_SEC = 15;
 
-// 预设曲风（对齐网页端 MUSIC_STYLES 的 id/name/description）
+// 与网页端 WorkstationHardware 使用同一套产品语言：曲风 / 情绪 / 配器。
+// 用户第一次不用理解参数——录完后 Qwen 会给三个旋钮推荐落点；熟练后可自己逐个转。
 const MUSIC_STYLES = [
-  { id: 'rock', name: '热血摇滚', description: '激情电吉他与澎湃重鼓点' },
-  { id: 'guofeng', name: '东方国风', description: '古筝琵琶与五声音阶' },
-  { id: 'rap', name: '律动说唱', description: '重低音808与切分节奏' },
-  { id: 'folk', name: '温暖民谣', description: '原木吉他与清澈旋律' },
-  { id: 'pop', name: '阳光流行', description: '抓耳副歌与明亮声线' },
-  { id: 'jazz', name: '松弛爵士', description: '复古电钢琴与慵懒蓝调' },
-  { id: 'musicbox', name: '治愈八音盒', description: '清脆纯真的叮咚音符' },
-  { id: 'edm', name: '未来电子', description: '梦幻合成器与高能节拍' },
+  { id: 'rock', name: '热血摇滚', enName: 'ROCK', description: '激情电吉他与澎湃重鼓点', sunoTag: 'rock' },
+  { id: 'guofeng', name: '东方国风', enName: 'ORIENTAL', description: '东方器乐与五声音阶', sunoTag: 'chinese traditional fusion' },
+  { id: 'rap', name: '律动说唱', enName: 'RAP', description: '重低音与切分节奏', sunoTag: 'hip hop, rap' },
+  { id: 'folk', name: '温暖民谣', enName: 'FOLK', description: '原声木吉他与叙事感', sunoTag: 'indie folk, acoustic' },
+  { id: 'pop', name: '阳光流行', enName: 'POP', description: '抓耳副歌与明亮声线', sunoTag: 'modern pop' },
+  { id: 'jazz', name: '松弛爵士', enName: 'JAZZ', description: '复古电钢琴与慵懒律动', sunoTag: 'jazz, lounge' },
+  { id: 'musicbox', name: '治愈八音盒', enName: 'MUSIC BOX', description: '清脆、童真、轻柔', sunoTag: 'music box, gentle' },
+  { id: 'edm', name: '未来电子', enName: 'ELECTRONIC', description: '合成器与高能节拍', sunoTag: 'electronic, synth pop' },
 ];
+
+const MOOD_PRESETS = [
+  { id: 'healing', name: '治愈温暖', enName: 'HEALING', sunoMood: 'warm, healing, intimate, emotionally gentle' },
+  { id: 'passionate', name: '激昂澎湃', enName: 'PASSION', sunoMood: 'passionate, energetic, building to a strong climax' },
+  { id: 'romantic', name: '浪漫唯美', enName: 'ROMANTIC', sunoMood: 'romantic, cinematic, tender and lyrical' },
+  { id: 'nostalgic', name: '复古怀旧', enName: 'NOSTALGIC', sunoMood: 'nostalgic, warm vintage feeling, memorable chorus' },
+  { id: 'joyful', name: '欢快雀跃', enName: 'JOYFUL', sunoMood: 'joyful, playful, bright and catchy' },
+];
+
+const TRACK_PRESETS = [
+  { id: 'band', name: '丰满全乐队', enName: 'FULL BAND', instruments: ['drums', 'bass', 'guitar', 'keys'], instrumental: false },
+  { id: 'guitar', name: '原声木吉他', enName: 'GUITAR', instruments: ['acoustic guitar'], instrumental: false },
+  { id: 'piano', name: '深情钢琴', enName: 'PIANO', instruments: ['piano', 'soft strings'], instrumental: false },
+  { id: 'instrumental', name: '纯伴奏器乐', enName: 'INSTRUMENTAL', instruments: ['cinematic instruments'], instrumental: true },
+];
+
+function angle(index, total) {
+  if (total <= 1) return 0;
+  return Math.round(-120 + (240 * index) / (total - 1));
+}
+
+function timeText(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  return '00:' + String(s).padStart(2, '0');
+}
+
+function indexOfId(list, id, fallback) {
+  const i = list.findIndex((x) => x.id === id);
+  return i >= 0 ? i : fallback;
+}
 
 Page({
   data: {
     recording: false,
     seconds: 0,
+    timeText: '00:00',
     busy: false,
+    analyzing: false,
     hasTake: false,
-    // 录完的临时文件（本地路径 + 时长），未提交前都留在本机
     tempFilePath: '',
     durationSec: 0,
-    // 可调项：对齐网页端 RecordReviewPage
+    audioId: '',
+    analysisTicket: '',
+    analysisReason: '',
+    aiState: 'AI READY',
+
     styles: MUSIC_STYLES,
-    selectedStyle: 'folk', // 网页端默认选中 folk
+    moods: MOOD_PRESETS,
+    tracks: TRACK_PRESETS,
+    selectedStyle: 'folk',
+    selectedMood: 'healing',
+    selectedTrack: 'band',
+    styleIndex: 3,
+    moodIndex: 0,
+    trackIndex: 0,
+    styleAngle: angle(3, MUSIC_STYLES.length),
+    moodAngle: angle(0, MOOD_PRESETS.length),
+    trackAngle: angle(0, TRACK_PRESETS.length),
+
     playing: false,
-    moodText: '',
-    title: '',
+    screenHint: '随便录点什么',
     tip: '',
     maxSec: MAX_SEC,
   },
 
   onLoad() {
+    this._analysisSeq = 0;
     this.recorder = wx.getRecorderManager();
     this.recorder.onStart(() => {
-      this.setData({ recording: true, seconds: 0, tip: '正在听你哼…' });
+      this.setData({
+        recording: true,
+        seconds: 0,
+        timeText: '00:00',
+        tip: '',
+        screenHint: '正在拾取声音…',
+        aiState: 'REC',
+      });
       this._tick();
     });
-    this.recorder.onStop((res) => {
-      this._onStop(res);
-    });
+    this.recorder.onStop((res) => this._onStop(res));
     this.recorder.onError((err) => {
-      this.setData({ recording: false, tip: `录音失败：${(err && err.errMsg) || '未知错误'}` });
+      this.setData({
+        recording: false,
+        aiState: 'AI READY',
+        tip: '录音失败：' + ((err && err.errMsg) || '未知错误'),
+      });
     });
   },
 
   onUnload() {
+    this._analysisSeq += 1;
     this._clearTick();
     if (this.recorder && this.data.recording) {
-      try { this.recorder.stop(); } catch (e) { /* 页面都卸了，尽力而为 */ }
+      try { this.recorder.stop(); } catch (e) { /* 页面已卸载 */ }
     }
     if (this.audioCtx) {
       try { this.audioCtx.destroy(); } catch (e) { /* noop */ }
@@ -64,30 +121,30 @@ Page({
     }
   },
 
-  // 试听刚录下的片段（对齐网页端 RecordReviewPage 的"试听录音"）
   _audioCtx() {
     if (!this.audioCtx) {
       this.audioCtx = wx.createInnerAudioContext();
       this.audioCtx.onEnded(() => this.setData({ playing: false }));
       this.audioCtx.onStop(() => this.setData({ playing: false }));
-      this.audioCtx.onError(() => {
-        this.setData({ playing: false, tip: '试听播放失败' });
-      });
+      this.audioCtx.onError(() => this.setData({ playing: false, tip: '试听播放失败' }));
     }
     return this.audioCtx;
   },
 
   togglePlay() {
-    if (!this.data.tempFilePath) return;
+    if (!this.data.tempFilePath) {
+      wx.showToast({ title: '先录一个声音', icon: 'none' });
+      return;
+    }
     const ctx = this._audioCtx();
     if (this.data.playing) {
       ctx.pause();
-      this.setData({ playing: false });
+      this.setData({ playing: false, screenHint: '试听已暂停' });
       return;
     }
     ctx.src = this.data.tempFilePath;
     ctx.play();
-    this.setData({ playing: true });
+    this.setData({ playing: true, screenHint: '正在回放刚才的声音' });
   },
 
   _tick() {
@@ -95,16 +152,19 @@ Page({
     this.timer = setInterval(() => {
       const s = this.data.seconds + 1;
       if (s >= MAX_SEC) {
+        this.setData({ seconds: MAX_SEC, timeText: timeText(MAX_SEC), screenHint: '采样很充分，正在自动收尾' });
         this.stopRecord();
         return;
       }
-      const patch = { seconds: s };
-      if (s === IDEAL_MIN_SEC) {
-        patch.tip = '已经够用了，可随时结束；想多留一点细节可以继续录';
-      } else if (s === IDEAL_MAX_SEC) {
-        patch.tip = '采样已经很充分了，也可以继续录到 30 秒';
+      let hint = '正在拾取声音…';
+      if (s >= IDEAL_MIN_SEC && s <= IDEAL_MAX_SEC) {
+        hint = '✓ 已经够用了 · 可随时松开';
+      } else if (s > IDEAL_MAX_SEC) {
+        hint = '✓ 采样很充分 · 也可以继续';
+      } else if (s >= MIN_SEC) {
+        hint = '已经可用 · 再多一点会听得更充分';
       }
-      this.setData(patch);
+      this.setData({ seconds: s, timeText: timeText(s), screenHint: hint });
     }, 1000);
   },
 
@@ -118,26 +178,35 @@ Page({
   // ---------------- 录音 ----------------
 
   startRecord() {
-    if (this.data.recording || this.data.busy) return;
-    // 先要授权，被拒就明确告诉用户去哪里开，而不是静默失败
+    if (this.data.recording || this.data.busy || this.data.analyzing) return;
+    this._analysisSeq += 1;
     wx.authorize({
       scope: 'scope.record',
       success: () => this._doStart(),
       fail: () => {
         wx.showModal({
           title: '需要麦克风权限',
-          content: '录一段你的声音，AI 才能还你一首歌。请允许使用麦克风。',
+          content: '录一段你的声音，AI 才能还你两首歌。请允许使用麦克风。',
           confirmText: '去设置',
-          success: (r) => {
-            if (r.confirm) wx.openSetting();
-          },
+          success: (r) => { if (r.confirm) wx.openSetting(); },
         });
       },
     });
   },
 
   _doStart() {
-    this.setData({ tip: '' });
+    if (this.audioCtx) {
+      try { this.audioCtx.stop(); } catch (e) { /* noop */ }
+    }
+    this.setData({
+      tip: '',
+      hasTake: false,
+      tempFilePath: '',
+      audioId: '',
+      analysisTicket: '',
+      analysisReason: '',
+      playing: false,
+    });
     this.recorder.start({
       duration: MAX_SEC * 1000,
       sampleRate: 44100,
@@ -159,84 +228,217 @@ Page({
     }
     const d = Math.round((res && res.duration ? res.duration : this.data.seconds * 1000) / 1000);
     const tooShort = d < MIN_SEC;
+    const path = tooShort ? '' : (res && res.tempFilePath) || '';
+
     this.setData({
       recording: false,
       seconds: d,
-      hasTake: !tooShort && !!(res && res.tempFilePath),
-      tempFilePath: tooShort ? '' : (res && res.tempFilePath) || '',
+      timeText: timeText(d),
+      hasTake: !tooShort && !!path,
+      tempFilePath: path,
       durationSec: d,
       playing: false,
-      tip: tooShort ? `太短了，至少录 ${MIN_SEC} 秒` : (d >= IDEAL_MIN_SEC && d <= IDEAL_MAX_SEC ? '这段长度刚刚好' : ''),
+      aiState: 'AI READY',
+      screenHint: tooShort ? '太短了，再录一点' : '声音已收到 · 正在听',
+      tip: tooShort ? ('至少录 ' + MIN_SEC + ' 秒') : '',
+    });
+
+    if (!tooShort && path) this._prepareAnalysis(path);
+  },
+
+  async _prepareAnalysis(filePath) {
+    const seq = ++this._analysisSeq;
+    this.setData({
+      analyzing: true,
+      aiState: 'AI LISTENING',
+      screenHint: '正在听：嗓音、韵律和内容',
+      tip: '',
+    });
+
+    let buf;
+    try {
+      buf = wx.getFileSystemManager().readFileSync(filePath);
+    } catch (e) {
+      if (seq === this._analysisSeq) this._useRandomInspiration('读取录音失败，先给你一组随机灵感');
+      return;
+    }
+
+    const up = await api.uploadAudio(buf, 'audio/mpeg');
+    if (seq !== this._analysisSeq) return;
+    if (!up.ok || !up.data || !up.data.audioId) {
+      this._useRandomInspiration('声音分析暂时不可用，先给你一组随机灵感');
+      return;
+    }
+
+    this.setData({ audioId: up.data.audioId });
+    const preview = await api.analyzeAudio({ audioId: up.data.audioId, mimeType: 'audio/mpeg' });
+    if (seq !== this._analysisSeq) return;
+
+    if (!preview.ok || !preview.data || !preview.data.analysis) {
+      this._useRandomInspiration('声音分析暂时没返回，先给你一组随机灵感');
+      return;
+    }
+
+    const a = preview.data.analysis || {};
+    const styleIndex = indexOfId(MUSIC_STYLES, a.recommendedStyle, this.data.styleIndex);
+    const moodIndex = indexOfId(MOOD_PRESETS, a.recommendedMood, this.data.moodIndex);
+    const trackIndex = indexOfId(TRACK_PRESETS, a.recommendedTrack, this.data.trackIndex);
+
+    this.setData({
+      analyzing: false,
+      aiState: 'AI READY',
+      analysisTicket: preview.data.analysisTicket || '',
+      analysisReason: a.recommendationReason || '',
+      selectedStyle: MUSIC_STYLES[styleIndex].id,
+      selectedMood: MOOD_PRESETS[moodIndex].id,
+      selectedTrack: TRACK_PRESETS[trackIndex].id,
+      styleIndex,
+      moodIndex,
+      trackIndex,
+      styleAngle: angle(styleIndex, MUSIC_STYLES.length),
+      moodAngle: angle(moodIndex, MOOD_PRESETS.length),
+      trackAngle: angle(trackIndex, TRACK_PRESETS.length),
+      screenHint: '✓ 听懂了 · 三个旋钮已自动调好',
+      tip: a.recommendationReason || '',
+    });
+  },
+
+  _useRandomInspiration(message) {
+    const styleIndex = Math.floor(Math.random() * MUSIC_STYLES.length);
+    const moodIndex = Math.floor(Math.random() * MOOD_PRESETS.length);
+    const trackIndex = Math.floor(Math.random() * TRACK_PRESETS.length);
+    this.setData({
+      analyzing: false,
+      aiState: 'AI READY',
+      selectedStyle: MUSIC_STYLES[styleIndex].id,
+      selectedMood: MOOD_PRESETS[moodIndex].id,
+      selectedTrack: TRACK_PRESETS[trackIndex].id,
+      styleIndex,
+      moodIndex,
+      trackIndex,
+      styleAngle: angle(styleIndex, MUSIC_STYLES.length),
+      moodAngle: angle(moodIndex, MOOD_PRESETS.length),
+      trackAngle: angle(trackIndex, TRACK_PRESETS.length),
+      screenHint: '🎲 随机灵感已就位 · 也可以自己转',
+      tip: message || '',
     });
   },
 
   retake() {
+    this._analysisSeq += 1;
     if (this.audioCtx) {
       try { this.audioCtx.stop(); } catch (e) { /* noop */ }
     }
-    this.setData({ hasTake: false, tempFilePath: '', seconds: 0, playing: false, tip: '' });
+    this.setData({
+      analyzing: false,
+      aiState: 'AI READY',
+      hasTake: false,
+      tempFilePath: '',
+      audioId: '',
+      analysisTicket: '',
+      analysisReason: '',
+      seconds: 0,
+      timeText: '00:00',
+      playing: false,
+      tip: '',
+      screenHint: '随便录点什么',
+    });
   },
 
-  selectStyle(e) {
-    this.setData({ selectedStyle: e.currentTarget.dataset.id });
+  rotateStyle() {
+    if (this.data.analyzing) return;
+    const i = (this.data.styleIndex + 1) % MUSIC_STYLES.length;
+    this.setData({
+      styleIndex: i,
+      selectedStyle: MUSIC_STYLES[i].id,
+      styleAngle: angle(i, MUSIC_STYLES.length),
+      screenHint: '曲风 · ' + MUSIC_STYLES[i].name,
+    });
   },
 
-  onMoodInput(e) { this.setData({ moodText: e.detail.value }); },
-  onTitleInput(e) { this.setData({ title: e.detail.value }); },
+  rotateMood() {
+    if (this.data.analyzing) return;
+    const i = (this.data.moodIndex + 1) % MOOD_PRESETS.length;
+    this.setData({
+      moodIndex: i,
+      selectedMood: MOOD_PRESETS[i].id,
+      moodAngle: angle(i, MOOD_PRESETS.length),
+      screenHint: '情绪 · ' + MOOD_PRESETS[i].name,
+    });
+  },
+
+  rotateTrack() {
+    if (this.data.analyzing) return;
+    const i = (this.data.trackIndex + 1) % TRACK_PRESETS.length;
+    this.setData({
+      trackIndex: i,
+      selectedTrack: TRACK_PRESETS[i].id,
+      trackAngle: angle(i, TRACK_PRESETS.length),
+      screenHint: '配器 · ' + TRACK_PRESETS[i].name,
+    });
+  },
 
   // ---------------- 提交 ----------------
 
   async submit() {
     if (this.data.busy || !this.data.tempFilePath) return;
+    if (this.data.analyzing) {
+      wx.showToast({ title: 'AI 还在听声音', icon: 'none' });
+      return;
+    }
 
-    // ⚠️ 幂等键在「这一次创作」里固定不变：连点/重试都复用，后端才认得出是同一笔，
-    //    否则用户手抖点两下就扣两次额度（SUNO 一次 ¥0.36，是真金白银）。
     if (!this._idemKey) this._idemKey = fmt.idemKey();
+    this.setData({ busy: true, screenHint: '正在把声音送进录音棚…', tip: '' });
 
-    this.setData({ busy: true, tip: '正在上传你的哼唱…' });
-
-    // 两阶段上传第一阶段：二进制直传，比 base64 省 33% 上行流量
-    let buf;
-    try {
-      buf = wx.getFileSystemManager().readFileSync(this.data.tempFilePath);
-    } catch (e) {
-      this.setData({ busy: false, tip: '读取录音失败，请重录一次' });
-      return;
+    let audioId = this.data.audioId;
+    if (!audioId) {
+      let buf;
+      try {
+        buf = wx.getFileSystemManager().readFileSync(this.data.tempFilePath);
+      } catch (e) {
+        this.setData({ busy: false, tip: '读取录音失败，请重录一次' });
+        return;
+      }
+      const up = await api.uploadAudio(buf, 'audio/mpeg');
+      if (!up.ok || !up.data || !up.data.audioId) {
+        this.setData({ busy: false, tip: up.error || '上传失败，请重试' });
+        return;
+      }
+      audioId = up.data.audioId;
+      this.setData({ audioId });
     }
 
-    const up = await api.uploadAudio(buf, 'audio/mpeg');
-    if (!up.ok || !up.data || !up.data.audioId) {
-      this.setData({ busy: false, tip: up.error || '上传失败，请重试' });
-      return;
-    }
+    const style = MUSIC_STYLES[this.data.styleIndex] || MUSIC_STYLES[3];
+    const mood = MOOD_PRESETS[this.data.moodIndex] || MOOD_PRESETS[0];
+    const track = TRACK_PRESETS[this.data.trackIndex] || TRACK_PRESETS[0];
 
-    this.setData({ tip: '正在交给 AI…' });
     const gen = await api.generate({
-      audioId: up.data.audioId,
+      audioId,
       mimeType: 'audio/mpeg',
       idemKey: this._idemKey,
+      analysisTicket: this.data.analysisTicket,
       knobs: {
-        style: this.data.selectedStyle || '',
-        structureMood: this.data.moodText,
-        title: this.data.title || '',
+        style: style.sunoTag || style.id,
+        structureMood: mood.sunoMood,
+        instruments: track.instruments,
+        makeInstrumental: !!track.instrumental,
       },
     });
 
     if (!gen.ok) {
-      // 额度不足要单独引导去充值，别让用户对着一句「失败」发懵
-      this._idemKey = null; // 这一次彻底失败，下次是新的创作，换新键
-      this.setData({ busy: false, tip: gen.error || '生成失败' });
+      this._idemKey = null;
+      this.setData({ busy: false, screenHint: '这次没有成功', tip: gen.error || '生成失败' });
       if (gen.errorCode === 'INSUFFICIENT_CREDITS') {
         wx.showModal({
           title: '创作额度不足',
-          content: '本次不扣费。到「我的」里看看怎么补充额度吧。',
+          content: '本次不扣次数。到「我的」里补充创作次数后再来。',
           showCancel: false,
         });
       }
       return;
     }
 
-    const jobId = gen.data.jobId || (gen.data.replayed ? '' : '');
+    const jobId = gen.data && gen.data.jobId;
     this._idemKey = null;
     if (!jobId) {
       this.setData({ busy: false, tip: '未拿到任务号，请重试' });
@@ -244,7 +446,17 @@ Page({
     }
 
     app.globalData.pendingJobId = jobId;
-    wx.navigateTo({ url: `/pages/generating/generating?jobId=${encodeURIComponent(jobId)}` });
-    this.setData({ busy: false, hasTake: false, tempFilePath: '', seconds: 0, tip: '' });
+    wx.navigateTo({ url: '/pages/generating/generating?jobId=' + encodeURIComponent(jobId) });
+    this.setData({
+      busy: false,
+      hasTake: false,
+      tempFilePath: '',
+      audioId: '',
+      analysisTicket: '',
+      seconds: 0,
+      timeText: '00:00',
+      tip: '',
+      screenHint: '随便录点什么',
+    });
   },
 });
