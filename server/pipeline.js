@@ -632,7 +632,7 @@ function createJob(presetId) {
 
 /**
  * 内容安全拦截：中断流水线（不再调用任何模型 / 代理商）。
- * **拦截发生在写词之前时，代理商那 ¥0.36 一次都没花** —— 这既合规也省钱。
+ * **拦截发生在写词之前时，代理商那次出歌成本一分钱都没花** —— 这既合规也省钱。
  */
 function rejectJob(job, { code, message, check }) {
   job.status = 'rejected';
@@ -863,7 +863,7 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
       sliders: knobs.sliders,
       makeInstrumental: Boolean(knobs.makeInstrumental),
     });
-    // 埋点：出歌是单次创作里最大的一笔上游开销（SUNO ¥0.36/次、Mureka ¥0.25×N/首），
+    // 埋点：出歌是单次创作里最大的一笔上游开销（SUNO 当前按约 ¥0.40/请求（2首）、Mureka 按配置的单首价×N），
     //    用厂商返回的 costFen（实际花费分），按 job 归集，是算真实毛利的主依据。
     recordCost({
       provider: songProvider,
@@ -980,7 +980,7 @@ export async function getJob(jobId) {
 }
 
 /**
- * 推进一次上游：**查询任务 → 成功就转存落盘 → 裁短歌 → 输出侧安全检测**。
+ * 推进一次上游：**查询任务 → 成功就转存落盘 → 裁高光分享版 → 输出侧安全检测**。
  *
  * 这是 worker 轮询循环的主体，用 jobId 调用即可 —— 任务状态从权威来源读回，
  * 改完立即落盘，别的进程下一次读就能看到最新进展。
@@ -1096,9 +1096,9 @@ async function doAdvanceUpstream(jobId) {
               logWarn('asset_register_failed', { jobId, kind: 'full', message: e?.message || String(e) });
             }
 
-            // 短歌（传播版）：
+            // 高光分享版：
             //   ① R10 —— 花 ¥0.01 拿歌词时间戳，把落点从「猜 30%」改成「精确落在副歌」；
-            //   ② 本地 ffmpeg 裁 60–90s，**裁剪本身不产生任何额外消费**。
+            //   ② 本地 ffmpeg 按同步歌词/副歌边界裁 15–28s 高光（完整性优先可略长），**裁剪本身不产生任何额外消费**。
             // 时间戳拿不到（未配置/超时/解析失败）就回退比例落点，不影响出歌主流程。
             const fullSec = s.duration || job.targetDurationSec;
             const anchorInfo = await resolveChorusAnchor({
@@ -1159,7 +1159,7 @@ async function doAdvanceUpstream(jobId) {
 
   const songs = job.songs || [];
   const succeeded = songs.filter((s) => s.status === 'success');
-  // 上游说做好了、但本地还没加工完的（正在下载/裁短歌）不算数 ——
+  // 上游说做好了、但本地还没加工完的（正在下载/裁高光分享版）不算数 ——
   // 标记成功会让用户拿到一首「没有短歌、没有稳定音频地址」的半成品。
   const stillWorking = succeeded.filter((s) => !isLocallyDone(s));
   job.progress = Math.min(97, 72 + succeeded.filter((s) => isLocallyDone(s)).length * 12);
@@ -1177,7 +1177,7 @@ async function doAdvanceUpstream(jobId) {
   // 扁平化一份给前端直接用（前端不做嵌套判空）
   job.moderationStatus = job.moderation?.status || 'approved';
   job.updatedAt = Date.now();
-  // R2：一次轮询往往会推进「转存 + 裁短歌 + 输出检测」，落一次盘把这段进度固化下来
+  // R2：一次轮询往往会推进「转存 + 裁高光分享版 + 输出检测」，落一次盘把这段进度固化下来
   persist(job);
 
   const terminal = job.status === 'success' || job.status === 'failed' || job.status === 'rejected';
