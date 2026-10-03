@@ -1,0 +1,48 @@
+name: verify
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  zero-network-verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+      - name: Audio length and aligned-highlight rules
+        run: node tools/test-length-anchor.mjs
+
+      - name: Provider routing and V6_WILD contract
+        run: node tools/test-provider-router.mjs
+
+      - name: Audio analysis ticket
+        run: node tools/test-analysis-ticket.mjs
+
+      - name: WeChat Pay package accounting
+        run: node tools/test-wxpay.mjs
+
+      - name: Session security
+        run: node tools/test-session.mjs
+
+      - name: Ledger
+        run: node tools/test-ledger.mjs
