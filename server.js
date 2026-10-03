@@ -4,7 +4,7 @@ import 'dotenv/config';
 import express from 'express';
 import { unlink } from 'node:fs/promises';
 import { startPipeline, getJob, getTranscodeInfo, peekJob, getProviderInfo, getPersistenceInfo } from './server/pipeline.js';
-import { isFfmpegUsable } from './server/utils/transcode.js';
+import { isFfmpegUsable, toWav16k } from './server/utils/transcode.js';
 import { ensureFormat, mimeForFormat, publicAudioToFs } from './server/utils/derive.js';
 // 音频清理：WAV 是「点下载时按需生成」的无压缩产物（短歌一份 11.5MB），
 // 用完就该清。作品的 m4a/mp3 属于用户资产，本模块永不触碰。详见 server/utils/audioCleanup.js
@@ -41,6 +41,7 @@ import {
   resolveRequestIdentity,
   verifyToken,
 } from './server/security/session.js';
+import { issueAnalysisTicket, verifyAnalysisTicket } from './server/security/analysisTicket.js';
 // S0 · 幂等键：连点两次 / 超时重试不该扣两次钱（详见 server/store/idempotencyStore.js）
 import { abandon as abandonIdem, claim as claimIdem, finish as finishIdem, stats as idemStats } from './server/store/idempotencyStore.js';
 // S0 · 两阶段上传：音频先上传拿 audioId，生成请求体从几 MB 降到几十字节
@@ -54,6 +55,7 @@ import {
 // 内容安全：深度合成类目硬要求「输入 + 输出双向检测」与「违法不良信息处置机制」
 import {
   REPORT_REASONS,
+  checkMedia,
   checkText,
   getSafetyInfo,
   readAudit,
@@ -105,7 +107,8 @@ import {
 } from './server/store/assetStore.js';
 import { appendEntry, auditBalance, listEntries, transferAll } from './server/account/ledger.js';
 // S1 · 上游成本埋点 + 日成本熔断（让"真实毛利"可计算，且上游失控不纯亏损）
-import { isOverDailyLimit, getDailyLimitFen } from './server/store/costStore.js';
+import { isOverDailyLimit, getDailyLimitFen, recordCost, TEXT_MODEL_COST_FEN } from './server/store/costStore.js';
+import { analyzeAudio } from './server/providers/audio.js';
 // S1 · 结构化日志（替代散落的 console.error / console.warn）
 import { error as logError, warn as logWarn, info as logInfo } from './server/utils/logger.js';
 // 后台 API 注册表：可增删改查、可一键启停接口
