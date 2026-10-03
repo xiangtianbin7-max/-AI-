@@ -222,7 +222,7 @@ class AppStore {
           userId: this.user.id,
           type: 'trial_grant',
           amount: 1,
-          reason: '新人注册赠送首首免费体验资格',
+          reason: '新人注册赠送首作免费体验资格',
           createdAt: new Date().toISOString(),
         },
       ];
@@ -580,7 +580,7 @@ class AppStore {
         // S0 · 幂等键：这次创作的「身份证」。后端据此识别重试，绝不会开出第二单、扣第二次额度
         idempotencyKey: this.currentTask?.idempotencyKey,
         analysisTicket: upload.analysisTicket,
-        // 生成「完整长度」的歌（2:30–3:30）；短歌由后端本地裁剪产出，不额外消费
+        // 生成「完整长度」的歌（2:30–3:30）；高光分享版由后端本地裁剪产出，不额外消费
         knobs: {
           ...knobs,
           style: knobs.style || styleId,
@@ -781,7 +781,7 @@ class AppStore {
     if (a?.rhythmDesc) seg.push(`韵律上是${a.rhythmDesc}`);
     if (a?.asrText) seg.push(`唱到的词是「${a.asrText}」`);
     if (job.stylePrompt?.text) seg.push(`据此匹配的曲风描述：${job.stylePrompt.text}`);
-    return seg.length ? seg.join('。') + '。' : '由你哼出的动机出发，扩写成一首完整短歌。';
+    return seg.length ? seg.join('。') + '。' : '由你哼出的动机出发，扩写成一首完整歌曲。';
   }
 
   /**
