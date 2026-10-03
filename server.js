@@ -618,11 +618,32 @@ app.post('/api/v1/wxpay/order', async (req, res) => {
     if (!isWxpayConfigured()) {
       return res.status(503).json({ error: '微信支付尚未配置（缺商户号/密钥），暂不可用', errorCode: 'WXPAY_NOT_CONFIGURED' });
     }
-    const { deviceId, sku, openid } = req.body || {};
-    if (!deviceId || !sku || !openid) {
-      return res.status(400).json({ error: '缺少 deviceId / sku / openid', errorCode: 'BAD_REQUEST' });
+
+    // 小程序支付的 openid 不再由客户端明文上送：直接从已登录会话绑定的用户身份读取，
+    // 避免客户端伪造 openid，也减少一次重复 wx.login / jscode2session。
+    const ident = resolveRequestIdentity(req);
+    if (ident.via !== 'token' || !ident.userId) {
+      return res.status(401).json({ error: '请先完成微信登录', errorCode: 'UNAUTHORIZED' });
     }
-    const order = await createJsapiOrder({ deviceId, sku, openid });
+    const { sku } = req.body || {};
+    if (!sku) {
+      return res.status(400).json({ error: '缺少 sku', errorCode: 'BAD_REQUEST' });
+    }
+
+    const user = await getUser(ident.userId);
+    const openid = String(user?.identities?.openid || '').trim();
+    if (!openid) {
+      return res.status(409).json({
+        error: '当前账号尚未绑定微信 openid，请重新进入小程序后再试',
+        errorCode: 'WXPAY_OPENID_MISSING',
+      });
+    }
+
+    const order = await createJsapiOrder({
+      deviceId: ident.userId,
+      sku: String(sku),
+      openid,
+    });
     res.status(201).json(order);
   } catch (e) {
     logError('[wxpay/order]', e);
