@@ -27,6 +27,7 @@ import {
   FULL_SONG_DEFAULT_SEC,
   SHORT_MIN_SEC,
   SHORT_MAX_SEC,
+  SHORT_NATURAL_MAX_SEC,
   SHORT_START_RATIO,
   clampFullDuration,
   pickShortDuration,
@@ -249,15 +250,58 @@ function persist(job) {
 // ---------------------------------------------------------------
 
 /**
- * 由完整歌时长推短歌窗口（**不含副歌信息时的兜底**）。
- * 时长按 42% 缩放并钳在 60–90s（180s → 约 76s），起点取 30% 处，且保证不越界。
- * 能拿到歌词时间戳时走 pickShortStart，落点精确到副歌。
+ * 由完整歌时长推高光分享窗口（**不含副歌信息时的兜底**）。
+ * 默认目标 15–28s（180s ≈ 23s），起点取 30% 处，且保证不越界。
+ * 能拿到歌词时间戳时仍优先走副歌/高潮自然边界。
  */
 export function pickShortWindow(fullSec) {
   const total = Number(fullSec) > 0 ? Number(fullSec) : FULL_SONG_DEFAULT_SEC;
   const durationSec = pickShortDuration(total);
   const startSec = Math.max(0, Math.min(Math.round(total * SHORT_START_RATIO), Math.round(total) - durationSec));
   return { startSec, durationSec };
+}
+
+/**
+ * 已经拿到同步歌词副歌起止时，优先按“完整副歌”生成自然窗口。
+ * 规则：
+ *   - 默认仍追求 15–28s；
+ *   - 副歌本身略长时，为避免硬切最后一句，允许自然延长到 32s；
+ *   - 前带最多 1.5s，后留约 0.8s 呼吸；
+ *   - 找不到能完整装下的副歌时返回 null，交回原 R10 起点算法。
+ */
+function pickNaturalChorusWindow(fullSec, chorusSpans = []) {
+  const total = Number(fullSec) > 0 ? Number(fullSec) : FULL_SONG_DEFAULT_SEC;
+  const spans = (Array.isArray(chorusSpans) ? chorusSpans : [])
+    .map((sp, index) => ({
+      index,
+      start: Number(sp?.start),
+      end: Number(sp?.end),
+    }))
+    .filter((sp) => Number.isFinite(sp.start) && Number.isFinite(sp.end) && sp.end > sp.start && sp.start >= 0 && sp.start < total);
+
+  for (const sp of spans) {
+    const leadIn = Math.min(1.5, sp.start);
+    const startSec = Math.max(0, sp.start - leadIn);
+    let endSec = Math.min(total, sp.end + 0.8);
+    let durationSec = Math.ceil(endSec - startSec);
+
+    // 副歌很短时补足到最低分享长度，但不破坏副歌本身。
+    if (durationSec < SHORT_MIN_SEC) {
+      endSec = Math.min(total, startSec + SHORT_MIN_SEC);
+      durationSec = Math.ceil(endSec - startSec);
+    }
+
+    // 先选严格落在 15–28s 的完整副歌；略超时允许到 32s，完整性优先。
+    if (durationSec >= SHORT_MIN_SEC && durationSec <= SHORT_NATURAL_MAX_SEC) {
+      return {
+        startSec: Math.round(startSec),
+        durationSec,
+        anchor: durationSec <= SHORT_MAX_SEC ? 'chorus' : 'chorus_complete',
+        chorusIndex: sp.index,
+      };
+    }
+  }
+  return null;
 }
 
 /**
@@ -274,10 +318,14 @@ export function pickShortWindow(fullSec) {
  * @param {{chorusStarts?:number[], chorusSpans?:Array, claimed?:number}} [anchor] 副歌信息
  */
 async function buildShortVariant(fullPublicPath, fullSec, anchor = {}) {
-  const durationSec = pickShortDuration(fullSec);
   const chorusStarts = Array.isArray(anchor.chorusStarts) ? anchor.chorusStarts : [];
+  const chorusSpans = Array.isArray(anchor.chorusSpans) ? anchor.chorusSpans : [];
 
-  const picked = pickShortStart(fullSec, durationSec, chorusStarts);
+  // R10 原理不变：有同步歌词就优先副歌；现在只是把传播时长收敛到 15–28s。
+  // 为避免“卡 28 秒”把最后一句切断，完整副歌若只略超时，可自然延长到 32s。
+  const natural = pickNaturalChorusWindow(fullSec, chorusSpans);
+  const durationSec = natural?.durationSec ?? pickShortDuration(fullSec);
+  const picked = natural ?? pickShortStart(fullSec, durationSec, chorusStarts);
   const startSec = picked ? picked.startSec : pickShortWindow(fullSec).startSec;
   const startAnchor = picked ? picked.anchor : 'ratio';
 
@@ -309,7 +357,7 @@ async function buildShortVariant(fullPublicPath, fullSec, anchor = {}) {
     ok: true,
     startSec: usedStart,
     durationSec,
-    /** 落点依据：chorus / climax / ratio / head —— 供前端展示与回归观测 */
+    /** 落点依据：chorus / chorus_complete / climax / ratio / head —— 供前端展示与回归观测 */
     anchor: usedAnchor,
     anchorChorusIndex: picked?.chorusIndex ?? null,
     chorusStarts,
