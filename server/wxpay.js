@@ -39,8 +39,8 @@ const CFG = {
 const API_BASE = 'https://api.mch.weixin.qq.com';
 
 /** 套餐白名单（与前端 src/services/store.ts 的 ORDER_PACKAGES 一致 —— 后端唯一事实来源） */
-export const PACK_CREDITS = { credits_5_tier1: 5, credits_30_tier2: 30 };
-export const PACK_AMOUNT_FEN = { credits_5_tier1: 1290, credits_30_tier2: 3990 };
+export const PACK_CREDITS = { credits_7_tier1: 7, credits_31_tier2: 31 };
+export const PACK_AMOUNT_FEN = { credits_7_tier1: 1290, credits_31_tier2: 3990 };
 
 /** 是否已配置好密钥（未配置时 /api/wxpay/* 优雅降级，不假装可用） */
 export function isConfigured() {
