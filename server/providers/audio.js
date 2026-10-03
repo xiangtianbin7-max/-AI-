@@ -14,7 +14,7 @@
 //     asrText:   '识别到的少量词句'
 //   }
 
-const SYSTEM_PROMPT = `你是一个声音分析专家。用户会上传 5–15 秒的声音，可能是人哼唱、说话、方言，也可能是海浪、风声等环境声。
+const SYSTEM_PROMPT = `你是一个声音分析专家。用户会上传 5–30 秒的声音（通常 8–15 秒最合适），可能是人哼唱、说话、方言，也可能是海浪、风声等环境声。
 请仔细听，并严格只输出一个 JSON 对象（不要任何多余文字、不要 markdown 代码块），字段如下：
 {
   "audioType": "human_voice | nature | ambient | unknown",
