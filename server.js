@@ -128,7 +128,7 @@ const app = express();
 // 既能正常解析 JSON，又不丢失验签用的原始串（签名是对原始字节算的）。
 app.use(
   express.json({
-    limit: '25mb', // 5–15s 音频转 base64 也远小于此
+    limit: '25mb', // 5–30s 音频转 base64 也远小于此
     verify: (req, _res, buf) => {
       req.rawBody = buf;
     },
@@ -208,7 +208,7 @@ async function userIdOf(req, res) {
 
 // 下载允许的音频格式。⚠️ R11：WAV 只对短歌版开放
 //   WAV 是未压缩 PCM，3 分钟约 30MB，移动端（尤其微信内）下载体验极差；
-//   短歌 60–90s 约 10–15MB，仍在可接受范围。完整版一律给 MP3。
+//   高光分享版通常 15–28s，WAV 体积明显更小。完整版一律给 MP3。
 const AUDIO_FORMATS = ['mp3', 'wav', 'm4a'];
 /** 允许下载 WAV 的版本 */
 const WAV_ALLOWED_VARIANTS = ['short'];
@@ -241,7 +241,7 @@ app.get('/api/v1/health', async (req, res) => {
     duration: {
       full: [150, 210],
       fullDefault: 180,
-      short: [60, 90],
+      short: [15, 28],
       policy: 'per-call billing → always render a full-length song, then trim a short cut locally',
       // R9：时长靠「BPM → 歌词字数预算」控住（见 server/utils/lengthModel.js）
       lyricLengthModel: {
@@ -260,7 +260,7 @@ app.get('/api/v1/health', async (req, res) => {
       // R11：WAV 只给短歌版（整曲约 30MB，移动端体验差）
       wavPolicy: {
         allowedVariants: WAV_ALLOWED_VARIANTS,
-        reason: '整曲 WAV 约 30MB；短歌 60–90s 约 10–15MB',
+        reason: '整曲 WAV 约 30MB；高光分享版通常 15–28s，体积明显更小',
       },
     },
   });
