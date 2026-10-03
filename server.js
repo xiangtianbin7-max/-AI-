@@ -229,7 +229,7 @@ app.get('/api/v1/health', async (req, res) => {
     models: {
       lyrics: process.env.DEEPSEEK_MODEL || 'deepseek-v4.1-flash',
       audio: process.env.QWEN_OMNI_MODEL || 'qwen3.8-omni-flash',
-      suno: process.env.SUNO_MODEL || 'chirp-hawk',
+      suno: process.env.SUNO_MODEL || 'chirp-hawk-wild',
       mureka: process.env.MUREKA_MODEL || 'V7.6',
     },
     // 出歌模型路由：SONG_PROVIDER 决定主模型，SONG_PROVIDER_FALLBACK 决定兜底
@@ -674,7 +674,7 @@ app.post('/api/v1/wxpay/notify', async (req, res) => {
 // 这样前端不必挂一个几十秒的长请求，也能展示真实的阶段进度。
 app.post('/api/v1/generate', async (req, res) => {
   // S0 · 幂等：客户端点「生成」时生成一把钥匙，重试/连点复用同一把。
-  // ⚠️ 没有它，jobId 每次都是新的 → 账本幂等键防不住重复提交 → 连点两下扣两次 ¥0.36。
+  // ⚠️ 没有它，jobId 每次都是新的 → 账本幂等键防不住重复提交 → 连点两下会重复消耗一次上游生成成本。
   const idemKey = String(req.headers['idempotency-key'] || '').trim();
   /** @type {{key:string,userId:string}|null} */
   let idem = null;
