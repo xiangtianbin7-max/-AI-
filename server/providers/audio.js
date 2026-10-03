@@ -11,7 +11,12 @@
 //     language:  'zh' | 'en' | 'mixed' | 'none',
 //     voiceDesc: '女声，明亮华丽，略带沙哑的烟嗓',
 //     rhythmDesc:'平缓推进，像潮水一样起伏',
-//     asrText:   '识别到的少量词句'
+//     asrText:   '识别到的少量词句',
+//     recommendedStyle: 'folk',
+//     recommendedMood: 'healing',
+//     recommendedTrack: 'guitar',
+//     recommendationReason: '原声温柔、节奏舒缓，适合原声民谣',
+//     confidence: 0.82
 //   }
 
 const SYSTEM_PROMPT = `你是一个声音分析专家。用户会上传 5–30 秒的声音（通常 8–15 秒最合适），可能是人哼唱、说话、方言，也可能是海浪、风声等环境声。
@@ -21,8 +26,19 @@ const SYSTEM_PROMPT = `你是一个声音分析专家。用户会上传 5–30 �
   "language": "zh | en | mixed | none",
   "voiceDesc": "如果是人声：描述性别（男声/女声）、音色（明亮/华丽/沙哑烟嗓/气声/醇厚等）、大致音域与气质；不是人声则填空字符串",
   "rhythmDesc": "描述韵律：平缓/跳动/欢快、节奏快慢、情绪起伏；非人声也要描述（如'海浪般舒缓的律动'）",
-  "asrText": "把能听懂的人声词句原样转写出来（普通话/方言/英文都要尽量识别）；没有清晰词句则填空字符串"
-}`;
+  "asrText": "把能听懂的人声词句原样转写出来（普通话/方言/英文都要尽量识别）；没有清晰词句则填空字符串",
+  "recommendedStyle": "只能从 rock | guofeng | rap | folk | pop | jazz | musicbox | edm 中选 1 个",
+  "recommendedMood": "只能从 healing | passionate | romantic | nostalgic | joyful 中选 1 个",
+  "recommendedTrack": "只能从 band | guitar | piano | instrumental 中选 1 个",
+  "recommendationReason": "不超过 36 个汉字，解释为什么这样搭配；要基于实际听到的声音，不要编造",
+  "confidence": "0 到 1 的数字；无法判断时给较低值"
+}
+
+推荐原则：
+- 这是“第一次不用设置、AI 先替用户决定”的默认推荐，不是专业音乐定论；
+- 优先保留原始声音气质，同时给成歌留下明显的音乐发展空间；
+- 纯自然声/动物声如果没有明确可唱人声，可优先 instrumental；但若原声有明显拟人旋律，也可选择其他配器；
+- 不要所有素材都推荐同一种风格。`;
 
 export async function analyzeAudio({ base64, format = 'wav' }) {
   const base = (process.env.QWEN_BASE_URL || '').replace(/\/+$/, '');
@@ -120,16 +136,25 @@ function parseAnalysis(text) {
   const cleaned = String(text).replace(/```json|```/g, '').trim();
   try {
     const obj = JSON.parse(cleaned);
+    const allowedStyle = new Set(['rock', 'guofeng', 'rap', 'folk', 'pop', 'jazz', 'musicbox', 'edm']);
+    const allowedMood = new Set(['healing', 'passionate', 'romantic', 'nostalgic', 'joyful']);
+    const allowedTrack = new Set(['band', 'guitar', 'piano', 'instrumental']);
+    const confidence = Number(obj.confidence);
     return {
       audioType: obj.audioType || 'unknown',
       language: obj.language || 'none',
       voiceDesc: obj.voiceDesc || '',
       rhythmDesc: obj.rhythmDesc || '',
       asrText: obj.asrText || '',
+      recommendedStyle: allowedStyle.has(String(obj.recommendedStyle || '')) ? String(obj.recommendedStyle) : '',
+      recommendedMood: allowedMood.has(String(obj.recommendedMood || '')) ? String(obj.recommendedMood) : '',
+      recommendedTrack: allowedTrack.has(String(obj.recommendedTrack || '')) ? String(obj.recommendedTrack) : '',
+      recommendationReason: String(obj.recommendationReason || '').slice(0, 80),
+      confidence: Number.isFinite(confidence) ? Math.max(0, Math.min(1, confidence)) : 0,
     };
   } catch {
     // 模型没给纯 JSON 时兜底：把整段当作韵律描述
-    return { audioType: 'unknown', language: 'none', voiceDesc: '', rhythmDesc: cleaned, asrText: '' };
+    return { audioType: 'unknown', language: 'none', voiceDesc: '', rhythmDesc: cleaned, asrText: '', recommendedStyle: '', recommendedMood: '', recommendedTrack: '', recommendationReason: '', confidence: 0 };
   }
 }
 
