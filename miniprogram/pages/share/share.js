@@ -26,6 +26,8 @@ Page({
     workId: '',
     title: '未命名',
     displayTitle: '',
+    songIndex: 0,
+    sideLabel: 'A SIDE',
     editingTitle: false,
     titleDraft: '',
     styleName: 'AI 定制',
@@ -35,7 +37,7 @@ Page({
     wavAllowed: true,
     hasShort: false,
     fullSecText: '3:00',
-    shortSecText: '1:30',
+    shortSecText: '0:23',
     isPlayingPreview: false,
     copied: false,
     downloadToast: false,
@@ -54,8 +56,10 @@ Page({
   onLoad(q) {
     const jobId = (q && q.jobId) || '';
     const workId = (q && q.workId) || '';
+    const songIndex = Math.max(0, Number(q && q.side) || 0);
     this.jobId = jobId;
-    this.setData({ jobId, workId });
+    this.songIndex = songIndex;
+    this.setData({ jobId, workId, songIndex, sideLabel: songIndex === 0 ? 'A SIDE' : 'B SIDE' });
     this.audio = wx.createInnerAudioContext();
     this.audio.onEnded(() => this.setData({ isPlayingPreview: false }));
     this.audio.onStop(() => this.setData({ isPlayingPreview: false }));
@@ -84,9 +88,10 @@ Page({
   },
 
   onShareAppMessage() {
+    const source = this.data.inputDescription || '刚才随手录的声音';
     const r = {
-      title: `AI 生成 · ${this.data.displayTitle || '我的歌'}`,
-      path: `/pages/detail/detail?jobId=${encodeURIComponent(this.jobId)}`,
+      title: `我把${source}做成了两首歌 · 听听${this.data.sideLabel}`,
+      path: `/pages/detail/detail?jobId=${encodeURIComponent(this.jobId)}&side=${this.data.songIndex}`,
     };
     if (this.data.posterPath) r.imageUrl = this.data.posterPath;
     return r;
@@ -94,8 +99,8 @@ Page({
 
   onShareTimeline() {
     return {
-      title: `AI 生成 · ${this.data.displayTitle || '我的歌'}`,
-      query: `jobId=${encodeURIComponent(this.jobId)}`,
+      title: `我把${this.data.inputDescription || '一段声音'}做成了歌 · ${this.data.displayTitle || '我的歌'}`,
+      query: `jobId=${encodeURIComponent(this.jobId)}&side=${this.data.songIndex}`,
     };
   },
 
@@ -106,9 +111,11 @@ Page({
       return;
     }
     const job = r.data || {};
-    const song = (job.songs || [])[0] || {};
-    const title = job.title || song.title || '未命名';
-    const fullSec = Math.round(song.durationSec || job.fullDuration || 180);
+    const songs = Array.isArray(job.songs) ? job.songs.filter(Boolean) : [];
+    const index = Math.min(Math.max(0, this.songIndex || 0), Math.max(0, songs.length - 1));
+    const song = songs[index] || {};
+    const title = song.title || job.aiTitle || job.title || '未命名';
+    const fullSec = Math.round(song.durationSec || song.duration || job.fullDuration || 180);
     const hasShort = Boolean(song.short && song.short.audioUrl);
     const styleName = job.styleName || song.styleName || 'AI 定制';
     const inputDescription = job.inputDescription || job.prompt || '你的哼唱';
@@ -122,11 +129,13 @@ Page({
     this.setData({
       title,
       displayTitle: title,
+      songIndex: index,
+      sideLabel: index === 0 ? 'A SIDE' : 'B SIDE',
       styleName,
       inputDescription,
       hasShort,
       fullSecText: fmtSec(fullSec),
-      shortSecText: fmtSec(hasShort ? Math.min(fullSec, 90) : fullSec),
+      shortSecText: fmtSec(hasShort ? (Number(song.short?.durationSec) || 23) : fullSec),
       highlightLyric,
     });
     this._setSrc('short');
@@ -136,7 +145,7 @@ Page({
     if (!this.audio) return;
     const variant = mode === 'short' && this.data.hasShort ? 'short' : 'full';
     this.setData({ shareMode: mode, wavAllowed: mode === 'short' });
-    this.audio.src = api.audioSrc(this.jobId, 0, variant, 'mp3');
+    this.audio.src = api.audioSrc(this.jobId, this.data.songIndex, variant, 'mp3');
   },
 
   togglePreview() {
@@ -197,7 +206,7 @@ Page({
   // ------- 下载歌词（沙盒） -------
   downloadLyrics() {
     wx.showLoading({ title: '下载中' });
-    const url = api.lyricsSrc(this.jobId, 0);
+    const url = api.lyricsSrc(this.jobId, this.data.songIndex);
     wx.downloadFile({
       url,
       success: (res) => {
@@ -231,7 +240,7 @@ Page({
       hint = 'WAV 仅对短歌版开放，已切回 MP3';
     }
     wx.showLoading({ title: '下载中' });
-    const url = api.audioSrc(this.jobId, 0, this.data.shareMode, format);
+    const url = api.audioSrc(this.jobId, this.data.songIndex, this.data.shareMode, format);
     wx.downloadFile({
       url,
       success: (res) => {
@@ -269,8 +278,8 @@ Page({
     const sec = this.data.shareMode === 'short' ? this.data.shortSecText : this.data.fullSecText;
     const text =
       this.data.shareMode === 'short'
-        ? `🔥 听听我用AI制作的《${this.data.displayTitle}》短歌版[${sec}]！副歌一秒抓耳～${aiTag}`
-        : `🎵 听听我用随手录的声音AI写成的完整歌曲《${this.data.displayTitle}》[${sec}]！点击试听专属旋律～${aiTag}`;
+        ? `🎧 我把${this.data.inputDescription || '一段声音'}做成了《${this.data.displayTitle}》${this.data.sideLabel}，这是最抓耳的高光[${sec}]。${aiTag}`
+        : `🎵 我把${this.data.inputDescription || '一段声音'}做成了《${this.data.displayTitle}》${this.data.sideLabel}完整歌[${sec}]，听听最后变成什么样。${aiTag}`;
     wx.setClipboardData({
       data: text,
       success: () => {
@@ -513,7 +522,12 @@ Page({
       this.audio.pause();
       this.setData({ isPlayingPreview: false });
     }
-    wx.navigateTo({ url: `/pages/mv/mv?jobId=${encodeURIComponent(this.jobId)}` });
+    wx.navigateTo({
+      url:
+        `/pages/mv/mv?jobId=${encodeURIComponent(this.jobId)}` +
+        `&workId=${encodeURIComponent(this.data.workId || '')}` +
+        `&side=${this.data.songIndex}`,
+    });
   },
 
   goBack() {
