@@ -3,7 +3,7 @@ const fmt = require('../../utils/format.js');
 
 const BRAND = 'hum2.cn';
 const AI_TEXT = 'AI 生成';
-const NICK = '微信用户';
+const NICK = '声音创作者';
 const MAX_PHOTOS = 10;
 const WAVE = [25, 60, 95, 45, 80, 100, 70, 40, 85, 60, 90, 30, 75, 95, 50, 65, 40];
 
