@@ -205,9 +205,8 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   const [knobHintText, setKnobHintText] = useState<string | null>(null);
   const knobHintTimerRef = useRef<number | null>(null);
 
-  // Time & Status simulation
+  // Real local clock + UI state
   const [currentTimeStr, setCurrentTimeStr] = useState('04:35 PM');
-  const [batteryLevel] = useState(89);
   const [showInspirationDrawer, setShowInspirationDrawer] = useState(false);
 
   // Refs
@@ -987,12 +986,12 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
       </div>
 
       {/* ========================================================================= */}
-      {/* 2. MIDDLE HARDWARE SECTION: Battery Pill + Perforated Speaker Grill      */}
+      {/* 2. MIDDLE HARDWARE SECTION: Playback Progress + Perforated Speaker Grill      */}
       {/* ========================================================================= */}
       <div className="my-2.5 px-0.5 flex items-center gap-2">
         {/* Hardware Progress Capsule with Universal Controller Milled Finish */}
         <div
-          id="hardware-battery-pill"
+          id="hardware-playback-progress"
           className="px-2 py-1 rounded-md bg-gradient-to-b from-[#8C9096] to-[#6E7278] text-[#F0F1F3] font-mono text-[10px] font-bold flex items-center gap-1.5 shadow-[0_2px_4px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.45)] shrink-0 border border-[#585B60] select-none"
           title="当前歌曲/录音播放进度百分比"
         >
