@@ -239,6 +239,10 @@ Page({
   },
 
   async toggleStar() {
+    if (this.data.sharedReadOnly) {
+      wx.showToast({ title: '好友分享页为只读', icon: 'none' });
+      return;
+    }
     if (!this.data.workId) {
       wx.showToast({ title: '作品还没入库', icon: 'none' });
       return;
@@ -268,6 +272,10 @@ Page({
   },
 
   async commitTitle() {
+    if (this.data.sharedReadOnly) {
+      wx.showToast({ title: '好友分享页为只读', icon: 'none' });
+      return;
+    }
     const clean = String(this.data.titleDraft || '').replace(/\s+/g, ' ').trim().slice(0, 30);
     if (!clean) {
       wx.showToast({ title: '歌名不能为空', icon: 'none' });
