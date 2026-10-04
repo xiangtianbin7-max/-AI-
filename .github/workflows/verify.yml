@@ -54,6 +54,9 @@ jobs:
       - name: Audio analysis ticket
         run: node tools/test-analysis-ticket.mjs
 
+      - name: Read-only share token security
+        run: node tools/test-share-token.mjs
+
       - name: WeChat Pay package accounting
         run: node tools/test-wxpay.mjs
 
