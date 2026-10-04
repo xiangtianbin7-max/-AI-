@@ -6,6 +6,7 @@ import { unlink } from 'node:fs/promises';
 import { startPipeline, getJob, getTranscodeInfo, peekJob, getProviderInfo, getPersistenceInfo } from './server/pipeline.js';
 import { isFfmpegUsable, toWav16k } from './server/utils/transcode.js';
 import { ensureFormat, mimeForFormat, publicAudioToFs } from './server/utils/derive.js';
+import { renderShareVideo } from './server/utils/shareVideo.js';
 // 音频清理：WAV 是「点下载时按需生成」的无压缩产物（短歌一份 11.5MB），
 // 用完就该清。作品的 m4a/mp3 属于用户资产，本模块永不触碰。详见 server/utils/audioCleanup.js
 import { sweepAudio, statAudioDir } from './server/utils/audioCleanup.js';
@@ -958,6 +959,60 @@ app.get('/api/v1/download/:jobId/:index', async (req, res) => {
   } catch (e) {
     logError('[download]', e);
     res.status(500).json({ error: String(e?.message || e) });
+  }
+});
+
+// ───────────────────────── 9:16 分享短视频（程序化 FFmpeg，不扣创作次数） ─────────────────────────
+// 前端先把当前 Google 新版 MV 预览渲染成一张真实 9:16 PNG，服务端再把该画面与
+// 当前 A/B 面的真实高光音频合成为 H.264/AAC MP4；有同步歌词行时间戳时尝试烧录字幕。
+app.post('/api/v1/video/:jobId/:index', async (req, res) => {
+  try {
+    const owner = await userIdOf(req, res);
+    if (!owner) return;
+
+    const g = guardCheap(clientIp(req), { rule: 'share_video' });
+    if (!g.allowed) {
+      res.setHeader('Retry-After', String(g.retryAfterSec));
+      return res.status(429).json({ error: g.message, errorCode: g.code, retryAfterSec: g.retryAfterSec });
+    }
+
+    const job = peekJob(req.params.jobId);
+    if (!job) return res.status(404).json({ error: 'job not found' });
+    if (job.userId && job.userId !== owner) {
+      return res.status(403).json({ error: '无权生成该作品的分享视频', errorCode: 'FORBIDDEN' });
+    }
+
+    const idx = Math.max(0, Number(req.params.index) || 0);
+    const song = (job.songs || [])[idx];
+    if (!song) return res.status(404).json({ error: 'song not found' });
+    if (!song.short?.audioUrl) {
+      return res.status(409).json({ error: '高光分享版尚未就绪，请稍后再试', errorCode: 'HIGHLIGHT_NOT_READY' });
+    }
+
+    const posterDataUrl = String(req.body?.posterDataUrl || '');
+    const result = await renderShareVideo({
+      audioPublicPath: song.short.audioUrl,
+      posterDataUrl,
+      clipStartSec: Number(song.short.startSec) || 0,
+      clipDurationSec: Number(song.short.durationSec) || 23,
+      chorusLineSpans: song.short.chorusLineSpans || [],
+    });
+
+    if (!result.ok) {
+      return res.status(500).json({ error: result.error || '分享视频生成失败', errorCode: 'VIDEO_RENDER_FAILED' });
+    }
+
+    return res.json({
+      ok: true,
+      videoUrl: result.publicPath,
+      durationSec: result.durationSec,
+      lyricsBurned: result.lyricsBurned,
+      cached: result.cached,
+      chargedCredits: 0,
+    });
+  } catch (e) {
+    logError('[share-video]', e);
+    return res.status(500).json({ error: String(e?.message || e), errorCode: 'VIDEO_RENDER_FAILED' });
   }
 });
 
