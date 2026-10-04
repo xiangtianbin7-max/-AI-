@@ -422,21 +422,56 @@ function withTimeout(ms: number): { signal: AbortSignal; done: () => void } {
   return { signal: ctl.signal, done: () => clearTimeout(timer) };
 }
 
-/** 探测后端是否可用 + 三个 provider 是否就绪 */
-export async function probeBackend(
-  timeoutMs = 3000
-): Promise<{ ok: boolean; providers?: Record<string, boolean>; models?: Record<string, string> }> {
+export interface BackendHealth {
+  ok: boolean;
+  providers?: Record<string, boolean>;
+  models?: Record<string, string>;
+  songModel?: Record<string, unknown>;
+  safety?: Record<string, unknown>;
+  persistence?: Record<string, unknown>;
+  risk?: Record<string, unknown>;
+  ffmpeg?: { usable?: boolean; source?: string };
+  duration?: {
+    full?: number[];
+    fullDefault?: number;
+    short?: number[];
+    policy?: string;
+    shortAnchor?: Record<string, unknown>;
+    wavPolicy?: Record<string, unknown>;
+  };
+}
+
+/** 后端健康与真实运行配置。只返回服务端公开的状态，不包含任何密钥。 */
+export async function fetchBackendHealth(timeoutMs = 5000): Promise<BackendHealth> {
   const t = withTimeout(timeoutMs);
   try {
     const res = await fetch(`${apiBase()}${API_VERSION_PREFIX}/health`, { signal: t.signal });
     if (!res.ok) return { ok: false };
     const data = await res.json();
-    return { ok: Boolean(data?.ok), providers: data?.providers, models: data?.models };
+    return {
+      ok: Boolean(data?.ok),
+      providers: data?.providers,
+      models: data?.models,
+      songModel: data?.songModel,
+      safety: data?.safety,
+      persistence: data?.persistence,
+      risk: data?.risk,
+      ffmpeg: data?.ffmpeg,
+      duration: data?.duration,
+    };
   } catch {
     return { ok: false };
   } finally {
     t.done();
   }
+}
+
+/** 轻量探活，供普通页面判断是否接入真实后端。 */
+export async function probeBackend(
+  timeoutMs = 3000
+): Promise<{ ok: boolean; providers?: Record<string, boolean>; models?: Record<string, string> }> {
+  const health = await fetchBackendHealth(timeoutMs);
+  return { ok: health.ok, providers: health.providers, models: health.models };
 }
 
 export interface ShareVideoResult {
