@@ -4,8 +4,8 @@
   <view class="hd">
     <view class="hd__icon">🎬</view>
     <view class="hd__t">
-      <view class="hd__title">制作专属 9:16 歌词短视频 MV</view>
-      <view class="hd__sub">相册照片撑满画面 · 自动排版封面 · 署名微信昵称</view>
+      <view class="hd__title">制作专属 9:16 分享 MV</view>
+      <view class="hd__sub">真实高光音频 · 相册画面 · FFmpeg 程序化合成</view>
     </view>
     <view class="hd__close" bindtap="goBack">✕</view>
   </view>
@@ -24,7 +24,7 @@
 
     <!-- 舞台切换 -->
     <view class="stageswitch">
-      <view class="stbtn {{stageView==='video' ? 'stbtn--on' : ''}}" bindtap="setVideoStage">▶ MV 预览</view>
+      <view class="stbtn {{stageView==='video' ? 'stbtn--on' : ''}}" bindtap="setVideoStage">▶ 视频预览</view>
       <view class="stbtn {{stageView==='cover' ? 'stbtn--on' : ''}}" bindtap="setCoverStage">▣ 封面设计</view>
     </view>
 
@@ -60,8 +60,8 @@
           <view class="vid__top">
             <view class="vid__avatar"></view>
             <view class="vid__meta">
-              <view class="vid__name">@{{nickname}}<text class="vid__tag">原声MV</text></view>
-              <view class="vid__song">《{{title}}》· 短歌版</view>
+              <view class="vid__name">@{{nickname}}<text class="vid__tag">原声作品</text></view>
+              <view class="vid__song">《{{title}}》· 高光分享版</view>
             </view>
           </view>
 
@@ -89,7 +89,7 @@
             <view class="hw__left">
               <view class="hw__avatar"></view>
               <view class="hw__meta">
-                <view class="hw__name">@{{nickname}}<text class="hw__rec">REC-MV</text></view>
+                <view class="hw__name">@{{nickname}}<text class="hw__rec">REC</text></view>
                 <view class="hw__song">《{{title}}》</view>
               </view>
             </view>
@@ -104,7 +104,7 @@
             <view class="hw__crthead">
               <view class="hw__crtdot"></view>
               <text>AI·DSP WORKSTATION</text>
-              <text class="hw__crtsub">24-BIT 48kHz</text>
+              <text class="hw__crtsub">REAL AUDIO</text>
             </view>
             <view class="hw__wave">
               <view wx:for="{{wave}}" wx:key="*this"
@@ -113,13 +113,13 @@
             </view>
             <view class="hw__spec">
               <view><text class="hw__k">STYLE:</text><text class="hw__v">{{styleName}}</text></view>
-              <view><text class="hw__k">CHORUS:</text><text class="hw__v hw__vc">{{durSecText}}</text></view>
-              <view><text class="hw__k">TRACK:</text><text class="hw__v">VOCAL+BAND</text></view>
+              <view><text class="hw__k">HIGHLIGHT:</text><text class="hw__v hw__vc">{{durSecText}}</text></view>
+              <view><text class="hw__k">MODE:</text><text class="hw__v">AI ARRANGE</text></view>
             </view>
           </view>
 
           <view class="hw__console">
-            <view class="hw__conhead">DYNAMIC CHORUS LYRICS · 专属高潮歌词</view>
+            <view class="hw__conhead">LYRIC PREVIEW · 高光歌词预览</view>
             <view class="hw__conlyr">
               <view class="hw__clyr hw__clyr--sub">{{prevLyric}}</view>
               <view class="hw__clyr hw__clyr--main">{{activeLyric}}</view>
@@ -130,7 +130,7 @@
 
           <view class="hw__status">
             <text>{{curSecText}} / {{durSecText}}</text>
-            <text class="hw__statusbrand">● {{brand}} · 独家录屏MV</text>
+            <text class="hw__statusbrand">● {{brand}} · SHARE VIDEO</text>
           </view>
         </view>
       </block>
@@ -167,20 +167,25 @@
       <view wx:if="{{limitHint}}" class="limithint">⚠ {{limitHint}}</view>
     </view>
 
-    <!-- 合成进度 -->
+    <view wx:if="{{renderError}}" class="render render--error">
+      <view class="render__head">视频生成失败</view>
+      <view class="hint">{{renderError}}</view>
+    </view>
+
+    <!-- 合成进度：20%=准备画面，45%=服务端 FFmpeg，100%=真实文件完成 -->
     <view wx:if="{{isRendering}}" class="render">
-      <view class="render__head">⟳ 正在渲染 9:16 高清短视频 (MP4)… {{renderProgress}}%</view>
+      <view class="render__head">⟳ 正在生成真实 9:16 MP4… {{renderProgress}}%</view>
       <view class="render__bar"><view class="render__fill" style="width: {{renderProgress}}%"></view></view>
-      <view class="hint">正在将相册画面、微缩放动效与卡拉OK歌词合成中…</view>
+      <view class="hint">正在把当前高光音频与竖版画面交给 FFmpeg 合成；同步歌词可用时会烧录进视频。</view>
     </view>
 
     <!-- 合成成功 -->
     <view wx:if="{{renderSuccess}}" class="success">
-      <view class="success__head">✓ 专属 MV 视频已合成完毕！</view>
-      <view class="hint">9:16 高清画质 · {{durSecText}} 短歌版{{photos.length > 1 ? ' · '+photos.length+' 张照片轮播' : ''}} · 署名 @{{nickname}} 原创</view>
+      <view class="success__head">✓ 真实 9:16 MP4 已生成</view>
+      <view class="hint">9:16 高清画质 · {{durSecText}} 高光音频 · {{lyricsBurned ? '已烧录同步歌词' : '画面+真实高光音频'}} · @{{nickname}}</view>
       <view class="success__ops">
-        <view class="bigbtn bigbtn--white" bindtap="saveToAlbum">保存到相册</view>
-        <view class="bigbtn" bindtap="shareMv">分享至视频号/朋友圈</view>
+        <view class="bigbtn bigbtn--white" bindtap="saveVideoToAlbum">保存真实 MP4</view>
+        <view class="bigbtn" bindtap="shareMv">去分享与发布</view>
       </view>
     </view>
   </scroll-view>
@@ -188,10 +193,10 @@
   <!-- 底部操作 -->
   <view class="footbar" wx:if="{{!renderSuccess}}">
     <view wx:if="{{!isRendering}}" class="bigbtn bigbtn--green" bindtap="startSynthesize">
-      立即合成 9:16 专属短视频 MV
+      生成真实 9:16 分享视频
     </view>
-    <view wx:else class="bigbtn bigbtn--green bigbtn--dis">正在合成短视频…</view>
-    <view class="footbar__note">💡 消耗 1 次制作机会（剩余 {{remaining}} 次）</view>
+    <view wx:else class="bigbtn bigbtn--green bigbtn--dis">正在生成 MP4…</view>
+    <view class="footbar__note">💡 分享视频是创作结果的附加物料，不额外消耗音乐创作次数</view>
   </view>
 
   <canvas type="2d" id="mvCanvas" class="mv-canvas"></canvas>
