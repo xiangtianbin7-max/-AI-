@@ -1,12 +1,11 @@
 <view class="page">
-
-  <view wx:if="{{error}}" class="hl-empty">{{error}}</view>
+  <view wx:if="{{error}}" class="empty">{{error}}</view>
 
   <block wx:else>
-    <!-- 头部：标题 + 合规标注（AI 生成标识必须显著，不能藏） -->
-    <view class="head hl-panel">
+    <!-- 标题与合规信息 -->
+    <view class="head">
       <view class="head__row">
-        <view wx:if="{{!editingTitle}}" class="head__title hl-title">{{title}}</view>
+        <view wx:if="{{!editingTitle}}" class="head__title">{{title}}</view>
         <input
           wx:else
           class="head__input"
@@ -14,7 +13,6 @@
           maxlength="20"
           focus="{{editingTitle}}"
           placeholder="给这首歌起个名字"
-          placeholder-class="head__ph"
           bindinput="onTitleInput"
           bindconfirm="commitTitle"
         />
@@ -24,60 +22,151 @@
           <view class="head__edit" bindtap="cancelEditTitle">取消</view>
         </block>
       </view>
-      <view class="head__meta hl-dim">
+      <view class="head__meta">
         <text>{{createdText}}</text>
         <text wx:if="{{durationText}}"> · {{durationText}}</text>
       </view>
-      <view class="head__badge">
-        <ai-badge />
+      <view class="head__badge"><ai-badge /></view>
+    </view>
+
+    <!-- A/B：一次创作的两个结果 -->
+    <view wx:if="{{songCount > 1}}" class="pair">
+      <view class="pair__intro">
+        <view>
+          <view class="pair__title">同一个声音，两种音乐答案</view>
+          <view class="pair__sub">一次创作同时交付 A / B 两首</view>
+        </view>
+        <text class="pair__model">V6-WILD · DUAL</text>
+      </view>
+      <view class="pair__tabs">
+        <view
+          wx:for="{{songs}}"
+          wx:key="taskId"
+          class="side {{songIndex === index ? 'side--on' : ''}}"
+          data-index="{{index}}"
+          bindtap="selectSide"
+        >
+          <view class="side__top">
+            <text class="side__label">{{index === 0 ? 'A SIDE' : 'B SIDE'}}</text>
+            <text class="side__dot {{songIndex === index ? 'side__dot--on' : ''}}"></text>
+          </view>
+          <view class="side__name">{{item.title || (index === 0 ? 'A 面' : 'B 面')}}</view>
+          <view class="side__meta">{{index === 0 ? '第一种音乐答案' : '第二种音乐答案'}}</view>
+        </view>
       </view>
     </view>
 
-    <!-- 播放器 -->
-    <view class="player hl-panel hl-panel--crt">
-      <view class="variants">
+    <!-- 新版磁带 / 黑胶舞台 -->
+    <view class="stage">
+      <view class="stage__switch">
+        <view class="stage-switch {{visualMode==='tape' ? 'stage-switch--on' : ''}}" data-mode="tape" bindtap="switchVisual">TAPE</view>
+        <view class="stage-switch {{visualMode==='vinyl' ? 'stage-switch--on' : ''}}" data-mode="vinyl" bindtap="switchVisual">VINYL</view>
+      </view>
+
+      <view wx:if="{{visualMode==='tape'}}" class="tape">
+        <view class="tape__head">
+          <text>{{sideLabel}}</text>
+          <text>{{variant === 'short' ? 'HIGHLIGHT' : 'FULL SONG'}}</text>
+        </view>
+        <view class="tape__body">
+          <view class="tape__reel {{playing ? 'is-spinning' : ''}}">
+            <view class="tape__hub"></view>
+          </view>
+          <view class="tape__window">
+            <view class="tape__line"></view>
+            <view class="tape__name">{{title}}</view>
+            <view class="tape__line tape__line--short"></view>
+          </view>
+          <view class="tape__reel {{playing ? 'is-spinning is-spinning--slow' : ''}}">
+            <view class="tape__hub"></view>
+          </view>
+        </view>
+        <view class="tape__foot">ORIGINAL SOUND → AI SONG</view>
+      </view>
+
+      <view wx:else class="vinyl">
+        <view class="vinyl__disc {{playing ? 'vinyl__disc--spin' : ''}}">
+          <view class="vinyl__grooves"></view>
+          <view class="vinyl__label">
+            <text>{{songIndex === 0 ? 'A' : 'B'}}</text>
+          </view>
+        </view>
+        <view class="vinyl__caption">
+          <view>{{title}}</view>
+          <text>{{variant === 'short' ? '高光分享版' : '完整歌曲'}}</text>
+        </view>
+      </view>
+
+      <view class="version-switch">
         <view
-          class="chip {{variant === 'full' ? 'chip--on' : ''}}"
-          data-v="full"
-          bindtap="switchVariant"
-        >完整版</view>
-        <view
-          wx:if="{{hasShort}}"
-          class="chip {{variant === 'short' ? 'chip--on' : ''}}"
+          class="version {{variant==='short' ? 'version--on' : ''}}"
           data-v="short"
           bindtap="switchVariant"
-        >短歌版</view>
+        >
+          <text class="version__name">高光分享版</text>
+          <text class="version__time">{{highlightDurationText}}</text>
+        </view>
+        <view
+          class="version {{variant==='full' ? 'version--on' : ''}}"
+          data-v="full"
+          bindtap="switchVariant"
+        >
+          <text class="version__name">完整歌曲</text>
+          <text class="version__time">{{durationText}}</text>
+        </view>
       </view>
 
       <view class="play" bindtap="togglePlay">
-        <view class="play__icon">{{playing ? '❚❚' : '▶'}}</view>
-        <text>{{playing ? '暂停' : '播放'}}</text>
+        <view class="play__button">{{playing ? 'Ⅱ' : '▶'}}</view>
+        <view class="play__text">{{playing ? '暂停播放' : '播放这一面'}}</view>
       </view>
     </view>
 
     <!-- 歌词 -->
-    <view wx:if="{{lyricLines.length}}" class="lyrics hl-panel">
-      <view class="hl-title">歌词</view>
+    <view wx:if="{{lyricLines.length}}" class="lyrics">
+      <view class="section-title">歌词</view>
       <view class="lyrics__body">
         <view wx:for="{{lyricLines}}" wx:key="*this" class="lyrics__line">{{item}}</view>
       </view>
     </view>
 
-    <!-- 操作 -->
-    <view class="ops">
-      <view class="hl-btn hl-btn--ghost" bindtap="saveAudio">保存到小程序</view>
-      <view class="hl-btn hl-btn--ghost" bindtap="toggleStar">{{starred ? '取消标星' : '标星保留'}}</view>
+    <!-- 核心闭环：分享 / 再录一个优先 -->
+    <view class="primary-actions">
+      <view class="primary-action primary-action--share" bindtap="goShare">
+        <text class="primary-action__icon">⇪</text>
+        <view>
+          <view class="primary-action__name">分享这首歌</view>
+          <view class="primary-action__sub">好友 / 群 / 海报 / 音频</view>
+        </view>
+      </view>
+      <view class="primary-action primary-action--record" bindtap="goRecord">
+        <text class="primary-action__icon">●</text>
+        <view>
+          <view class="primary-action__name">我也录一个</view>
+          <view class="primary-action__sub">继续玩一个新的声音</view>
+        </view>
+      </view>
     </view>
 
-    <view class="ops">
-      <view class="hl-btn hl-btn--ghost" bindtap="goMv">🎬 制作 MV</view>
-      <view class="hl-btn hl-btn--ghost" bindtap="goShare">⇪ 分享</view>
+    <!-- 次级工具 -->
+    <view class="tool-grid">
+      <view class="tool" bindtap="goMv">
+        <text class="tool__icon">🎬</text>
+        <text>9:16 MV</text>
+      </view>
+      <view class="tool" bindtap="saveAudio">
+        <text class="tool__icon">⇩</text>
+        <text>保存音频</text>
+      </view>
+      <view class="tool" bindtap="toggleStar">
+        <text class="tool__icon">{{starred ? '★' : '☆'}}</text>
+        <text>{{starred ? '已标星' : '标星保留'}}</text>
+      </view>
     </view>
 
-    <view class="foot hl-dim">
+    <view class="foot">
       <text>内容由 AI 生成。</text>
-      <text class="link" bindtap="goReport">举报</text>
+      <text class="foot__link" bindtap="goReport">举报</text>
     </view>
   </block>
-
 </view>
