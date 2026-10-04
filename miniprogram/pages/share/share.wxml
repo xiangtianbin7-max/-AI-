@@ -72,7 +72,7 @@
             <text class="ver__name">完整版</text>
           </view>
           <view class="ver__sec">{{fullSecText}}</view>
-          <view class="ver__desc">个人独享、收藏与商用</view>
+          <view class="ver__desc">完整试听与个人收藏</view>
         </view>
       </view>
 
@@ -90,8 +90,8 @@
     <view class="mvbanner" bindtap="goMv">
       <view class="mvbanner__icon">🎬</view>
       <view class="mvbanner__txt">
-        <view class="mvbanner__t">进阶：制作 9:16 专属歌词 MV</view>
-        <view class="mvbanner__d">自选相册照片 · 动效歌词 · 署名微信昵称</view>
+        <view class="mvbanner__t">制作 9:16 分享视频</view>
+        <view class="mvbanner__d">真实高光音频 · 相册画面 · 同步歌词可用时烧录</view>
       </view>
       <view class="mvbanner__go">去制作 ›</view>
     </view>
@@ -176,7 +176,7 @@
           <text class="sbtn__send">➤</text>
         </button>
         <text class="sbtn__name">微信好友</text>
-        <text class="sbtn__sub">{{shareMode==='short' ? '短歌卡片' : '完整卡片'}}</text>
+        <text class="sbtn__sub">{{shareMode==='short' ? '高光卡片' : '完整卡片'}}</text>
       </view>
 
       <view class="sbtn" bindtap="makePoster">
@@ -192,7 +192,7 @@
           <text>{{downloadToast ? '✓' : '⤓'}}</text>
         </view>
         <text class="sbtn__name">{{downloadToast ? '已下载' : '下载音频'}}</text>
-        <text class="sbtn__sub">{{downloadFormat}} · {{shareMode==='short' ? '短歌' : '完整'}}</text>
+        <text class="sbtn__sub">{{downloadFormat}} · {{shareMode==='short' ? '高光' : '完整'}}</text>
       </view>
 
       <view class="sbtn" bindtap="shareAudioFile">
