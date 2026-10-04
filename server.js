@@ -146,8 +146,21 @@ app.use(
   }),
 );
 
-// 转存下来的音频对外提供（前端 <audio> 直接播 /audio/xxx.mp3）
-app.use(express.static('public', { maxAge: '1h' }));
+// 转存资产保持旧链接兼容，但明确作为“不可枚举的只读能力 URL”：
+ // 不提供目录列表、不允许搜索引擎索引/归档；新 jobId 使用 crypto.randomUUID。
+app.use(
+  express.static('public', {
+    maxAge: '1h',
+    dotfiles: 'deny',
+    index: false,
+    setHeaders: (res, filePath) => {
+      if (/[/\\]audio[/\\]/i.test(String(filePath || ''))) {
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+      }
+    },
+  }),
+);
 
 // 开发期跨域（前端可能跑在 3000/4173）。生产建议由 vite 代理或同源部署，可删掉此段。
 app.use((req, res, next) => {
