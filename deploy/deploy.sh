@@ -65,12 +65,15 @@ cd "$APP_DIR/app"
 log "安装依赖（含 dev，构建 vite 需要）"
 npm ci || npm install
 
-# ---------------- 7. 环境变量 ----------------
+# ---------------- 7. 环境变量 + 生产硬 Gate ----------------
 if [ ! -f .env ]; then
-  warn ".env 不存在！请先配置密钥："
-  warn "  cp .env.example .env && vi .env && chmod 600 .env"
+  echo "[deploy] FAIL .env 不存在。先执行：cp .env.example .env && vi .env && chmod 600 .env"
+  exit 1
 fi
-[ -f .env ] && chmod 600 .env || true
+chmod 600 .env
+
+log "校验生产配置（鉴权 / 微信支付 / 模型 / 成本熔断）"
+node tools/check-production-config.mjs
 
 # ---------------- 8. 构建前端 ----------------
 log "构建前端（vite build）"
