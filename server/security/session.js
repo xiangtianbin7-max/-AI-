@@ -55,6 +55,20 @@ export function authMode() {
   return ['optional', 'required', 'off'].includes(m) ? m : 'optional';
 }
 
+/**
+ * 是否允许“只凭客户端 deviceId”签发会话。
+ * required 模式默认禁止；仅本地/兼容期显式 ALLOW_DEVICE_SESSION=1 才开放。
+ */
+export function canIssueDeviceSession() {
+  if (String(process.env.ALLOW_DEVICE_SESSION || '0') === '1') return true;
+  return authMode() !== 'required';
+}
+
+/** 旧匿名 deviceId 账号是否允许在首次微信登录时并入 openid 账号。生产默认关闭。 */
+export function allowLegacyDeviceMigration() {
+  return String(process.env.ALLOW_LEGACY_DEVICE_MIGRATION || '0') === '1';
+}
+
 function b64url(buf) {
   return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
@@ -173,6 +187,8 @@ export function describe() {
     configured: isConfigured(),
     defaultTtlSec: DEFAULT_TTL_SEC,
     version: TOKEN_VERSION,
+    deviceSessionAllowed: canIssueDeviceSession(),
+    legacyDeviceMigrationAllowed: allowLegacyDeviceMigration(),
   };
 }
 
