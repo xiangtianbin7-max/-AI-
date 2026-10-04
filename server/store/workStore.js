@@ -446,10 +446,17 @@ function normalizeWork(input, userId, existing, nowIso) {
     id: String(input.id),
     userId: String(userId),
     jobId: input.jobId || existing?.jobId || '',
+    songIndex: Number(input.songIndex ?? existing?.songIndex ?? 0) || 0,
     title: String(input.title || existing?.title || '未命名作品').slice(0, 120),
     lyrics: String(input.lyrics || existing?.lyrics || '').slice(0, 8000),
     style: input.style || existing?.style || '',
     durationSec: Number(input.durationSec ?? existing?.durationSec ?? 0) || 0,
+    shortDurationSec: Number(input.shortDurationSec ?? existing?.shortDurationSec ?? 0) || 0,
+    shortStartSec: Number(input.shortStartSec ?? existing?.shortStartSec ?? 0) || 0,
+    inputDescription: String(input.inputDescription ?? existing?.inputDescription ?? '').slice(0, 500),
+    moderationStatus: ['approved', 'pending', 'rejected'].includes(input.moderationStatus)
+      ? input.moderationStatus
+      : (existing?.moderationStatus || 'approved'),
     coverUrl: input.coverUrl || existing?.coverUrl || '',
     provider: input.provider || existing?.provider || '',
     // 资产只存元数据 + 路径，音频本体在 public/audio（未来在对象存储桶）
