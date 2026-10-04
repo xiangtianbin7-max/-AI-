@@ -59,6 +59,7 @@ Page({
     const songIndex = Math.max(0, Number(q && q.side) || 0);
     this.jobId = jobId;
     this.songIndex = songIndex;
+    this.shareToken = String((q && q.shareToken) || '');
     this.setData({ jobId, workId, songIndex, sideLabel: songIndex === 0 ? 'A SIDE' : 'B SIDE' });
     this.audio = wx.createInnerAudioContext();
     this.audio.onEnded(() => this.setData({ isPlayingPreview: false }));
@@ -91,7 +92,9 @@ Page({
     const source = this.data.inputDescription || '刚才随手录的声音';
     const r = {
       title: `我把${source}做成了两首歌 · 听听${this.data.sideLabel}`,
-      path: `/pages/detail/detail?jobId=${encodeURIComponent(this.jobId)}&side=${this.data.songIndex}`,
+      path:
+        `/pages/detail/detail?jobId=${encodeURIComponent(this.jobId)}&side=${this.data.songIndex}` +
+        (this.shareToken ? `&shareToken=${encodeURIComponent(this.shareToken)}` : ''),
     };
     if (this.data.posterPath) r.imageUrl = this.data.posterPath;
     return r;
@@ -100,23 +103,26 @@ Page({
   onShareTimeline() {
     return {
       title: `我把${this.data.inputDescription || '一段声音'}做成了歌 · ${this.data.displayTitle || '我的歌'}`,
-      query: `jobId=${encodeURIComponent(this.jobId)}&side=${this.data.songIndex}`,
+      query:
+        `jobId=${encodeURIComponent(this.jobId)}&side=${this.data.songIndex}` +
+        (this.shareToken ? `&shareToken=${encodeURIComponent(this.shareToken)}` : ''),
     };
   },
 
   async _load() {
-    const r = await api.getTask(this.jobId);
+    const r = await api.getTask(this.jobId, this.shareToken);
     if (!r.ok) {
       wx.showToast({ title: r.error || '加载失败', icon: 'none' });
       return;
     }
     const job = r.data || {};
+    this.shareToken = String(job.shareToken || this.shareToken || '');
     const songs = Array.isArray(job.songs) ? job.songs.filter(Boolean) : [];
     const index = Math.min(Math.max(0, this.songIndex || 0), Math.max(0, songs.length - 1));
     const song = songs[index] || {};
     const title = song.title || job.aiTitle || job.title || '未命名';
     const fullSec = Math.round(song.durationSec || song.duration || job.fullDuration || 180);
-    const hasShort = Boolean(song.short && song.short.audioUrl);
+    const hasShort = Boolean(song.shortAvailable || (song.short && song.short.audioUrl));
     const styleName = job.styleName || song.styleName || 'AI 定制';
     const inputDescription = job.inputDescription || job.prompt || '你的哼唱';
     const rawLyrics = song.lyrics || job.lyrics || [];
@@ -145,7 +151,7 @@ Page({
     if (!this.audio) return;
     const variant = mode === 'short' && this.data.hasShort ? 'short' : 'full';
     this.setData({ shareMode: mode, wavAllowed: mode === 'short' });
-    this.audio.src = api.audioSrc(this.jobId, this.data.songIndex, variant, 'mp3');
+    this.audio.src = api.audioSrc(this.jobId, this.data.songIndex, variant, 'mp3', this.shareToken);
   },
 
   togglePreview() {
@@ -206,7 +212,7 @@ Page({
   // ------- 下载歌词（沙盒） -------
   downloadLyrics() {
     wx.showLoading({ title: '下载中' });
-    const url = api.lyricsSrc(this.jobId, this.data.songIndex);
+    const url = api.lyricsSrc(this.jobId, this.data.songIndex, this.shareToken);
     wx.downloadFile({
       url,
       success: (res) => {
@@ -240,7 +246,7 @@ Page({
       hint = 'WAV 仅对短歌版开放，已切回 MP3';
     }
     wx.showLoading({ title: '下载中' });
-    const url = api.audioSrc(this.jobId, this.data.songIndex, this.data.shareMode, format);
+    const url = api.audioSrc(this.jobId, this.data.songIndex, this.data.shareMode, format, this.shareToken);
     wx.downloadFile({
       url,
       success: (res) => {
@@ -287,7 +293,7 @@ Page({
 
     let format = this.data.downloadFormat;
     if (format === 'wav' && !this.data.wavAllowed) format = 'mp3';
-    const url = api.audioSrc(this.jobId, this.data.songIndex, this.data.shareMode, format);
+    const url = api.audioSrc(this.jobId, this.data.songIndex, this.data.shareMode, format, this.shareToken);
     const versionName = this.data.shareMode === 'short' ? '高光分享版' : '完整版';
     const safeTitle = String(this.data.displayTitle || '我的歌')
       .replace(/[\\/:*?"<>|]/g, '-')
