@@ -370,7 +370,7 @@ export const GeneratingPage: React.FC<GeneratingPageProps> = ({ onNavigate }) =>
                     </div>
                   </div>
                   <span className="text-[7.5px] font-mono text-[#FFB300]/80 leading-none">
-                    120 BPM
+                    PROCESS
                   </span>
                 </div>
 
@@ -401,7 +401,7 @@ export const GeneratingPage: React.FC<GeneratingPageProps> = ({ onNavigate }) =>
               {/* Live Volume Sensitivity / Input Gain Trimmer */}
               <div className="flex items-center gap-1.5 pl-2 border-l border-[#00FF66]/20">
                 <Volume2 className="w-3 h-3 text-[#00FF66] animate-pulse" />
-                <span className="text-[8px] font-mono text-[#88FFB0] hidden xs:inline">MIC GAIN:</span>
+                <span className="text-[8px] font-mono text-[#88FFB0] hidden xs:inline">DISPLAY:</span>
                 <input
                   type="range"
                   min="0.2"
@@ -413,7 +413,7 @@ export const GeneratingPage: React.FC<GeneratingPageProps> = ({ onNavigate }) =>
                     haptics.knobTick();
                   }}
                   className="w-14 sm:w-16 accent-[#00FF66] h-1.5 bg-[#152018] rounded-lg cursor-pointer"
-                  title="调节录音输入电平增益，联动四圆孔指示灯与频谱高度"
+                  title="调节等待页视觉反馈强度，不改变真实音频"
                 />
               </div>
             </div>
@@ -424,9 +424,9 @@ export const GeneratingPage: React.FC<GeneratingPageProps> = ({ onNavigate }) =>
               <div className="flex items-center justify-between text-[8px] font-mono text-[#00FF66]/70 pb-1 border-b border-[#00FF66]/15">
                 <span className="flex items-center gap-1">
                   <Activity className="w-2.5 h-2.5 text-[#00FF66]" />
-                  <span>SPECTRUM: 32Hz - 16kHz</span>
+                  <span>SIGNAL VISUAL · 32Hz - 16kHz REF</span>
                 </span>
-                <span className="text-[#88FFB0]">HEADROOM: +3dB PEAK</span>
+                <span className="text-[#88FFB0]">VISUAL FEEDBACK</span>
               </div>
 
               {/* Spectrum Display Area */}
@@ -548,7 +548,7 @@ export const GeneratingPage: React.FC<GeneratingPageProps> = ({ onNavigate }) =>
                 PIPELINE: REAL TASK
               </span>
               <span className="text-[#00FF66] font-bold">
-                STATUS: ${currentTask.status.toUpperCase()}
+                STATUS: {currentTask.status.toUpperCase()}
               </span>
             </div>
           </div>
