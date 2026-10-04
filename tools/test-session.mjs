@@ -86,7 +86,14 @@ eq(S.resolveRequestIdentity({ headers: { authorization: 'Bearer x.y' }, body: { 
 section('六、模式与配置状态');
 
 process.env.AUTH_MODE = 'required';
+delete process.env.ALLOW_DEVICE_SESSION;
+delete process.env.ALLOW_LEGACY_DEVICE_MIGRATION;
 eq(S.authMode(), 'required', '识别 required');
+ok(!S.canIssueDeviceSession(), 'required 默认禁止 deviceId 匿名签票');
+ok(!S.allowLegacyDeviceMigration(), '生产默认禁止旧 deviceId 自动并入微信身份');
+process.env.ALLOW_DEVICE_SESSION = '1';
+ok(S.canIssueDeviceSession(), '显式兼容开关可临时允许 device session');
+delete process.env.ALLOW_DEVICE_SESSION;
 process.env.AUTH_MODE = 'wild-value';
 eq(S.authMode(), 'optional', '非法值回落 optional（不因配置写错而全站 401）');
 process.env.AUTH_MODE = 'optional';
