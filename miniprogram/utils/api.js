@@ -210,6 +210,17 @@ function getTask(jobId) {
   return authRequest({ path: `/task/${encodeURIComponent(jobId)}` });
 }
 
+
+/** 真实 9:16 分享视频：服务器 FFmpeg 合成，高光音频 + 竖版画面，不扣创作次数。 */
+function renderShareVideo(jobId, index, posterDataUrl) {
+  return authRequest({
+    method: 'POST',
+    path: `/video/${encodeURIComponent(jobId)}/${encodeURIComponent(index || 0)}`,
+    data: { posterDataUrl: String(posterDataUrl || '') },
+    timeout: 180000,
+  });
+}
+
 function getAccount() {
   return authRequest({ path: `/account?deviceId=${encodeURIComponent(session.getDeviceId())}` });
 }
@@ -293,6 +304,7 @@ module.exports = {
   analyzeAudio,
   generate,
   getTask,
+  renderShareVideo,
   getAccount,
   createWxpayOrder,
   queryWxpayOrder,
