@@ -231,10 +231,14 @@ app.get('/api/v1/health', async (req, res) => {
       lyrics: process.env.DEEPSEEK_MODEL || 'deepseek-v4.1-flash',
       audio: process.env.QWEN_OMNI_MODEL || 'qwen3.8-omni-flash',
       suno: process.env.SUNO_MODEL || 'chirp-hawk-wild',
-      mureka: process.env.MUREKA_MODEL || 'V7.6',
+      mureka: process.env.MUREKA_MODEL || 'mureka-7.6',
     },
     // 出歌模型路由：SONG_PROVIDER 决定主模型，SONG_PROVIDER_FALLBACK 决定兜底
     songModel: getProviderInfo(),
+    payment: {
+      wechat: getWxpayConfig(),
+    },
+    storage: describeStorage(),
     // 内容安全策略：完成检测的输入/输出双向覆盖 + 能力缺口如实暴露
     safety: getSafetyInfo(),
     // R2：任务持久化状态（落盘目录 / 活跃任务数 / 重启恢复结果）
