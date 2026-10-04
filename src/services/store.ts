@@ -89,7 +89,7 @@ export const ORDER_PACKAGES: OrderPackage[] = [
   },
 ];
 
-/** 后端不可达时的演示兜底文案（仅用于降级，不参与真实链路） */
+/** 仅本地开发环境使用的 UI 演示素材；正式构建不会生成这些作品。 */
 const SIMULATED_PRESETS: Record<string, { title: string; lyrics: string[]; story: string }> = {
   rock: {
     title: '风暴中的呐喊',
@@ -551,7 +551,7 @@ class AppStore {
     return { success: true, taskId };
   }
 
-  /** 真实链路：探测 → 提交 → 轮询；任一步失败即降级模拟 */
+  /** 真实链路：探测 → 提交 → 轮询。生产环境绝不把模拟作品冒充真实生成结果。 */
   private async runGeneration(
     taskId: string,
     styleId: string,
@@ -566,11 +566,21 @@ class AppStore {
     if (this.isCancelled(taskId)) return;
 
     if (!backendOk || !upload?.audioBlob) {
-      this.runtime.lastError = !backendOk
-        ? '后端未启动，已切换到演示模式'
-        : '没有拿到录音数据，已切换到演示模式';
+      const reason = !backendOk
+        ? '生成服务暂时不可用，请稍后重试'
+        : '没有拿到有效录音，请重新录制后再生成';
+
+      // 本地开发环境仍保留 UI/交互演示能力；正式构建绝不返回模拟作品。
+      if (import.meta.env.DEV) {
+        this.runtime.lastError = reason + '（开发环境已进入演示模式）';
+        this.notify();
+        this.runSimulatedGeneration(taskId, styleKeyRaw, styleName, inputDesc);
+        return;
+      }
+
+      this.runtime.lastError = reason;
       this.notify();
-      this.runSimulatedGeneration(taskId, styleKeyRaw, styleName, inputDesc);
+      this.failTask(taskId, !backendOk ? 'BACKEND_UNAVAILABLE' : 'AUDIO_MISSING', reason, true);
       return;
     }
 
