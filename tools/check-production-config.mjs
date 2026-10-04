@@ -68,6 +68,13 @@ export function validateProductionConfig(env = process.env, opts = {}) {
     errors.push('ALLOW_INTERNAL_CONSUME 生产环境必须为 0/未设置');
   }
 
+  if (String(env.ALLOW_DEVICE_SESSION || '0') === '1') {
+    errors.push('ALLOW_DEVICE_SESSION 生产环境必须为 0/未设置；required 模式只允许真实微信身份签票');
+  }
+  if (String(env.ALLOW_LEGACY_DEVICE_MIGRATION || '0') === '1') {
+    errors.push('ALLOW_LEGACY_DEVICE_MIGRATION 生产常态必须为 0；仅受控迁移窗口临时开启');
+  }
+
   const dailyLimit = Number(env.DAILY_COST_LIMIT_CNY || 0);
   if (!(dailyLimit > 0)) errors.push('DAILY_COST_LIMIT_CNY 必须设置为正数，避免成本熔断失效');
 
