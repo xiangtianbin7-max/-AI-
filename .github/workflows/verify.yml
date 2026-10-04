@@ -45,6 +45,9 @@ jobs:
       - name: Audio length and aligned-highlight rules
         run: node tools/test-length-anchor.mjs
 
+      - name: Work-store A/B highlight persistence
+        run: node tools/test-work-store.mjs
+
       - name: Provider routing and V6_WILD contract
         run: node tools/test-provider-router.mjs
 
