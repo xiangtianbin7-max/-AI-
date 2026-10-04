@@ -474,31 +474,14 @@ Page({
       qy += 40;
     }
 
-    // 底部：扫码听歌 + 二维码占位（网页端也是装饰图标，非真码）
+    // 底部：不画“装饰二维码”。当前真实打开方式是微信作品卡片。
     const by = H - 96;
     ctx.fillStyle = fg;
     ctx.font = '700 24px sans-serif';
-    ctx.fillText('长按扫码 听完整歌曲', pad, by);
+    ctx.fillText('微信内转发作品卡片 · 打开听完整歌曲', pad, by);
     ctx.fillStyle = 'rgba(255,255,255,0.55)';
     ctx.font = '500 18px sans-serif';
-    ctx.fillText('随便录点什么，AI 还你一首歌', pad, by + 30);
-
-    // 二维码占位（白底圆角方块 + 简易格点）
-    const qs = 72;
-    const qx = W - pad - qs;
-    const qy2 = H - 96 - qs + 8;
-    ctx.fillStyle = '#FFFFFF';
-    this._roundRect(ctx, qx, qy2, qs, qs, 12);
-    ctx.fill();
-    ctx.fillStyle = '#1A1A1A';
-    const cell = qs / 7;
-    for (let i = 0; i < 7; i++) {
-      for (let j = 0; j < 7; j++) {
-        if ((i * 3 + j * 5 + (i % 2) * 2) % 3 === 0) {
-          ctx.fillRect(qx + j * cell + 2, qy2 + i * cell + 2, cell - 4, cell - 4);
-        }
-      }
-    }
+    ctx.fillText(`${this.data.sideLabel} · ${BRAND} · 随便录点什么，AI 还你一首歌`, pad, by + 30);
   },
 
   _roundRect(ctx, x, y, w, h, r) {
