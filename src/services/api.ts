@@ -179,7 +179,7 @@ export function deviceId(): string {
  * ⚠️ 为什么：deviceId 是客户端随便填的字符串，改一下就能读别人的作品、花别人的额度。
  * 令牌由服务端 HMAC 签名，客户端造不出来；且放在 Authorization 头里，不会被 Nginx 日志记录。
  *
- * 后端默认 AUTH_MODE=optional（无令牌时仍按 deviceId 降级），所以这里取不到令牌也不影响使用。
+ * 生产 AUTH_MODE=required 时不允许 deviceId 匿名签票；网页版正式创作需要另接可信登录身份。
  */
 const SESSION_TOKEN_KEY = 'hum2song_session_token';
 
@@ -207,7 +207,7 @@ export function authHeaders(init: Record<string, string> = {}): Record<string, s
 }
 
 /**
- * 确保拿到一张票（用 deviceId 换）。失败静默返回空串 —— 后端 optional 模式下仍可用。
+ * 开发/兼容模式可用 deviceId 换票；生产 required 会拒绝匿名换票。失败返回空串，由调用方显示真实不可用状态。
  * 调用时机：冷启动探测到后端可用之后。
  */
 export async function ensureSession(): Promise<string> {
