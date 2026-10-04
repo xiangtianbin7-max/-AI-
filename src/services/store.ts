@@ -273,11 +273,16 @@ class AppStore {
       id: w.id,
       userId: w.userId || deviceId(),
       jobId: w.jobId || '',
+      songIndex: Number(w.songIndex) || 0,
       title: w.title || '未命名作品',
       // 歌词是 string[]，服务端存文本；回读时再按行拆
       lyrics: Array.isArray(w.lyrics) ? w.lyrics.join('\n') : String(w.lyrics || ''),
       style: w.styleName || w.styleKey || '',
       durationSec: Math.round((w.durationMs || 0) / 1000),
+      shortDurationSec: Math.round((w.shortDurationMs || 0) / 1000),
+      shortStartSec: Number(w.shortStartSec) || 0,
+      inputDescription: w.inputDescription || '',
+      moderationStatus: w.moderationStatus || 'approved',
       coverUrl: w.coverUrl || '',
       provider: '',
       assets,
@@ -319,6 +324,11 @@ class AppStore {
               local.shortAudioUrl || r.assets.find((a) => a.kind === 'short')?.publicPath || '',
             isLiked: r.starred || local.isLiked,
             jobId: local.jobId || r.jobId,
+            songIndex: local.songIndex ?? r.songIndex ?? 0,
+            shortDurationMs: local.shortDurationMs || ((r.shortDurationSec || 0) * 1000) || undefined,
+            shortStartSec: local.shortStartSec ?? r.shortStartSec ?? undefined,
+            inputDescription: local.inputDescription || r.inputDescription || '',
+            moderationStatus: r.moderationStatus || local.moderationStatus || 'approved',
           });
           byId.delete(r.id);
         } else {
@@ -359,16 +369,19 @@ class AppStore {
       durationMs: (r.durationSec || 0) * 1000,
       shortAudioUrl: short,
       shortMp3Url: short,
+      shortDurationMs: r.shortDurationSec ? r.shortDurationSec * 1000 : undefined,
+      shortStartSec: r.shortStartSec || undefined,
       jobId: r.jobId,
+      songIndex: Number(r.songIndex) || 0,
       lyrics: String(r.lyrics || '')
         .split('\n')
         .filter(Boolean),
       story: '',
-      inputDescription: '',
+      inputDescription: r.inputDescription || '',
       createdAt: r.createdAt,
       isLiked: Boolean(r.starred),
       sharesCount: 0,
-      moderationStatus: 'approved',
+      moderationStatus: r.moderationStatus || 'approved',
       isSimulated: false,
       /** 音频已被定期清理：仍看得到作品信息，但不能再播放 */
       archived: r.status === 'archived',
