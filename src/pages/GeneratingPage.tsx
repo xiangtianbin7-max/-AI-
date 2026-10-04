@@ -29,19 +29,17 @@ export const GeneratingPage: React.FC<GeneratingPageProps> = ({ onNavigate }) =>
   const currentUpload = appStore.getCurrentUpload();
   const [funMessageIndex, setFunMessageIndex] = useState(0);
 
-  // Real-time Audio Spectrum & 4 Indicator Lights Engine State
-  const initialVol = currentUpload?.avgVolume
-    ? Math.min(1.0, Math.max(0.2, currentUpload.avgVolume))
-    : 0.72;
+  // Processing visualizer state. It is intentionally decorative; no fake microphone telemetry is claimed here.
+  const initialVol = 0.72;
   const [recordingVolume, setRecordingVolume] = useState<number>(initialVol);
   const [spectrumBars, setSpectrumBars] = useState<number[]>(() => new Array(28).fill(15));
   const [peakHolds, setPeakHolds] = useState<number[]>(() => new Array(28).fill(15));
   const [wavePoints, setWavePoints] = useState<string>('');
   const [indicatorLeds, setIndicatorLeds] = useState<{
-    micLed: number;     // Light 1: Recording Input Volume / Sound Pressure
-    motifLed: number;   // Light 2: Waveform Motif Harmonic Rhythm
+    micLed: number;     // Light 1: input-stage visual pulse
+    motifLed: number;   // Light 2: motif-stage visual pulse
     beatLed: number;    // Light 3: decorative processing pulse (not a claimed BPM measurement)
-    peakLed: number;    // Light 4: Acoustic Headroom Peak Alert
+    peakLed: number;    // Light 4: post-processing visual pulse
   }>({
     micLed: initialVol,
     motifLed: 0.5,
