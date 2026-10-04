@@ -41,6 +41,8 @@ import {
   issueToken,
   resolveRequestIdentity,
   verifyToken,
+  canIssueDeviceSession,
+  allowLegacyDeviceMigration,
 } from './server/security/session.js';
 import { issueAnalysisTicket, verifyAnalysisTicket } from './server/security/analysisTicket.js';
 // S0 · 幂等键：连点两次 / 超时重试不该扣两次钱（详见 server/store/idempotencyStore.js）
@@ -457,12 +459,16 @@ app.post('/api/v1/session', cheapGuard('session'), async (req, res) => {
 
       let bound = await findByIdentity('openid', openid);
       if (!bound) {
-        // 首次登录：若带了 deviceId，把匿名期的作品与额度并入这个账号（合并幂等）
-        const seed = did ? await resolveUserId(did) : { ok: false };
-        if (seed.ok) {
-          await bindIdentity(seed.userId, { kind: 'openid', value: openid });
-          bound = await findByIdentity('openid', openid);
-        } else {
+        // 生产默认不信任客户端 deviceId 来认领历史账号。
+        // 只有一次性迁移窗口显式开启时，才允许把旧匿名账号并入微信身份。
+        if (did && allowLegacyDeviceMigration()) {
+          const seed = await resolveUserId(did);
+          if (seed.ok) {
+            await bindIdentity(seed.userId, { kind: 'openid', value: openid });
+            bound = await findByIdentity('openid', openid);
+          }
+        }
+        if (!bound) {
           const fresh = await resolveUserId(`wx_${openid}`);
           if (fresh.ok) {
             await bindIdentity(fresh.userId, { kind: 'openid', value: openid });
@@ -473,8 +479,14 @@ app.post('/api/v1/session', cheapGuard('session'), async (req, res) => {
       userId = bound?.userId || '';
     }
 
-    // H5 / 降级路径：deviceId → 账号
+    // 开发/兼容期才允许 deviceId 匿名签票。required 生产模式默认必须来自真实微信 code。
     if (!userId) {
+      if (!canIssueDeviceSession()) {
+        return res.status(401).json({
+          error: '正式环境需要微信登录后建立会话',
+          errorCode: 'WECHAT_LOGIN_REQUIRED',
+        });
+      }
       if (!did) return res.status(400).json({ error: '缺少 deviceId 或 code', errorCode: 'BAD_REQUEST' });
       if (did.length > 120) return res.status(400).json({ error: 'deviceId 过长', errorCode: 'BAD_REQUEST' });
       const r = await resolveUserId(did);
