@@ -19,10 +19,11 @@ import {
   Download,
 } from 'lucide-react';
 import { MUSIC_STYLES, MOOD_PRESETS, TRACK_PRESETS, IDLE_DIALOGUES, PRESET_SAMPLES } from '../services/musicData';
-import { audioEngine } from '../services/audioEngine';
+import { audioEngine, IDEAL_RECORD_MAX_SEC, IDEAL_RECORD_MIN_SEC, MAX_RECORD_SEC, MIN_RECORD_SEC } from '../services/audioEngine';
 import { appStore } from '../services/store';
+import { analyzeRecording } from '../services/api';
 import { haptics } from '../services/haptics';
-import { PageRoute, PresetSample, SongWork, UploadRecord } from '../types';
+import { AudioAnalysis, PageRoute, PresetSample, SongWork, UploadRecord } from '../types';
 import { RetroGreenSpectrumAnalyzer } from './RetroGreenSpectrumAnalyzer';
 
 interface WorkstationProps {
@@ -117,21 +118,52 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   // AI Knobs Smart Auto-Rotation & Perception State
   const [isAiAnalyzingKnobs, setIsAiAnalyzingKnobs] = useState(false);
 
-  // --- AI SMART RANDOMIZE / PERCEIVE KNOBS ACCORDING TO RECORDING ---
-  const triggerAiKnobRandomize = (recordingDurationSec = 5, reason = '录音内容') => {
+  // --- AI SOUND PERCEPTION → KNOB AUTO-MATCH ---
+  // 真录音优先使用 Qwen 预分析结果；只有分析失败/预设样例时才使用明确标注的随机或策划预设。
+  const triggerAiKnobRandomize = (
+    recordingDurationSec = 5,
+    reason = '录音内容',
+    analysis?: AudioAnalysis | null,
+    mode: 'analysis' | 'random' | 'preset' = analysis ? 'analysis' : 'random'
+  ) => {
+    if (knobSpinIntervalRef.current) {
+      clearInterval(knobSpinIntervalRef.current);
+      knobSpinIntervalRef.current = null;
+    }
     setIsAiAnalyzingKnobs(true);
-    triggerKnobHint(`⚡ AI 正在分析${reason}与旋律动机… 智能适配曲风配器`);
 
-    // Target random indices ensuring a fresh inspirational combination
-    const targetStyleIdx = Math.floor(Math.random() * MUSIC_STYLES.length);
-    const targetMoodIdx = Math.floor(Math.random() * MOOD_PRESETS.length);
-    const targetTrackIdx = Math.floor(Math.random() * TRACK_PRESETS.length);
+    const styleFromAnalysis = analysis?.recommendedStyle
+      ? MUSIC_STYLES.findIndex((item) => item.id === analysis.recommendedStyle)
+      : -1;
+    const moodFromAnalysis = analysis?.recommendedMood
+      ? MOOD_PRESETS.findIndex((item) => item.id === analysis.recommendedMood)
+      : -1;
+    const trackFromAnalysis = analysis?.recommendedTrack
+      ? TRACK_PRESETS.findIndex((item) => item.id === analysis.recommendedTrack)
+      : -1;
+
+    const hasRealRecommendation =
+      mode === 'analysis' && styleFromAnalysis >= 0 && moodFromAnalysis >= 0 && trackFromAnalysis >= 0;
+
+    if (hasRealRecommendation) {
+      triggerKnobHint('⚡ 已听懂这段声音，正在把三个旋钮转到建议位置…');
+    } else if (mode === 'preset') {
+      triggerKnobHint(`◉ 正在加载${reason}的推荐搭配…`);
+    } else {
+      triggerKnobHint('🎲 声音分析暂时没返回，先给你一组随机灵感；三个旋钮都可以自己改');
+    }
+
+    const targetStyleIdx =
+      styleFromAnalysis >= 0 ? styleFromAnalysis : Math.floor(Math.random() * MUSIC_STYLES.length);
+    const targetMoodIdx =
+      moodFromAnalysis >= 0 ? moodFromAnalysis : Math.floor(Math.random() * MOOD_PRESETS.length);
+    const targetTrackIdx =
+      trackFromAnalysis >= 0 ? trackFromAnalysis : Math.floor(Math.random() * TRACK_PRESETS.length);
 
     let step = 0;
     const totalSteps = 6;
     const stepInterval = window.setInterval(() => {
       step++;
-      // Intermediate spinning jitter with rotary notch haptic tick
       setSelectedStyleIndex((prev) => (prev + 1) % MUSIC_STYLES.length);
       setSelectedMoodIndex((prev) => (prev + 1) % MOOD_PRESETS.length);
       setSelectedTrackIndex((prev) => (prev + 1) % TRACK_PRESETS.length);
@@ -139,7 +171,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
       if (step >= totalSteps) {
         clearInterval(stepInterval);
-        // Land precisely on target with tactile lock sensation
+        if (knobSpinIntervalRef.current === stepInterval) knobSpinIntervalRef.current = null;
         setSelectedStyleIndex(targetStyleIdx);
         setSelectedMoodIndex(targetMoodIdx);
         setSelectedTrackIndex(targetTrackIdx);
@@ -150,11 +182,23 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
         const targetMood = MOOD_PRESETS[targetMoodIdx];
         const targetTrack = TRACK_PRESETS[targetTrackIdx];
 
-        triggerKnobHint(
-          `✨ AI声学感知已匹配：【${targetStyle.name} · ${targetMood.name} · ${targetTrack.name}】（可点击旋钮微调）`
-        );
+        if (hasRealRecommendation) {
+          const why = analysis?.recommendationReason ? ` · ${analysis.recommendationReason}` : '';
+          triggerKnobHint(
+            `✓ AI建议：【${targetStyle.name} · ${targetMood.name} · ${targetTrack.name}】${why}（可自己转旋钮）`
+          );
+        } else if (mode === 'preset') {
+          triggerKnobHint(
+            `✓ 灵感预设：【${targetStyle.name} · ${targetMood.name} · ${targetTrack.name}】（可自己转旋钮）`
+          );
+        } else {
+          triggerKnobHint(
+            `🎲 随机灵感：【${targetStyle.name} · ${targetMood.name} · ${targetTrack.name}】（可自己转旋钮）`
+          );
+        }
       }
     }, 140);
+    knobSpinIntervalRef.current = stepInterval;
   };
   // Dialogue & CRT Text State
   const [dialogueText, setDialogueText] = useState(IDLE_DIALOGUES[0]);
@@ -171,6 +215,11 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   const recordTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isPressingRecordRef = useRef(false);
+  const recordSecondsRef = useRef(0);
+  const recordingActiveRef = useRef(false);
+  const analysisSeqRef = useRef(0);
+  const knobSpinIntervalRef = useRef<number | null>(null);
+  const playWorkIdRef = useRef<string | null>(null);
 
   const selectedStyle = MUSIC_STYLES[selectedStyleIndex];
   const selectedMood = MOOD_PRESETS[selectedMoodIndex];
@@ -178,6 +227,9 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
   const { count: remainingCount, isTrialAvailable } = appStore.getRemainingGenerations();
   const currentTask = appStore.getCurrentTask();
+  const currentPair = currentTask?.id
+    ? appStore.getWorks().filter((work) => work.taskId === currentTask.id).slice(0, 2)
+    : [];
 
   // Clock Update
   useEffect(() => {
@@ -213,7 +265,10 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   useEffect(() => {
     if (currentTask) {
       if (currentTask.status === 'succeeded' && currentTask.resultWorkId) {
-        const work = appStore.getWorks().find((w) => w.id === currentTask.resultWorkId) || appStore.getWorks()[0];
+        const work =
+          appStore.getWorks().find((w) => w.id === currentTask.resultWorkId) ||
+          appStore.getWorks().find((w) => w.taskId === currentTask.id) ||
+          appStore.getWorks()[0];
         if (work && machineState !== 'playing_song') {
           setCurrentPlayingWork(work);
           setMachineState('playing_song');
@@ -227,39 +282,51 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     }
   }, [currentTask]);
 
-  // Record Seconds Timer
+  // Recording timer: 5–30s hard bounds, with 8–15s as the recommended sampling window.
   useEffect(() => {
-    if (isRecording) {
-      recordTimerRef.current = window.setInterval(() => {
-        setRecordSeconds((s) => {
-          if (s >= 29) {
-            handleStopRecording();
-            return 30;
-          }
-          return s + 1;
-        });
-      }, 1000);
-    } else {
+    if (!isRecording) {
       if (recordTimerRef.current) {
         clearInterval(recordTimerRef.current);
         recordTimerRef.current = null;
       }
+      return;
     }
+
+    recordTimerRef.current = window.setInterval(() => {
+      const next = recordSecondsRef.current + 1;
+      recordSecondsRef.current = next;
+      setRecordSeconds(next);
+      if (next >= MAX_RECORD_SEC) {
+        if (recordTimerRef.current) {
+          clearInterval(recordTimerRef.current);
+          recordTimerRef.current = null;
+        }
+        void handleStopRecording(true);
+      }
+    }, 1000);
+
     return () => {
-      if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+      if (recordTimerRef.current) {
+        clearInterval(recordTimerRef.current);
+        recordTimerRef.current = null;
+      }
     };
   }, [isRecording]);
 
   // --- RECORDING HANDLERS ---
   const handleStartRecording = async () => {
-    // Tactile dual-pulse mechanical latch engagement for REC switch
-    haptics.recordStart();
-
-    // Stop any playback
-    audioEngine.stopPlayback();
-    if (auditionAudioRef.current) {
-      auditionAudioRef.current.pause();
+    if (recordingActiveRef.current) return;
+    recordingActiveRef.current = true;
+    analysisSeqRef.current += 1;
+    if (knobSpinIntervalRef.current) {
+      clearInterval(knobSpinIntervalRef.current);
+      knobSpinIntervalRef.current = null;
     }
+    setIsAiAnalyzingKnobs(false);
+
+    haptics.recordStart();
+    audioEngine.stopPlayback();
+    if (auditionAudioRef.current) auditionAudioRef.current.pause();
     setIsAuditionPlaying(false);
     setIsSongPlaying(false);
 
@@ -268,6 +335,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     volumeSamplesCountRef.current = 0;
     setLiveFrequencyBands([]);
     setRecordSeconds(0);
+    recordSecondsRef.current = 0;
     setRecordedAudioUrl(null);
     setKnobHintText(null);
     setIsRecording(true);
@@ -280,47 +348,96 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
         volumeSumRef.current += vol;
         volumeSamplesCountRef.current += 1;
       },
-      (bands) => {
-        setLiveFrequencyBands(bands);
-      }
+      (bands) => setLiveFrequencyBands(bands)
     );
 
     if (!started) {
-      // Fallback
-      setDialogueText('[提示] 麦克风受限，您可点击上方使用灵感原声');
+      setDialogueText('[提示] 未检测到麦克风；可使用上方灵感原声，或重新授权麦克风后再试');
     }
   };
 
-  const handleStopRecording = async () => {
-    if (!isRecording) return;
-    // Spring release mechanical snap
+  const handleStopRecording = async (auto = false) => {
+    if (!recordingActiveRef.current) return;
+    recordingActiveRef.current = false;
     haptics.recordStop();
-
     setIsRecording(false);
+
+    if (recordTimerRef.current) {
+      clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+
     const result = await audioEngine.stopRecording();
+    const sec = result.durationMs / 1000;
+
+    if (!auto && !result.isFallback && sec < MIN_RECORD_SEC) {
+      haptics.warning();
+      URL.revokeObjectURL(result.url);
+      setRecordedAudioUrl(null);
+      setRecordSeconds(0);
+      recordSecondsRef.current = 0;
+      setMachineState('idle');
+      triggerKnobHint(
+        `太短了（${sec.toFixed(1)} 秒）。请至少录 ${MIN_RECORD_SEC} 秒，最长 ${MAX_RECORD_SEC} 秒`
+      );
+      return;
+    }
+
+    const clampedMs = Math.min(result.durationMs, MAX_RECORD_SEC * 1000);
+    const finalSec = Math.max(0, Math.round(clampedMs / 1000));
     setRecordedAudioUrl(result.url);
+    setRecordSeconds(finalSec);
+    recordSecondsRef.current = finalSec;
 
     const finalAvgVol = volumeSamplesCountRef.current > 0
       ? volumeSumRef.current / volumeSamplesCountRef.current
-      : audioVolume || 0.72;
+      : audioVolume || 0;
 
     const uploadRecord: UploadRecord = {
       id: 'upload_' + Date.now(),
       userId: appStore.getUser().id,
-      objectKey: 'audio_' + Date.now() + '.webm',
-      durationMs: Math.max(3000, recordSeconds * 1000),
+      objectKey: 'audio_' + Date.now() + (result.blob.type.includes('mp4') ? '.m4a' : '.webm'),
+      durationMs: Math.round(clampedMs),
       audioBlobUrl: result.url,
-      sampleType: '自录声音',
-      avgVolume: Math.min(1.0, Math.max(0.2, finalAvgVol)),
-      peakVolume: peakVolumeRef.current || 0.85,
+      audioBlob: result.blob,
+      mimeType: result.blob.type || 'audio/webm',
+      sampleType: result.isFallback ? '麦克风不可用 · 兜底音频' : '自录声音',
       status: 'ready',
       createdAt: new Date().toISOString(),
     };
     appStore.setCurrentUpload(uploadRecord);
-
     setMachineState('audition_ready');
-    // AI analyzes the newly recorded voice and dynamically rotates the 3 style knobs
-    triggerAiKnobRandomize(recordSeconds, '自录声音');
+
+    if (result.isFallback) {
+      triggerAiKnobRandomize(finalSec, '兜底声音', null, 'random');
+      triggerKnobHint('未检测到有效麦克风录音；本次仅作为演示灵感，不冒充真实声学分析');
+    } else {
+      const analysisSeq = ++analysisSeqRef.current;
+      setIsAiAnalyzingKnobs(true);
+      triggerKnobHint('⚡ 正在听这段声音：嗓音、韵律和内容都会参与推荐…');
+      void analyzeRecording({
+        audioBlob: result.blob,
+        mimeType: result.blob.type || 'audio/webm',
+        userId: appStore.getUser().id,
+      })
+        .then((preview) => {
+          if (analysisSeq !== analysisSeqRef.current) return;
+          appStore.setCurrentUpload({
+            ...uploadRecord,
+            analysis: preview.analysis,
+            analysisTicket: preview.analysisTicket,
+          });
+          triggerAiKnobRandomize(finalSec, '自录声音', preview.analysis, 'analysis');
+        })
+        .catch(() => {
+          if (analysisSeq !== analysisSeqRef.current) return;
+          triggerAiKnobRandomize(finalSec, '自录声音', null, 'random');
+        });
+    }
+
+    if (auto && !result.isFallback) {
+      triggerKnobHint(`已录到 ${MAX_RECORD_SEC} 秒上限，正在分析声音`);
+    }
   };
 
   // --- AUDITION PLAY / STOP ---
@@ -362,30 +479,40 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
   // --- GENERATE SONG ---
   const handleConfirmGenerate = () => {
+    if (isAiAnalyzingKnobs) {
+      haptics.lightTick();
+      triggerKnobHint('再等一下，AI 正在听声音并调整三个旋钮…');
+      return;
+    }
     if (!appStore.getCurrentUpload() && !recordedAudioUrl) {
       haptics.warning();
       triggerKnobHint('请先按下方红色【REC】录入一段声音或哼唱');
       return;
     }
-
     if (remainingCount <= 0) {
       haptics.warning();
       triggerKnobHint('创作额度不足，正在为您打开额度购买页面...');
-      if (onOpenPayModal) onOpenPayModal();
+      onOpenPayModal?.();
       return;
     }
 
-    // Power surge relay trigger for AI synthesis
     haptics.synthTrigger();
-
-    // Stop audition
     if (auditionAudioRef.current) auditionAudioRef.current.pause();
     setIsAuditionPlaying(false);
     audioEngine.stopPlayback();
-
     setMachineState('generating');
+
     const inputDesc = `${selectedStyle.name} · ${selectedMood.name}`;
-    appStore.startGenerationTask(selectedStyle.id, inputDesc);
+    const result = appStore.startGenerationTask(selectedStyle.id, inputDesc, {
+      style: selectedStyle.sunoTag || selectedStyle.id,
+      instruments: selectedTrack.sunoInstrument,
+      structureMood: selectedMood.sunoMood,
+      makeInstrumental: selectedTrack.id === 'instrumental',
+    });
+    if (!result.success) {
+      setMachineState('audition_ready');
+      triggerKnobHint(result.error === 'INSUFFICIENT_CREDITS' ? '创作次数不足' : '当前已有创作任务，请稍后');
+    }
   };
 
   // --- PLAY GENERATED SONG ---
@@ -394,23 +521,34 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     haptics.buttonPress();
 
     if (isSongPlaying) {
-      audioEngine.stopPlayback();
+      audioEngine.pausePlayback();
       setIsSongPlaying(false);
-    } else {
-      setIsSongPlaying(true);
-      audioEngine.playSong(
-        currentPlayingWork.styleKey || selectedStyle.id,
-        45,
-        (current) => {
-          setPlaybackSeconds(Math.floor(current));
-        },
-        () => {
-          setIsSongPlaying(false);
-          setPlaybackSeconds(0);
-        },
-        playbackSeconds
-      );
+      return;
     }
+
+    if (playWorkIdRef.current === currentPlayingWork.id && audioEngine.hasPausedPlayback()) {
+      audioEngine.resumePlayback();
+      setIsSongPlaying(true);
+      return;
+    }
+
+    playWorkIdRef.current = currentPlayingWork.id;
+    setIsSongPlaying(true);
+    setPlaybackSeconds(0);
+    const durationSec = Math.max(1, Math.round((currentPlayingWork.durationMs || 0) / 1000) || 180);
+    audioEngine.playSong(
+      {
+        audioUrl: currentPlayingWork.audioUrl || undefined,
+        styleKey: currentPlayingWork.styleKey || selectedStyle.id,
+      },
+      durationSec,
+      (current) => setPlaybackSeconds(Math.floor(current)),
+      () => {
+        setIsSongPlaying(false);
+        setPlaybackSeconds(0);
+      },
+      0
+    );
   };
 
   // --- RETAKE / RESET ---
@@ -466,6 +604,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   // Preset Sample Loading
   const handleLoadSample = (sample: PresetSample) => {
     haptics.buttonPress();
+    analysisSeqRef.current += 1;
     audioEngine.stopPlayback();
     const uploadRecord: UploadRecord = {
       id: 'upload_sample_' + sample.id,
@@ -479,31 +618,28 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     appStore.setCurrentUpload(uploadRecord);
     setRecordedAudioUrl('https://example.com/sample.mp3');
     setRecordSeconds(sample.duration);
+    recordSecondsRef.current = sample.duration;
     setMachineState('audition_ready');
     setShowInspirationDrawer(false);
-    // AI dynamically spins and matches knobs for the selected sample
-    triggerAiKnobRandomize(sample.duration, `原声「${sample.name}」`);
+
+    const presetAnalysis: AudioAnalysis = {
+      audioType: sample.category.includes('自然') ? 'nature' : 'human_voice',
+      recommendedStyle: (sample.sampleAudioTone || 'folk') as AudioAnalysis['recommendedStyle'],
+      recommendedMood: sample.id === 'sample-cheer' ? 'passionate' : sample.id === 'sample-cat' ? 'healing' : 'joyful',
+      recommendedTrack: sample.id === 'sample-rain' ? 'instrumental' : sample.id === 'sample-cat' ? 'piano' : 'band',
+    };
+    triggerAiKnobRandomize(sample.duration, `原声「${sample.name}」`, presetAnalysis, 'preset');
   };
 
-  // Helper: Format Timecode 00:12:10
+  // Real timecode only; no fake milliseconds.
   const formatTimecode = () => {
-    if (machineState === 'recording') {
-      const s = recordSeconds < 10 ? `0${recordSeconds}` : recordSeconds;
-      const ms = Math.floor((Date.now() % 1000) / 10);
-      const msStr = ms < 10 ? `0${ms}` : ms;
-      return `00:${s}:${msStr}`;
-    }
-    if (machineState === 'playing_song') {
-      const s = playbackSeconds < 10 ? `0${playbackSeconds}` : playbackSeconds;
-      const ms = Math.floor((Date.now() % 1000) / 10);
-      const msStr = ms < 10 ? `0${ms}` : ms;
-      return `00:${s}:${msStr}`;
-    }
-    if (machineState === 'audition_ready') {
-      const s = recordSeconds < 10 ? `0${recordSeconds}` : recordSeconds;
-      return `00:${s}:00`;
-    }
-    return '00:00:00';
+    let sec = 0;
+    if (machineState === 'recording') sec = recordSeconds;
+    else if (machineState === 'playing_song') sec = playbackSeconds;
+    else if (machineState === 'audition_ready') sec = isAuditionPlaying ? playbackSeconds : recordSeconds;
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `00:${m < 10 ? `0${m}` : m}:${s < 10 ? `0${s}` : s}`;
   };
 
   // Calculate Knob Rotation Angles (-135deg to +135deg)
@@ -520,9 +656,16 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
     switch (machineState) {
       case 'recording':
-        return recordSeconds < 3
-          ? '▶ 正在拾取您的声音… 请保持哼唱或说话'
-          : `▶ 录制中 (${recordSeconds}s) · 随时松开或点击停止`;
+        if (recordSeconds < MIN_RECORD_SEC) {
+          return `▶ 正在拾取声音… 再录 ${MIN_RECORD_SEC - recordSeconds} 秒就能用了`;
+        }
+        if (recordSeconds < IDEAL_RECORD_MIN_SEC) {
+          return `▶ 已可用 · 再录到 ${IDEAL_RECORD_MIN_SEC} 秒，AI 会听得更充分`;
+        }
+        if (recordSeconds <= IDEAL_RECORD_MAX_SEC) {
+          return `✓ 已经够用了 · ${recordSeconds}s 正在最佳采样区间，可随时松开`;
+        }
+        return `✓ 采样很充分 · 可继续到 ${MAX_RECORD_SEC}s，或现在松开`;
       case 'audition_ready':
         return isAuditionPlaying
           ? '▶ 正在回放试听录音片段… 检查音质'
@@ -539,22 +682,25 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     }
   };
 
+  const songDurationSec = currentPlayingWork?.durationMs
+    ? Math.max(1, Math.round(currentPlayingWork.durationMs / 1000))
+    : 180;
+
   // Synchronized Lyrics highlight calculation
   const getActiveLyricIndex = () => {
-    if (!currentPlayingWork?.lyrics) return 0;
+    if (!currentPlayingWork?.lyrics?.length) return 0;
     const totalLines = currentPlayingWork.lyrics.length;
-    const progressRatio = Math.min(1, playbackSeconds / 45);
-    return Math.floor(progressRatio * totalLines);
+    const progressRatio = Math.min(1, playbackSeconds / songDurationSec);
+    return Math.min(totalLines - 1, Math.floor(progressRatio * totalLines));
   };
 
   // Calculate Playback / Record / Synthesis Time Percentage (0 - 100%)
   const getPlaybackPercentage = () => {
     if (machineState === 'playing_song') {
-      const totalDur = currentPlayingWork?.durationMs ? Math.round(currentPlayingWork.durationMs / 1000) : 45;
-      return Math.min(100, Math.floor((playbackSeconds / totalDur) * 100));
+      return Math.min(100, Math.floor((playbackSeconds / songDurationSec) * 100));
     }
     if (machineState === 'recording') {
-      return Math.min(100, Math.floor((recordSeconds / 30) * 100));
+      return Math.min(100, Math.floor((recordSeconds / MAX_RECORD_SEC) * 100));
     }
     if (machineState === 'generating') {
       return currentTask?.progressPercent || 0;
