@@ -33,6 +33,9 @@ jobs:
             git diff --stat -- package-lock.json
           fi
 
+      - name: Native mini-program bindings
+        run: node tools/test-miniprogram-bindings.mjs
+
       - name: TypeScript
         run: npm run lint
 
