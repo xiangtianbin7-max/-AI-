@@ -12,15 +12,17 @@
 
 import { AudioAnalysis, StylePrompt } from '../types';
 
-/** 录音时长硬约束（秒），产品定义 5–15s */
+/** 录音时长：允许 5–30s；8–15s 是最佳采样区间。 */
 export const MIN_RECORD_SEC = 5;
-export const MAX_RECORD_SEC = 15;
+export const MAX_RECORD_SEC = 30;
+export const IDEAL_RECORD_MIN_SEC = 8;
+export const IDEAL_RECORD_MAX_SEC = 15;
 
 export interface BackendShortClip {
   ok?: boolean;
   /** 裁剪起点（秒，相对完整版） */
   startSec: number;
-  /** 裁剪时长（秒，60–90） */
+  /** 高光分享版裁剪时长（秒，默认 15–28；完整副歌边界优先） */
   durationSec: number;
   /** 短歌在线播放地址 */
   audioUrl?: string;
@@ -47,7 +49,7 @@ export interface BackendSong {
   stored?: boolean;
   remoteUrl?: string;
   error?: string;
-  /** 短歌（传播版）：本地从完整版裁出的 60–90s 片段，不额外消费 */
+  /** 高光分享版：本地从完整版按同步歌词/副歌定位裁出的短片段，不额外消费 */
   short?: BackendShortClip;
 }
 
@@ -353,8 +355,8 @@ export function resolveAudioUrl(url?: string): string {
 export const FULL_SONG_MIN_SEC = 150; // 2:30
 export const FULL_SONG_MAX_SEC = 210; // 3:30
 export const FULL_SONG_DEFAULT_SEC = 180; // 3:00
-export const SHORT_MIN_SEC = 60;
-export const SHORT_MAX_SEC = 90;
+export const SHORT_MIN_SEC = 15;
+export const SHORT_MAX_SEC = 28;
 
 export type AudioDownloadFormat = 'mp3' | 'wav' | 'm4a';
 export type AudioVariant = 'full' | 'short';
@@ -362,7 +364,7 @@ export type AudioVariant = 'full' | 'short';
 /**
  * R11：WAV 只对短歌版开放。
  * WAV 是未压缩 PCM —— 整曲 3 分钟约 30MB，移动端（尤其微信内）下载体验很差；
- * 短歌 60–90s 约 10–15MB，仍在可接受范围。完整版一律给 MP3。
+ * 高光分享版约 15–28s，WAV 体积显著下降；完整版一律给 MP3。
  * 后端 server.js 的 WAV_ALLOWED_VARIANTS 与此保持一致。
  */
 export const WAV_VARIANTS: AudioVariant[] = ['short'];
@@ -451,6 +453,47 @@ export function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+
+export interface AudioAnalysisPreview {
+  ok: boolean;
+  analysis: AudioAnalysis;
+  analysisTicket: string;
+  moderationStatus?: ModerationStatus;
+}
+
+/**
+ * 录音结束后的真实声音预分析。
+ * 返回服务端签名票据；正式生成时带回票据即可复用这次 Qwen 结果，不重复调用。
+ */
+export async function analyzeRecording(params: {
+  audioBlob: Blob;
+  mimeType?: string;
+  userId?: string;
+}): Promise<AudioAnalysisPreview> {
+  const audio = await blobToBase64(params.audioBlob);
+  const t = withTimeout(30000);
+  try {
+    const res = await fetch(`${apiBase()}${API_VERSION_PREFIX}/audio/analyze`, {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        audio,
+        mimeType: params.mimeType || params.audioBlob.type || 'audio/webm',
+        deviceId: deviceId(),
+        userId: params.userId,
+      }),
+      signal: t.signal,
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}) as Record<string, unknown>);
+      throw new Error(String((data as { error?: string })?.error || `声音分析失败 HTTP ${res.status}`));
+    }
+    return (await res.json()) as AudioAnalysisPreview;
+  } finally {
+    t.done();
+  }
+}
+
 /**
  * 提交生成任务。
  * 后端会立刻返回 jobId（流水线在服务端异步推进），随后用 pollJob 轮询。
@@ -466,6 +509,8 @@ export async function startGeneration(params: {
    * ⚠️ 没有它，后端每次都生成新 jobId → 连点两下就扣两次额度。
    */
   idempotencyKey?: string;
+  /** 录音结束后的服务端签名分析票据；有效时后端复用声音理解结果 */
+  analysisTicket?: string;
 }): Promise<BackendJob> {
   const audio = await blobToBase64(params.audioBlob);
   const t = withTimeout(30000);
@@ -483,6 +528,7 @@ export async function startGeneration(params: {
         // R3：设备号 + 用户号一起上送；后端优先用设备号做滑动窗口计数
         deviceId: deviceId(),
         userId: params.userId,
+        analysisTicket: params.analysisTicket,
       }),
       signal: t.signal,
     });
