@@ -6,8 +6,8 @@
  *
  * 约定：
  *   - 默认走同源相对路径（开发/预览由 vite proxy 转发到 8787，详见 vite.config.ts）
- *   - 可用 window.__HUM2SONG_API_BASE__ 或 localStorage['hum2song_api_base'] 覆盖为绝对地址
- *   - 任何一步失败（含后端未启动）都由调用方回退到本地模拟，绝不白屏
+ *   - 正式构建固定同源；仅开发模式允许用 window.__HUM2SONG_API_BASE__ / localStorage 覆盖
+ *   - 正式构建任何真实生成失败都明确报错，不返回模拟作品
  */
 
 import { AudioAnalysis, StylePrompt } from '../types';
@@ -329,6 +329,8 @@ export interface GenerationKnobs {
 export const API_VERSION_PREFIX = '/api/v1';
 
 function apiBase(): string {
+  // 生产固定同源，避免 Session Token 被动态 API Base 带往非可信域名。
+  if (!import.meta.env.DEV) return '';
   try {
     const g = (globalThis as unknown as { __HUM2SONG_API_BASE__?: string }).__HUM2SONG_API_BASE__;
     if (typeof g === 'string' && g) return g.replace(/\/+$/, '');
