@@ -672,14 +672,18 @@ app.post('/api/v1/wxpay/h5order', async (req, res) => {
     if (!isWxpayConfigured()) {
       return res.status(503).json({ error: '微信支付尚未配置（缺商户号/密钥），暂不可用', errorCode: 'WXPAY_NOT_CONFIGURED' });
     }
-    const { deviceId, sku } = req.body || {};
-    if (!deviceId || !sku) {
-      return res.status(400).json({ error: '缺少 deviceId / sku', errorCode: 'BAD_REQUEST' });
+    const ident = resolveRequestIdentity(req);
+    if (ident.via !== 'token' || !ident.userId) {
+      return res.status(401).json({ error: '请先建立登录会话后再支付', errorCode: 'UNAUTHORIZED' });
+    }
+    const { sku } = req.body || {};
+    if (!sku) {
+      return res.status(400).json({ error: '缺少 sku', errorCode: 'BAD_REQUEST' });
     }
     // 透传真实客户端公网 IP（H5 支付必填，依赖 Nginx 的 X-Forwarded-For）
     const clientIp = String(req.headers['x-forwarded-for'] || '')
       .split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1';
-    const order = await createH5Order({ deviceId, sku, clientIp });
+    const order = await createH5Order({ deviceId: ident.userId, sku, clientIp });
     res.status(201).json(order);
   } catch (e) {
     logError('[wxpay/h5order]', e);
