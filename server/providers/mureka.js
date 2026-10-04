@@ -13,7 +13,7 @@
 //
 // ⚠️ 与 SUNO 的三点关键差异（会直接影响产品表现，别忽略）：
 //   1) **没有歌词时间戳接口** → R10 的"副歌精确落点"会退化为比例启发式，
-//      短歌切片落点会回到 ~30% 位置（实测 SUNO 路径是 26s vs 启发式 56s）。
+//      高光切片会回退到约 30% 位置的比例启发式，因此只作为故障备用。
 //   2) 一次提交只返回 **1 个 task**（不代表只出 1 首，choices 里可能有多首）；
 //      需要 2 个独立任务时用 MUREKA_FANOUT=2 并发提交两次 —— ⚠️ 计费翻倍。
 //   3) 计费按**实际交付的歌曲数**计，V7.6 = ¥0.25/首。
@@ -47,7 +47,7 @@ export function isConfigured() {
 }
 
 function cfg() {
-  const base = process.env.MUREKA_BASE_URL || 'https://api.mureka.ai';
+  const base = process.env.MUREKA_BASE_URL || 'https://api.mureka.cn';
   const key = process.env.MUREKA_API_KEY;
   if (!key) {
     throw new Error('Mureka 未配置：请在 .env 设置 MUREKA_API_KEY（国内站为 platform.mureka.cn 申请的 key）');
@@ -182,7 +182,7 @@ export async function fetchAlignedLyrics({ lyrics, sunoId } = {}) {
     return {
       ok: false,
       alignment: [],
-      error: 'Mureka 未提供歌词时间戳接口，短歌落点走比例启发式',
+      error: 'Mureka 未提供歌词时间戳接口，高光落点走比例启发式',
     };
   }
   try {
@@ -252,7 +252,7 @@ export function describe() {
   return {
     name: 'mureka',
     vendor: '昆仑万维（境内主体，可申请算法备案材料）',
-    base: process.env.MUREKA_BASE_URL || 'https://api.mureka.ai',
+    base: process.env.MUREKA_BASE_URL || 'https://api.mureka.cn',
     model: process.env.MUREKA_MODEL || 'V7.6',
     pricePerSongCNY: 0.25,
     supportsAlignedLyrics: false,
