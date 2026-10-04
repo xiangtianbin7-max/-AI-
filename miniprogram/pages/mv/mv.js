@@ -340,12 +340,14 @@ Page({
           canvas.width = W * dpr;
           canvas.height = H * dpr;
           ctx.scale(dpr, dpr);
-          const draw = () => {
-            const g = ctx.createLinearGradient(0, 0, 0, H);
-            g.addColorStop(0, '#15181a');
-            g.addColorStop(1, '#0c0e10');
-            ctx.fillStyle = g;
-            ctx.fillRect(0, 0, W, H);
+          const draw = (hasPhoto = false) => {
+            if (!hasPhoto) {
+              const g = ctx.createLinearGradient(0, 0, 0, H);
+              g.addColorStop(0, '#15181a');
+              g.addColorStop(1, '#0c0e10');
+              ctx.fillStyle = g;
+              ctx.fillRect(0, 0, W, H);
+            }
 
             const pad = 48;
             ctx.textBaseline = 'top';
@@ -377,7 +379,7 @@ Page({
             y += 24;
             ctx.fillStyle = 'rgba(255,255,255,0.96)';
             ctx.font = `700 ${producerSize}px sans-serif`;
-            ctx.fillText(`制作人 · @${NICK}`, pad, y);
+            ctx.fillText(`创作者 · @${NICK}`, pad, y);
             y += producerSize + 14;
             ctx.fillStyle = 'rgba(255,255,255,0.72)';
             ctx.font = `600 ${aiSize}px sans-serif`;
@@ -412,12 +414,12 @@ Page({
               gB.addColorStop(1, 'rgba(0,0,0,0.9)');
               ctx.fillStyle = gB;
               ctx.fillRect(0, 0, W, H);
-              draw();
+              draw(true);
             };
-            img.onerror = draw;
+            img.onerror = () => draw(false);
             img.src = this.data.coverPhotoUrl;
           } else {
-            draw();
+            draw(false);
           }
         });
     });
