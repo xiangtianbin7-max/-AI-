@@ -395,12 +395,12 @@ export function buildDownloadUrl(params: {
 }
 
 /**
- * 触发浏览器下载（fetch → blob → 隐式 a.click）。
- * 失败时回退为新标签页打开，保证用户仍能拿到文件。
+ * 触发受保护文件下载（fetch + Session → blob → a.click）。
+ * 不用 window.open 兜底：新标签页无法携带 Bearer Token。
  */
-export async function downloadFile(url: string, filename: string): Promise<{ ok: boolean; method: 'blob' | 'tab' }> {
+export async function downloadFile(url: string, filename: string): Promise<{ ok: boolean; method: 'blob' | 'failed' }> {
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, { headers: authHeaders() });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const blob = await res.blob();
     const objectUrl = URL.createObjectURL(blob);
@@ -413,8 +413,7 @@ export async function downloadFile(url: string, filename: string): Promise<{ ok:
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 4000);
     return { ok: true, method: 'blob' };
   } catch {
-    window.open(url, '_blank');
-    return { ok: false, method: 'tab' };
+    return { ok: false, method: 'failed' };
   }
 }
 
@@ -969,7 +968,10 @@ export async function queryWxpayOrder(outTradeNo: string): Promise<{ outTradeNo:
 export async function pollJob(jobId: string, timeoutMs = 15000): Promise<BackendJob> {
   const t = withTimeout(timeoutMs);
   try {
-    const res = await fetch(`${apiBase()}${API_VERSION_PREFIX}/task/${encodeURIComponent(jobId)}`, { signal: t.signal });
+    const res = await fetch(`${apiBase()}${API_VERSION_PREFIX}/task/${encodeURIComponent(jobId)}`, {
+      headers: authHeaders(),
+      signal: t.signal,
+    });
     if (!res.ok) throw new Error(`查询任务失败 HTTP ${res.status}`);
     return (await res.json()) as BackendJob;
   } finally {
