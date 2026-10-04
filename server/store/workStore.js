@@ -135,9 +135,10 @@ function workRowParams(w) {
   };
 }
 
-const WORK_COLS = 'userId,id,jobId,title,lyrics,style,durationSec,coverUrl,provider,status,starred,createdAt,updatedAt,lastAccessAt,deletedAt,archivedAt,assetsJson';
-const WORK_QS = '?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?';
-const WORK_SET = `jobId=excluded.jobId,title=excluded.title,lyrics=excluded.lyrics,style=excluded.style,durationSec=excluded.durationSec,
+const WORK_COLS = 'userId,id,jobId,songIndex,title,lyrics,style,durationSec,shortDurationSec,shortStartSec,inputDescription,moderationStatus,coverUrl,provider,status,starred,createdAt,updatedAt,lastAccessAt,deletedAt,archivedAt,assetsJson';
+const WORK_QS = '?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?';
+const WORK_SET = `jobId=excluded.jobId,songIndex=excluded.songIndex,title=excluded.title,lyrics=excluded.lyrics,style=excluded.style,durationSec=excluded.durationSec,
+  shortDurationSec=excluded.shortDurationSec,shortStartSec=excluded.shortStartSec,inputDescription=excluded.inputDescription,moderationStatus=excluded.moderationStatus,
   coverUrl=excluded.coverUrl,provider=excluded.provider,status=excluded.status,starred=excluded.starred,createdAt=excluded.createdAt,
   updatedAt=excluded.updatedAt,lastAccessAt=excluded.lastAccessAt,deletedAt=excluded.deletedAt,archivedAt=excluded.archivedAt,assetsJson=excluded.assetsJson`;
 
@@ -195,7 +196,8 @@ export async function upsertWork(userId, work, opts = {}) {
         `INSERT INTO works(${WORK_COLS}) VALUES(${WORK_QS})
          ON CONFLICT(userId,id) DO UPDATE SET ${WORK_SET}`
       ).run(
-        p.userId, p.id, p.jobId, p.title, p.lyrics, p.style, p.durationSec, p.coverUrl,
+        p.userId, p.id, p.jobId, p.songIndex, p.title, p.lyrics, p.style, p.durationSec,
+        p.shortDurationSec, p.shortStartSec, p.inputDescription, p.moderationStatus, p.coverUrl,
         p.provider, p.status, p.starred, p.createdAt, p.updatedAt, p.lastAccessAt,
         p.deletedAt, p.archivedAt, p.assetsJson
       );
