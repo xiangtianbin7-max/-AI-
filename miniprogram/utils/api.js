@@ -31,6 +31,18 @@ function baseUrl() {
   return HOSTS[env] || HOSTS.release;
 }
 
+function envVersion() {
+  try {
+    return (wx.getAccountInfoSync().miniProgram.envVersion || 'release');
+  } catch (e) {
+    return 'release';
+  }
+}
+
+function allowAnonymousDeviceSession() {
+  return envVersion() === 'develop';
+}
+
 const url = (p) => `${baseUrl()}${API_VERSION}${p}`;
 /** 音频等静态资源不走版本前缀（它们不是 API） */
 const assetUrl = (p) => `${baseUrl()}${p}`;
@@ -89,8 +101,8 @@ function request(opts) {
 
 /**
  * 确保有一张有效票。
- * 小程序路径：wx.login() → code → 后端换 openid → 签发 token。
- * 后端未配置 appid/secret 时返回 503，此时按匿名 deviceId 继续（后端 AUTH_MODE=optional）。
+ * 正式/体验版：wx.login() → code → 后端换 openid → 签发 token，失败即失败。
+ * 开发者工具 develop 环境可退回匿名 deviceId，便于本地联调。
  */
 function ensureSession() {
   if (refreshing) return refreshing;
@@ -102,7 +114,16 @@ function ensureSession() {
     wx.login({
       success: (lr) => {
         if (!lr || !lr.code) {
-          // 拿不到 code（模拟器常见）→ 退化成匿名会话，功能仍可用
+          if (!allowAnonymousDeviceSession()) {
+            finish({
+              ok: false,
+              status: 401,
+              errorCode: 'WECHAT_LOGIN_REQUIRED',
+              error: '微信登录失败，请重新进入小程序后重试',
+            });
+            return;
+          }
+          // 仅 develop：开发者工具可用 deviceId 匿名联调。
           request({
             method: 'POST',
             path: '/session',
@@ -120,8 +141,8 @@ function ensureSession() {
         }).then((r) => {
           if (r.ok && r.data && r.data.token) {
             session.setSession(r.data.token, r.data.userId);
-          } else if (r.status === 503 || r.errorCode === 'WX_LOGIN_NOT_CONFIGURED') {
-            // appid/secret 未配置：回退匿名，不阻塞使用（内测阶段可接受）
+          } else if ((r.status === 503 || r.errorCode === 'WX_LOGIN_NOT_CONFIGURED') && allowAnonymousDeviceSession()) {
+            // 仅 develop：后端微信配置未就绪时允许匿名联调。
             request({
               method: 'POST',
               path: '/session',
