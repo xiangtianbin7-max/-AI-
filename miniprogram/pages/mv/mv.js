@@ -44,6 +44,9 @@ Page({
     isRendering: false,
     renderProgress: 0,
     renderSuccess: false,
+    renderError: '',
+    videoUrl: '',
+    lyricsBurned: false,
     coverMsg: '',
     limitHint: '',
   },
@@ -217,24 +220,107 @@ Page({
     this.setData({ coverPhotoId: id, coverPhotoUrl: photo ? photo.url : '' });
   },
 
-  // ------- 生成发布素材包 -------
-  // 当前小程序端真实可产出的是：竖版封面 + 高光音频 + 动态歌词预览。
-  // 不再假装已经生成 MP4，也不再额外扣一次音乐创作额度。
+  // ------- 真实生成 9:16 MP4 -------
+  // 当前 A/B 面真实高光音频 + 竖版画面 → 服务端 FFmpeg。
+  // 不调用高成本 AI 视频模型，也不额外消耗音乐创作次数。
   async startSynthesize() {
-    if (this.data.isPlayingPreview) {
+    if (this.data.isPlayingPreview && this.audio) {
       this.audio.pause();
       this.setData({ isPlayingPreview: false });
     }
-    this.setData({ isRendering: true, renderProgress: 20 });
+    if (!this.jobId) {
+      wx.showToast({ title: '作品任务不存在', icon: 'none' });
+      return;
+    }
+
+    this.setData({
+      isRendering: true,
+      renderProgress: 20,
+      renderSuccess: false,
+      renderError: '',
+      videoUrl: '',
+    });
+
     try {
+      // 第1阶段：按新版 UI 真正渲染一张 9:16 画面。
       const cover = await this._buildCover();
       this.generatedCoverPath = cover;
-      this.setData({ isRendering: false, renderProgress: 100, renderSuccess: true });
-      wx.showToast({ title: '发布素材已准备好', icon: 'success' });
+      this.setData({ renderProgress: 45 });
+
+      // canvasToTempFilePath 产出本地图片，转 base64 后交给服务端合成视频。
+      const fs = wx.getFileSystemManager();
+      const base64 = fs.readFileSync(cover, 'base64');
+      const posterDataUrl = 'data:image/png;base64,' + base64;
+
+      // 第2阶段：服务端 FFmpeg + 当前高光音频 → 真 MP4。
+      const r = await api.renderShareVideo(this.jobId, this.data.songIndex, posterDataUrl);
+      if (!r.ok || !r.data || !r.data.videoUrl) {
+        throw new Error(r.error || '服务器未返回视频文件');
+      }
+
+      const videoUrl = api.assetUrl(r.data.videoUrl);
+      this.setData({
+        isRendering: false,
+        renderProgress: 100,
+        renderSuccess: true,
+        videoUrl,
+        lyricsBurned: !!r.data.lyricsBurned,
+      });
+      wx.showToast({ title: '9:16 视频已生成', icon: 'success' });
     } catch (e) {
-      this.setData({ isRendering: false, renderProgress: 0 });
-      wx.showToast({ title: '素材生成失败', icon: 'none' });
+      const msg = (e && e.message) || '视频生成失败';
+      this.setData({
+        isRendering: false,
+        renderProgress: 0,
+        renderSuccess: false,
+        renderError: msg,
+      });
+      wx.showToast({ title: '视频生成失败', icon: 'none' });
     }
+  },
+
+  saveVideoToAlbum() {
+    const url = this.data.videoUrl;
+    if (!url) {
+      wx.showToast({ title: '请先生成视频', icon: 'none' });
+      return;
+    }
+
+    wx.showLoading({ title: '下载视频中' });
+    wx.downloadFile({
+      url,
+      timeout: 120000,
+      success: (res) => {
+        wx.hideLoading();
+        if (res.statusCode !== 200 || !res.tempFilePath) {
+          wx.showToast({ title: '视频下载失败', icon: 'none' });
+          return;
+        }
+        wx.saveVideoToPhotosAlbum({
+          filePath: res.tempFilePath,
+          success: () => {
+            wx.showToast({ title: '已保存到相册', icon: 'success' });
+          },
+          fail: (err) => {
+            const msg = (err && err.errMsg) || '';
+            if (/auth|deny/i.test(msg)) {
+              wx.showModal({
+                title: '需要相册权限',
+                content: '保存视频需要允许访问相册，请在设置中开启后重试。',
+                confirmText: '去设置',
+                success: (rr) => { if (rr.confirm) wx.openSetting(); },
+              });
+            } else if (!/cancel/i.test(msg)) {
+              wx.showToast({ title: '保存视频失败', icon: 'none' });
+            }
+          },
+        });
+      },
+      fail: () => {
+        wx.hideLoading();
+        wx.showToast({ title: '视频下载失败', icon: 'none' });
+      },
+    });
   },
 
   // ------- 封面 canvas 导出 -------
@@ -364,7 +450,7 @@ Page({
     }
   },
 
-  async saveToAlbum() {
+  async saveGeneratedCover() {
     try {
       wx.showLoading({ title: '保存中' });
       const path = this.generatedCoverPath || await this._buildCover();
