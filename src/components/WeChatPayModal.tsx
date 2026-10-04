@@ -30,11 +30,12 @@ export const WeChatPayModal: React.FC<WeChatPayModalProps> = ({
     setErrorMsg('');
     setPayState('paying');
     let result: 'paid' | 'redirected' | 'failed';
+    let failureMessage = '';
     try {
       result = await onConfirm(pkg);
     } catch (e) {
       result = 'failed';
-      setErrorMsg(e instanceof Error ? e.message : '支付发起失败');
+      failureMessage = e instanceof Error ? e.message : '支付发起失败';
     }
     if (result === 'paid') {
       setPayState('success');
@@ -58,7 +59,7 @@ export const WeChatPayModal: React.FC<WeChatPayModalProps> = ({
     } else {
       // 取消 / 失败：留在确认页，允许重试
       setPayState('confirm');
-      if (!errorMsg) setErrorMsg('支付未完成，请重试');
+      setErrorMsg(failureMessage || '支付未完成，请重试');
     }
   };
 
