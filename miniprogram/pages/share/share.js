@@ -272,6 +272,58 @@ Page({
     setTimeout(() => this.setData({ downloadToast: false }), 2400);
   },
 
+  // ------- 真实转发音频文件 -------
+  // 微信不允许后台指定某个会话。这里下载真实音频后调用 shareFileMessage，
+  // 由用户在微信原生面板中选择好友、群聊或文件传输助手。
+  shareAudioFile() {
+    if (typeof wx.shareFileMessage !== 'function') {
+      wx.showModal({
+        title: '当前微信版本不支持',
+        content: '请先下载音频文件，再从微信中手动发送；或升级微信后重试。',
+        showCancel: false,
+      });
+      return;
+    }
+
+    let format = this.data.downloadFormat;
+    if (format === 'wav' && !this.data.wavAllowed) format = 'mp3';
+    const url = api.audioSrc(this.jobId, this.data.songIndex, this.data.shareMode, format);
+    const versionName = this.data.shareMode === 'short' ? '高光分享版' : '完整版';
+    const safeTitle = String(this.data.displayTitle || '我的歌')
+      .replace(/[\\/:*?"<>|]/g, '-')
+      .slice(0, 36);
+    const safeSide = this.data.sideLabel === 'B SIDE' ? 'B面' : 'A面';
+    const fileName = `哼两句成歌-${safeTitle}-${safeSide}-${versionName}.${format}`;
+
+    wx.showLoading({ title: '准备音频文件' });
+    wx.downloadFile({
+      url,
+      success: (res) => {
+        wx.hideLoading();
+        if (res.statusCode !== 200 || !res.tempFilePath) {
+          wx.showToast({ title: '音频尚未就绪', icon: 'none' });
+          return;
+        }
+        wx.shareFileMessage({
+          filePath: res.tempFilePath,
+          fileName,
+          success: () => {
+            this.setData({ sharedToast: true });
+            setTimeout(() => this.setData({ sharedToast: false }), 2600);
+          },
+          fail: (err) => {
+            if (err && /cancel/i.test(err.errMsg || '')) return;
+            wx.showToast({ title: '未完成文件转发', icon: 'none' });
+          },
+        });
+      },
+      fail: () => {
+        wx.hideLoading();
+        wx.showToast({ title: '准备音频失败', icon: 'none' });
+      },
+    });
+  },
+
   // ------- 复制口令 -------
   copyLink() {
     const aiTag = `（${AI_SHORT}）`;
