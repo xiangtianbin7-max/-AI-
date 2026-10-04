@@ -124,7 +124,7 @@
     <view class="block">
       <view class="block__head">
         <text>生成社交分享物料</text>
-        <text class="block__tip">竖版海报 · 适合朋友圈与小红书</text>
+        <text class="block__tip">竖版海报 · 适合朋友圈与小红书（不含虚假二维码）</text>
       </view>
 
       <!-- 主题选择 -->
@@ -148,7 +148,7 @@
         <view class="poster-preview__title">{{displayTitle}}</view>
         <view class="poster-preview__desc">原声采样：{{inputDescription}}</view>
         <view class="poster-preview__quote">“{{highlightLyric}}”</view>
-        <view class="poster-preview__foot">长按扫码 听完整歌曲</view>
+        <view class="poster-preview__foot">微信内转发作品卡片 · 打开听完整歌曲</view>
       </view>
 
       <view class="poster-actions">
