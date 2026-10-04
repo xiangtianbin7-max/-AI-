@@ -416,6 +416,16 @@
   border-color: #1a1e20;
   color: #fff;
 }
+.primary-action--button {
+  margin: 0;
+  box-sizing: border-box;
+  line-height: normal;
+  text-align: left;
+}
+.primary-action--button::after {
+  border: 0;
+}
+
 .primary-action--record {
   background: #36e978;
   border-color: #36e978;
