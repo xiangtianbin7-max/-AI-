@@ -11,6 +11,7 @@
 //   startPipeline(...)  —— **立即返回 jobId**，流水线在后台推进（前端用这个，配 GET /api/task/:id 轮询）
 //   runPipeline(...)    —— 等待全流程结束后返回（测试脚本用）
 
+import { randomUUID } from 'node:crypto';
 import { analyzeAudio, guessGender } from './providers/audio.js';
 import { expandLyrics, splitLyricsTitle } from './providers/lyrics.js';
 // 出歌模型不再直连某个厂商：统一走 provider 注册层，由 SONG_PROVIDER 决定用 SUNO 还是 Mureka。
@@ -674,7 +675,7 @@ export async function loadJobFromDisk(jobId) {
  *   这样「流水 → jobId → 作品」整条链路可追溯。
  */
 function createJob(presetId) {
-  const jobId = presetId || `job_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const jobId = presetId || `job_${randomUUID().replace(/-/g, '')}`;
   const job = {
     jobId,
     status: 'processing',
