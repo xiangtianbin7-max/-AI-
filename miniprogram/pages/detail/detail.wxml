@@ -16,8 +16,8 @@
           bindinput="onTitleInput"
           bindconfirm="commitTitle"
         />
-        <view wx:if="{{!editingTitle}}" class="head__edit" bindtap="startEditTitle">改名</view>
-        <block wx:else>
+        <view wx:if="{{!editingTitle && !sharedReadOnly}}" class="head__edit" bindtap="startEditTitle">改名</view>
+        <block wx:elif="{{editingTitle}}">
           <view class="head__edit head__edit--ok" bindtap="commitTitle">保存</view>
           <view class="head__edit" bindtap="cancelEditTitle">取消</view>
         </block>
@@ -25,6 +25,7 @@
       <view class="head__meta">
         <text>{{createdText}}</text>
         <text wx:if="{{durationText}}"> · {{durationText}}</text>
+        <text wx:if="{{sharedReadOnly}}"> · 好友分享 · 只读</text>
       </view>
       <view class="head__badge"><ai-badge /></view>
     </view>
@@ -132,7 +133,14 @@
 
     <!-- 核心闭环：分享 / 再录一个优先 -->
     <view class="primary-actions">
-      <view class="primary-action primary-action--share" bindtap="goShare">
+      <button wx:if="{{sharedReadOnly}}" open-type="share" class="primary-action primary-action--share primary-action--button">
+        <text class="primary-action__icon">⇪</text>
+        <view>
+          <view class="primary-action__name">继续分享</view>
+          <view class="primary-action__sub">把这首歌转给好友 / 群</view>
+        </view>
+      </button>
+      <view wx:else class="primary-action primary-action--share" bindtap="goShare">
         <text class="primary-action__icon">⇪</text>
         <view>
           <view class="primary-action__name">分享这首歌</view>
@@ -149,8 +157,8 @@
     </view>
 
     <!-- 次级工具 -->
-    <view class="tool-grid">
-      <view class="tool" bindtap="goMv">
+    <view class="tool-grid {{sharedReadOnly ? 'tool-grid--shared' : ''}}">
+      <view wx:if="{{!sharedReadOnly}}" class="tool" bindtap="goMv">
         <text class="tool__icon">🎬</text>
         <text>9:16 MV</text>
       </view>
@@ -158,7 +166,7 @@
         <text class="tool__icon">⇩</text>
         <text>保存音频</text>
       </view>
-      <view class="tool" bindtap="toggleStar">
+      <view wx:if="{{!sharedReadOnly}}" class="tool" bindtap="toggleStar">
         <text class="tool__icon">{{starred ? '★' : '☆'}}</text>
         <text>{{starred ? '已标星' : '标星保留'}}</text>
       </view>
