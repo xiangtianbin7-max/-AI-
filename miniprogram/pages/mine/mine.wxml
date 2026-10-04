@@ -6,13 +6,51 @@
     <view class="quota__label hl-muted">剩余创作次数</view>
   </view>
 
-  <!-- 充值：iOS 上整块不渲染（虚拟支付红线：连按钮和价格都不能出现） -->
-  <view wx:if="{{canShowPurchase}}" class="hl-panel hl-panel--metal buy">
-    <view class="hl-title">补充额度</view>
-    <view class="hl-dim buy__note">
-      {{wxpayReady ? '通过微信支付购买创作次数' : '支付通道配置中，内测期间由运营发放'}}
+  <!-- 充值：只展示真实售价，不做原价/划线价格锚定 -->
+  <view wx:if="{{canShowPurchase}}" class="buy">
+    <view class="buy__head">
+      <view>
+        <view class="buy__title">补充创作次数</view>
+        <view class="buy__note">
+          {{wxpayReady ? '微信支付 · 购买次数永久有效' : '支付通道配置中，暂时不能下单'}}
+        </view>
+      </view>
+      <view class="buy__state {{wxpayReady ? 'buy__state--on' : ''}}">
+        {{wxpayReady ? 'PAY READY' : 'PAY OFF'}}
+      </view>
     </view>
-    <view class="hl-btn hl-btn--ghost" bindtap="goBuy">了解套餐</view>
+
+    <view class="package-list">
+      <view
+        wx:for="{{packages}}"
+        wx:key="sku"
+        class="package {{index === 1 ? 'package--recommended' : ''}}"
+      >
+        <view class="package__top">
+          <view>
+            <view class="package__tag">{{item.tag}}</view>
+            <view class="package__title">{{item.title}}</view>
+          </view>
+          <view class="package__price">
+            <text class="package__currency">¥</text>
+            <text class="package__amount">{{item.price}}</text>
+          </view>
+        </view>
+
+        <view class="package__meta">{{item.note}}</view>
+        <view class="package__unit">{{item.unitPrice}}</view>
+
+        <view
+          class="package__buy {{(!wxpayReady || payingSku) ? 'package__buy--disabled' : ''}}"
+          data-sku="{{item.sku}}"
+          bindtap="goBuy"
+        >
+          {{payingSku === item.sku ? '正在准备支付…' : (wxpayReady ? '微信支付购买' : '暂未开通支付')}}
+        </view>
+      </view>
+    </view>
+
+    <view class="buy__foot">价格只显示实际成交价；不使用虚构“原价”或划线价格。</view>
   </view>
 
   <!-- 合规信息：提审与备案都要求可查 -->
@@ -25,8 +63,9 @@
     </view>
 
     <view class="legal__block">
-      <text class="hl-dim">本应用歌曲与歌词均由 AI 生成，已按法规显著标识。算法备案信息：</text>
+      <text class="hl-dim">本应用歌曲与歌词由 AI 辅助生成，并进行显著标识。当前模型线路：</text>
       <view wx:for="{{aiProviders}}" wx:key="*this" class="legal__line hl-dim">{{item}}</view>
+      <view class="legal__line hl-dim">正式上线前，备案/算法服务信息以已核验的提审材料为准，不在客户端硬编码未经核验的编号。</view>
     </view>
 
     <view wx:if="{{icp}}" class="legal__row" bindtap="copyIcp">
