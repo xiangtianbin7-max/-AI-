@@ -1,22 +1,91 @@
 <view class="page">
+  <view wx:if="{{!error}}" class="generator">
+    <view class="generator__head">
+      <view>
+        <view class="generator__eyebrow">AI MUSIC ENGINE · REAL PIPELINE</view>
+        <view class="generator__title">正在把这段声音录成两首歌</view>
+      </view>
+      <view class="generator__pct">{{progress}}%</view>
+    </view>
 
-  <view wx:if="{{!error}}" class="hl-panel hl-panel--crt box">
-    <view class="spinner"></view>
+    <!-- 四个状态灯：对应真实处理阶段，不宣称虚构 BPM / 专业测量值 -->
+    <view class="lamps">
+      <view class="lamp">
+        <view class="lamp__bezel"><view class="lamp__core lamp__core--green {{stepIndex >= 0 ? 'is-on' : ''}}"></view></view>
+        <text>INPUT</text>
+      </view>
+      <view class="lamp">
+        <view class="lamp__bezel"><view class="lamp__core lamp__core--cyan {{stepIndex >= 1 ? 'is-on' : ''}}"></view></view>
+        <text>MOTIF</text>
+      </view>
+      <view class="lamp">
+        <view class="lamp__bezel"><view class="lamp__core lamp__core--amber {{stepIndex >= 3 ? 'is-on' : ''}}"></view></view>
+        <text>PROCESS</text>
+      </view>
+      <view class="lamp">
+        <view class="lamp__bezel"><view class="lamp__core lamp__core--red {{stepIndex >= 4 ? 'is-on' : ''}}"></view></view>
+        <text>MASTER</text>
+      </view>
+    </view>
+
+    <!-- Google 新版频谱语言：此处明确是“处理可视化”，真实进度来自后端 -->
+    <view class="spectrum">
+      <view class="spectrum__top">
+        <text>SIGNAL VISUAL</text>
+        <text>PIPELINE STATUS</text>
+      </view>
+      <view class="spectrum__bars">
+        <view wx:for="{{28}}" wx:key="*this" class="spbar spbar--{{index % 7}}"></view>
+        <view class="scanline" style="left: {{progress}}%"></view>
+      </view>
+      <view class="spectrum__scale">
+        <text>UPLOAD</text><text>ANALYZE</text><text>A/B</text><text>HIGHLIGHT</text><text>DONE</text>
+      </view>
+    </view>
+
+    <!-- A/B 双轨 -->
+    <view class="dual">
+      <view class="side {{stepIndex >= 3 ? 'side--active' : ''}}">
+        <view class="reel {{stepIndex >= 3 && !done ? 'reel--spin' : ''}}">
+          <view class="reel__hub"></view>
+        </view>
+        <view class="side__text">
+          <text class="side__name">A SIDE</text>
+          <text class="side__state">{{stepIndex >= 3 ? (done ? 'READY' : 'RECORDING') : 'WAITING'}}</text>
+        </view>
+      </view>
+      <view class="side {{stepIndex >= 3 ? 'side--active' : ''}}">
+        <view class="reel {{stepIndex >= 3 && !done ? 'reel--spin reel--slow' : ''}}">
+          <view class="reel__hub"></view>
+        </view>
+        <view class="side__text">
+          <text class="side__name">B SIDE</text>
+          <text class="side__state">{{stepIndex >= 3 ? (done ? 'READY' : 'RECORDING') : 'WAITING'}}</text>
+        </view>
+      </view>
+    </view>
+
     <view class="stage">{{stage}}</view>
-    <view class="track">
-      <view class="track__fill" style="width: {{progress}}%"></view>
-    </view>
-    <view class="pct hl-dim">{{progress}}%</view>
-    <view class="note hl-dim">大概要 1–2 分钟，可以先去做点别的</view>
-  </view>
+    <view class="note">{{note}}</view>
 
-  <view wx:else class="hl-panel hl-panel--crt box">
-    <view class="err-icon">!</view>
-    <view class="stage">{{error}}</view>
-    <view class="actions">
-      <view class="hl-btn hl-btn--ghost" bindtap="goHome">再录一次</view>
-      <view class="hl-btn" bindtap="goWorks">看作品库</view>
+    <view class="progress">
+      <view class="progress__fill" style="width: {{progress}}%"></view>
+      <view class="progress__head" style="left: {{progress}}%"></view>
+    </view>
+
+    <view class="generator__foot">
+      <text>通常需要几十秒～2分钟</text>
+      <text>完成后会自动打开 A / B 两面</text>
     </view>
   </view>
 
+  <view wx:else class="error-panel">
+    <view class="error-panel__icon">!</view>
+    <view class="error-panel__title">这次没有完成</view>
+    <view class="error-panel__text">{{error}}</view>
+    <view class="error-actions">
+      <view class="error-btn" bindtap="goHome">再录一次</view>
+      <view class="error-btn error-btn--primary" bindtap="goWorks">看作品库</view>
+    </view>
+  </view>
 </view>
