@@ -25,6 +25,7 @@ Page({
     createdText: '',
     error: '',
     starred: false,
+    sharedReadOnly: false,
 
     editingTitle: false,
     titleDraft: '',
@@ -38,6 +39,7 @@ Page({
     }
     const requestedSide = Math.max(0, Number(q && q.side) || 0);
     this._requestedSide = requestedSide;
+    this.shareToken = String((q && q.shareToken) || '');
     this.setData({ jobId });
 
     this.audio = wx.createInnerAudioContext();
@@ -67,12 +69,13 @@ Page({
       title: '我把' + source + '做成了两首歌 · 听听' + (this.data.songIndex === 0 ? 'A面' : 'B面'),
       path:
         '/pages/detail/detail?jobId=' + encodeURIComponent(this.data.jobId) +
-        '&side=' + this.data.songIndex,
+        '&side=' + this.data.songIndex +
+        (this.shareToken ? '&shareToken=' + encodeURIComponent(this.shareToken) : ''),
     };
   },
 
   async _load() {
-    const r = await api.getTask(this.data.jobId);
+    const r = await api.getTask(this.data.jobId, this.shareToken);
     if (!r.ok) {
       this.setData({ error: r.error || '加载失败' });
       return;
@@ -86,6 +89,7 @@ Page({
     }
 
     this._job = job;
+    this.shareToken = String(job.shareToken || this.shareToken || '');
     const lyrics = String(job.lyrics || '');
     const lyricLines = lyrics
       .split('\n')
@@ -99,6 +103,7 @@ Page({
       inputDescription: job.inputDescription || job.prompt || '这段声音',
       lyricLines,
       createdText: fmt.fromNow(job.createdAt || job.updatedAt),
+      sharedReadOnly: Boolean(job.sharedReadOnly),
       error: '',
     });
     this._applySong(songIndex, 'short');
@@ -110,7 +115,8 @@ Page({
     const job = this._job || {};
     const i = Math.min(Math.max(0, Number(index) || 0), Math.max(0, songs.length - 1));
     const song = songs[i] || {};
-    const nextVariant = variant === 'short' && song.short && song.short.audioUrl ? 'short' : 'full';
+    const hasShort = Boolean(song.shortAvailable || (song.short && song.short.audioUrl));
+    const nextVariant = variant === 'short' && hasShort ? 'short' : 'full';
     const title = song.title || job.aiTitle || job.title || '未命名';
 
     this.setData({
@@ -120,7 +126,7 @@ Page({
       titleDraft: '',
       editingTitle: false,
       variant: nextVariant,
-      hasShort: Boolean(song.short && song.short.audioUrl),
+      hasShort,
       durationText: fmt.mmss(song.durationSec || song.duration || job.fullDuration || 180),
       highlightDurationText: fmt.mmss(
         (song.short && song.short.durationSec) ||
@@ -142,6 +148,7 @@ Page({
   },
 
   async _matchWork() {
+    if (this.data.sharedReadOnly) return;
     const r = await api.listWorks();
     if (!r.ok) return;
     const raw = (r.data && (r.data.works || r.data)) || [];
@@ -158,9 +165,10 @@ Page({
     if (!this.audio) return;
     const songs = this.data.songs || [];
     const song = songs[this.data.songIndex] || {};
-    const safeVariant = variant === 'short' && song.short && song.short.audioUrl ? 'short' : 'full';
+    const hasShort = Boolean(song.shortAvailable || (song.short && song.short.audioUrl));
+    const safeVariant = variant === 'short' && hasShort ? 'short' : 'full';
     this.setData({ variant: safeVariant, playing: false });
-    this.audio.src = api.audioSrc(this.data.jobId, this.data.songIndex, safeVariant);
+    this.audio.src = api.audioSrc(this.data.jobId, this.data.songIndex, safeVariant, 'mp3', this.shareToken);
   },
 
   togglePlay() {
@@ -197,7 +205,7 @@ Page({
    */
   async saveAudio() {
     wx.showLoading({ title: '保存中' });
-    const url = api.audioSrc(this.data.jobId, this.data.songIndex, this.data.variant);
+    const url = api.audioSrc(this.data.jobId, this.data.songIndex, this.data.variant, 'mp3', this.shareToken);
     wx.downloadFile({
       url,
       success: (res) => {
