@@ -396,11 +396,15 @@ app.post('/api/v1/account/credit', async (req, res) => {
   res.json(creditPaid(owner, pack.credits, sku, { ref: order.order?.outTradeNo || '' }));
 });
 
-// P0 · MV 消耗 1 次创作额度（服务端原子扣减，堵白拿）
+// 历史兼容：旧版曾让 MV 额外扣 1 次。新版已明确“分享视频不扣创作次数”，
+ // 因此生产环境默认关闭。只有自动化测试/数据修复场景显式 ALLOW_INTERNAL_CONSUME=1 才开放。
 app.post('/api/v1/account/consume', async (req, res) => {
+  if (String(process.env.ALLOW_INTERNAL_CONSUME || '0') !== '1') {
+    return res.status(404).json({ error: '接口未开放', errorCode: 'NOT_AVAILABLE' });
+  }
   const owner = await userIdOf(req, res);
   if (!owner) return;
-  const r = reserveGeneration(owner, { ref: String(req.body?.ref || 'mv') });
+  const r = reserveGeneration(owner, { ref: String(req.body?.ref || 'internal') });
   if (!r.ok) {
     return res.status(402).json({ error: '创作额度不足', errorCode: 'INSUFFICIENT_CREDITS', remaining: r.account.remaining });
   }
