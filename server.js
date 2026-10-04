@@ -236,9 +236,12 @@ app.get('/api/v1/health', async (req, res) => {
     // 出歌模型路由：SONG_PROVIDER 决定主模型，SONG_PROVIDER_FALLBACK 决定兜底
     songModel: getProviderInfo(),
     payment: {
-      wechat: getWxpayConfig(),
+      wechat: { configured: isWxpayConfigured() },
     },
-    storage: describeStorage(),
+    storage: (() => {
+      const s = describeStorage();
+      return { driver: s.driver, configured: s.configured };
+    })(),
     // 内容安全策略：完成检测的输入/输出双向覆盖 + 能力缺口如实暴露
     safety: getSafetyInfo(),
     // R2：任务持久化状态（落盘目录 / 活跃任务数 / 重启恢复结果）
