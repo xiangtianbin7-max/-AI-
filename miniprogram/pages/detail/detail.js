@@ -8,6 +8,8 @@ Page({
     title: '未命名',
     inputDescription: '这段声音',
     playing: false,
+    visualMode: 'tape',
+    highlightDurationText: '0:23',
 
     // 一次创作交付 A/B 两首；songIndex 0=A 面，1=B 面。
     songs: [],
@@ -99,7 +101,7 @@ Page({
       createdText: fmt.fromNow(job.createdAt || job.updatedAt),
       error: '',
     });
-    this._applySong(songIndex, 'full');
+    this._applySong(songIndex, 'short');
     this._matchWork();
   },
 
@@ -119,7 +121,11 @@ Page({
       editingTitle: false,
       variant: nextVariant,
       hasShort: Boolean(song.short && song.short.audioUrl),
-      durationText: fmt.mmss(song.durationSec || song.duration || job.fullDuration),
+      durationText: fmt.mmss(song.durationSec || song.duration || job.fullDuration || 180),
+      highlightDurationText: fmt.mmss(
+        (song.short && song.short.durationSec) ||
+        Math.max(15, Math.min(32, Number(song.durationSec || song.duration || job.fullDuration || 180) * 0.125))
+      ),
       playing: false,
       workId: '',
       starred: false,
@@ -131,7 +137,7 @@ Page({
     const index = Number(e.currentTarget.dataset.index) || 0;
     if (index === this.data.songIndex) return;
     if (this.audio) this.audio.stop();
-    this._applySong(index, 'full');
+    this._applySong(index, 'short');
     this._matchWork();
   },
 
@@ -179,6 +185,12 @@ Page({
     }
   },
 
+  switchVisual(e) {
+    const mode = e.currentTarget.dataset.mode;
+    if (mode !== 'tape' && mode !== 'vinyl') return;
+    this.setData({ visualMode: mode });
+  },
+
   /**
    * 保存当前 A/B 面的完整版或高光版。
    * 小程序不能把音频直接存进系统相册；这里只保存到小程序沙盒。
@@ -200,7 +212,7 @@ Page({
             wx.hideLoading();
             wx.showModal({
               title: '已保存到小程序',
-              content: '当前' + (this.data.songIndex === 0 ? 'A面' : 'B面') + '已保存到小程序沙盒。需要导出到手机时，可使用网页版下载。',
+              content: '当前' + (this.data.songIndex === 0 ? 'A面' : 'B面') + '已保存到小程序沙盒。需要转发音频文件时，可进入“分享”使用微信文件转发。',
               showCancel: false,
             });
             this.savedPath = sf.savedFilePath;
@@ -266,7 +278,7 @@ Page({
     });
   },
 
-  // 路由仍复用现有程序合成页，但产品语言改成“分享短片”，不是 AI 生成 MV。
+  // 9:16 MV 使用真实高光音频 + 程序化 FFmpeg 视频，不调用高成本 AI 视频模型，也不额外扣次数。
   goMv() {
     wx.navigateTo({
       url:
