@@ -224,7 +224,8 @@ export async function upsertWorks(userId, works, opts = {}) {
           `INSERT INTO works(${WORK_COLS}) VALUES(${WORK_QS})
            ON CONFLICT(userId,id) DO UPDATE SET ${WORK_SET}`
         ).run(
-          p.userId, p.id, p.jobId, p.title, p.lyrics, p.style, p.durationSec, p.coverUrl,
+          p.userId, p.id, p.jobId, p.songIndex, p.title, p.lyrics, p.style, p.durationSec,
+          p.shortDurationSec, p.shortStartSec, p.inputDescription, p.moderationStatus, p.coverUrl,
           p.provider, p.status, p.starred, p.createdAt, p.updatedAt, p.lastAccessAt,
           p.deletedAt, p.archivedAt, p.assetsJson
         );
