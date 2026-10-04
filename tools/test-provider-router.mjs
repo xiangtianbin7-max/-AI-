@@ -90,7 +90,7 @@ eq('命中 /v1/song/generate', calls[0].url, 'https://api.mureka.cn/v1/song/gene
 eq('用 POST', calls[0].method, 'POST');
 eq('带上 Bearer 鉴权', calls[0].headers.Authorization, 'Bearer mk-test');
 eq('歌词原样透传', calls[0].body.lyrics, '[Verse]\n夜里三点');
-eq('模型为 V7.6', calls[0].body.model, 'V7.6');
+eq('旧 V7.6 配置归一化为官方 mureka-7.6', calls[0].body.model, 'mureka-7.6');
 
 setEnv({ MUREKA_BASE_URL: 'https://platform.mureka.cn/api' });
 calls = stubFetch(() => ({ status: 200, body: { id: '9' } }));
