@@ -856,7 +856,7 @@ export interface WxpayOrderResult {
   };
 }
 
-/** 查询微信支付是否已配置（未配置时前端走模拟支付演示） */
+/** 查询微信支付是否已配置。未配置时前端必须禁用购买，不做模拟入账。 */
 export async function fetchWxpayStatus(): Promise<WxpayStatus> {
   const t = withTimeout(6000);
   try {
@@ -872,9 +872,7 @@ export async function fetchWxpayStatus(): Promise<WxpayStatus> {
 
 /** 微信支付 · 统一下单 */
 export async function createWxpayOrder(params: {
-  deviceId: string;
   sku: string;
-  openid: string;
 }): Promise<WxpayOrderResult> {
   const t = withTimeout(15000);
   try {
