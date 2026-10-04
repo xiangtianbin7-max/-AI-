@@ -45,6 +45,11 @@ import {
   allowLegacyDeviceMigration,
 } from './server/security/session.js';
 import { issueAnalysisTicket, verifyAnalysisTicket } from './server/security/analysisTicket.js';
+import {
+  issueShareToken,
+  verifyShareToken,
+  shareTokenFromRequest,
+} from './server/security/shareToken.js';
 // S0 · 幂等键：连点两次 / 超时重试不该扣两次钱（详见 server/store/idempotencyStore.js）
 import { abandon as abandonIdem, claim as claimIdem, finish as finishIdem, stats as idemStats } from './server/store/idempotencyStore.js';
 // S0 · 两阶段上传：音频先上传拿 audioId，生成请求体从几 MB 降到几十字节
@@ -926,12 +931,82 @@ app.post('/api/v1/generate', async (req, res) => {
   }
 });
 
-// 轮询任务状态 / 拿真实音频 URL
+function authorizeJobRead(req, job) {
+  const ident = resolveRequestIdentity(req);
+  if (ident.via === 'token' && job?.userId && ident.userId === job.userId) {
+    return { ok: true, via: 'owner', userId: ident.userId };
+  }
+  const rawShare = shareTokenFromRequest(req);
+  if (rawShare) {
+    const v = verifyShareToken(rawShare, { jobId: job?.jobId });
+    if (v.ok) return { ok: true, via: 'share', token: rawShare };
+  }
+  if (ident.via === 'token') return { ok: false, status: 403, errorCode: 'FORBIDDEN' };
+  return { ok: false, status: 401, errorCode: 'UNAUTHORIZED' };
+}
+
+function sharedJobView(job, shareToken) {
+  return {
+    jobId: job.jobId,
+    status: job.status,
+    stage: job.stage,
+    aiTitle: job.aiTitle || '',
+    title: job.title || '',
+    lyrics: job.lyrics || '',
+    styleName: job.styleName || '',
+    inputDescription: job.inputDescription || '',
+    fullDuration: job.fullDuration || 0,
+    createdAt: job.createdAt || '',
+    updatedAt: job.updatedAt || '',
+    moderationStatus: job.moderation?.status || job.moderationStatus || 'approved',
+    sharedReadOnly: true,
+    shareToken,
+    songs: (job.songs || []).map((s, index) => ({
+      index: Number(s.index ?? index) || 0,
+      status: s.status,
+      title: s.title || '',
+      coverUrl: s.coverUrl || '',
+      duration: Number(s.duration || 0) || 0,
+      durationSec: Number(s.durationSec || s.duration || 0) || 0,
+      styleName: s.styleName || '',
+      lyrics: s.lyrics || '',
+      shortAvailable: Boolean(s.short?.audioUrl),
+      short: s.short
+        ? {
+            durationSec: Number(s.short.durationSec || 0) || 0,
+            startSec: Number(s.short.startSec || 0) || 0,
+          }
+        : null,
+    })),
+  };
+}
+
+// 任务读取：owner 用 Session；好友用只读 Share Token。单独知道 jobId 不构成权限。
 app.get('/api/v1/task/:id', async (req, res) => {
   try {
+    const snapshot = peekJob(req.params.id);
+    if (!snapshot) return res.status(404).json({ error: 'job not found' });
+
+    const access = authorizeJobRead(req, snapshot);
+    if (!access.ok) {
+      return res.status(access.status).json({ error: '无权读取该作品', errorCode: access.errorCode });
+    }
+
+    if (access.via === 'share') {
+      if (snapshot.status !== 'success') {
+        return res.status(409).json({ error: '分享作品尚未完成', errorCode: 'SHARE_NOT_READY' });
+      }
+      return res.json(sharedJobView(snapshot, access.token));
+    }
+
     const job = await getJob(req.params.id);
     if (!job) return res.status(404).json({ error: 'job not found' });
-    res.json(job);
+    return res.json({
+      ...job,
+      // owner 每次打开都获得一张新的只读分享凭证。
+      shareToken: issueShareToken({ jobId: job.jobId }),
+      sharedReadOnly: false,
+    });
   } catch (e) {
     res.status(500).json({ error: String(e?.message || e) });
   }
@@ -950,6 +1025,14 @@ app.get('/api/v1/download/:jobId/:index', async (req, res) => {
   try {
     const job = peekJob(req.params.jobId);
     if (!job) return res.status(404).json({ error: 'job not found' });
+
+    const access = authorizeJobRead(req, job);
+    if (!access.ok) {
+      return res.status(access.status).json({ error: '无权下载该作品', errorCode: access.errorCode });
+    }
+    if (access.via === 'share' && job.status !== 'success') {
+      return res.status(409).json({ error: '分享作品尚未完成', errorCode: 'SHARE_NOT_READY' });
+    }
 
     const idx = Number(req.params.index) || 0;
     const song = (job.songs || [])[idx];
