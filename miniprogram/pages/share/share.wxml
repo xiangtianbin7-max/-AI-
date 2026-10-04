@@ -48,7 +48,7 @@
     <view class="block">
       <view class="block__head">
         <text>选择输出版本：</text>
-        <text class="block__tip">短歌由完整歌本地裁剪，不额外消耗</text>
+        <text class="block__tip">高光版由完整歌按同步歌词/副歌自然边界裁剪，不额外消耗</text>
       </view>
       <view class="vergrid">
         <view
@@ -58,10 +58,10 @@
           <view wx:if="{{shareMode==='short'}}" class="ver__rec">推荐分享</view>
           <view class="ver__row">
             <text class="ver__fire">🔥</text>
-            <text class="ver__name">短歌版</text>
+            <text class="ver__name">高光分享版</text>
           </view>
           <view class="ver__sec">{{shortSecText}}</view>
-          <view class="ver__desc">适合朋友圈 / 群聊快速体验</view>
+          <view class="ver__desc">适合好友 / 群聊 / 短视频快速体验</view>
         </view>
         <view
           class="ver {{shareMode==='full' ? 'ver--on' : ''}}"
@@ -112,7 +112,7 @@
         </view>
       </view>
       <view wx:if="{{!wavAllowed}}" class="card__note">
-        完整版约 30MB，WAV 仅对短歌版开放 · 切到短歌版即可下载无损
+        完整版约 30MB，WAV 仅对高光分享版开放 · 切到高光分享版即可下载无损
       </view>
       <view class="lybtn" bindtap="downloadLyrics">
         <text>📄</text>
@@ -195,17 +195,25 @@
         <text class="sbtn__sub">{{downloadFormat}} · {{shareMode==='short' ? '短歌' : '完整'}}</text>
       </view>
 
+      <view class="sbtn" bindtap="shareAudioFile">
+        <view class="sbtn__circle">
+          <text>➤</text>
+        </view>
+        <text class="sbtn__name">转发音频文件</text>
+        <text class="sbtn__sub">好友 / 群 / 文件助手</text>
+      </view>
+
       <view class="sbtn" bindtap="copyLink">
         <view class="sbtn__circle">
           <text>{{copied ? '✓' : '⧉'}}</text>
         </view>
-        <text class="sbtn__name">{{copied ? '已复制' : '复制口令'}}</text>
-        <text class="sbtn__sub">文案链接</text>
+        <text class="sbtn__name">{{copied ? '已复制' : '复制分享文案'}}</text>
+        <text class="sbtn__sub">真实作品信息</text>
       </view>
     </view>
 
     <view wx:if="{{sharedToast}}" class="toast toast--gray">
-      🎉 已发送至微信聊天！默认以【{{shareMode==='short' ? '短歌版 '+shortSecText : '完整版 '+fullSecText}}】分享。
+      ✓ 已调起微信文件转发并完成发送。
     </view>
     <view wx:if="{{downloadToast}}" class="toast toast--green">
       📥 {{downloadHint || '已下载到小程序沙盒'}}
@@ -216,7 +224,7 @@
     </view>
 
     <view class="foot">
-      私密创作保障 · 一次生成即含完整版与短歌版 · MP3 / 歌词全版本可下 · WAV 限短歌版
+      一次创作交付 A/B 两首完整歌 · 每首自动生成高光分享版 · MP3/歌词可下载 · WAV 限高光版
     </view>
   </scroll-view>
 
