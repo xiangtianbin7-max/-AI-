@@ -40,7 +40,7 @@ export const GeneratingPage: React.FC<GeneratingPageProps> = ({ onNavigate }) =>
   const [indicatorLeds, setIndicatorLeds] = useState<{
     micLed: number;     // Light 1: Recording Input Volume / Sound Pressure
     motifLed: number;   // Light 2: Waveform Motif Harmonic Rhythm
-    beatLed: number;    // Light 3: 120 BPM AI Generation Beat Pulse
+    beatLed: number;    // Light 3: decorative processing pulse (not a claimed BPM measurement)
     peakLed: number;    // Light 4: Acoustic Headroom Peak Alert
   }>({
     micLed: initialVol,
@@ -56,7 +56,7 @@ export const GeneratingPage: React.FC<GeneratingPageProps> = ({ onNavigate }) =>
 
   const peaksRef = useRef<number[]>(new Array(28).fill(15));
 
-  // 60FPS High-Precision Audio Spectrum & LED Rhythm Simulation Loop
+  // Visual processing animation loop. Decorative motion only; task progress/status below comes from the real backend.
   useEffect(() => {
     let animId: number;
     let lastTime = performance.now();
@@ -69,8 +69,8 @@ export const GeneratingPage: React.FC<GeneratingPageProps> = ({ onNavigate }) =>
 
       const vol = recordingVolRef.current;
 
-      // 120 BPM tempo sync: beat duration = 0.5s (2Hz downbeat frequency)
-      const beatFreq = 2.0;
+      // A steady visual pulse for the hardware animation; do not present it as measured tempo.
+      const beatFreq = 1.8;
       const beatRaw = Math.sin(t * Math.PI * 2 * beatFreq);
       const beatPulse = Math.pow(Math.max(0, beatRaw), 3); // Kick drum transient punch
       const snarePulse = Math.pow(Math.max(0, Math.sin((t - 0.25) * Math.PI * 2 * beatFreq)), 4); // Snare backbeat
@@ -137,7 +137,7 @@ export const GeneratingPage: React.FC<GeneratingPageProps> = ({ onNavigate }) =>
       // LED 2: MOTIF WAVE / Harmonic Melody Rhythm (8th-note melodic undulation)
       const motifLedLevel = Math.min(1, Math.max(0.12, (0.2 + 0.8 * Math.abs(eighthWave)) * vol));
 
-      // LED 3: 120 BPM BEAT / AI Generation Rhythm Pulse (Quarter-note kick clock sync)
+      // LED 3: PROCESS pulse (decorative)
       const beatLedLevel = Math.min(1, Math.max(0.1, (0.1 + 0.9 * beatPulse) * (0.55 + vol * 0.45)));
 
       // LED 4: PEAK / Overload Alert (Flashes when energy spikes over headroom threshold)
@@ -237,8 +237,8 @@ export const GeneratingPage: React.FC<GeneratingPageProps> = ({ onNavigate }) =>
   const stages = [
     { key: 'validating', label: '提取旋律动机…', desc: '分析音高、节奏与声学特征' },
     { key: 'queued', label: '搭建歌曲结构…', desc: '构建主副歌与和声走向' },
-    { key: 'generating', label: '编写编曲与配器…', desc: '合成吉他、贝斯与鼓点声部' },
-    { key: 'post_processing', label: '填词与母带混音中…', desc: '智能歌词生成与母带声场均衡' },
+    { key: 'generating', label: '生成 A / B 两首完整歌…', desc: '一次创作同时生成两种音乐答案' },
+    { key: 'post_processing', label: '收尾并挑选高光…', desc: '同步歌词定位副歌，并生成每首的高光分享版' },
   ];
 
   const getStageStatus = (stageKey: string) => {
@@ -355,7 +355,7 @@ export const GeneratingPage: React.FC<GeneratingPageProps> = ({ onNavigate }) =>
                   </span>
                 </div>
 
-                {/* Lamp 3: 120 BPM BEAT */}
+                {/* Lamp 3: PROCESS */}
                 <div className="flex flex-col items-center gap-1">
                   <div className="w-6 h-6 rounded-full led-circular-bezel-well flex items-center justify-center p-0.5 relative">
                     <div
@@ -533,11 +533,11 @@ export const GeneratingPage: React.FC<GeneratingPageProps> = ({ onNavigate }) =>
 
               {/* Progress Stage Markings */}
               <div className="flex justify-between items-center px-0.5 mt-1 text-[8px] font-mono text-[#00FF66]/65">
-                <span>0% [INIT]</span>
-                <span>25% [MOTIF]</span>
-                <span>50% [CHORD]</span>
-                <span>75% [ARRANGE]</span>
-                <span>100% [MASTER]</span>
+                <span>0% [UPLOAD]</span>
+                <span>25% [ANALYZE]</span>
+                <span>50% [GENERATE]</span>
+                <span>75% [POST]</span>
+                <span>100% [DONE]</span>
               </div>
             </div>
 
@@ -545,10 +545,10 @@ export const GeneratingPage: React.FC<GeneratingPageProps> = ({ onNavigate }) =>
             <div className="flex items-center justify-between text-[8px] font-mono text-[#00FF66]/70 pt-0.5">
               <span className="flex items-center gap-1">
                 <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#00FF66] animate-pulse" />
-                ACOUSTIC HARMONICS: LOCKED
+                PIPELINE: REAL TASK
               </span>
               <span className="text-[#00FF66] font-bold">
-                TEMPO: 120 BPM · SYNCED
+                STATUS: ${currentTask.status.toUpperCase()}
               </span>
             </div>
           </div>
@@ -569,7 +569,7 @@ export const GeneratingPage: React.FC<GeneratingPageProps> = ({ onNavigate }) =>
         {/* Screen Bottom Time remaining */}
         <div className="w-full relative z-10 pt-2 border-t border-[#00FF66]/20 flex items-center justify-between text-[10px] font-mono text-[#00FF66]/70">
           <span>{currentTask.statusMessage}</span>
-          <span>EST: 8-12s</span>
+          <span>通常需几十秒～2分钟</span>
         </div>
       </div>
 
