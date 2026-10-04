@@ -227,8 +227,9 @@ function generate({ audioId, mimeType, knobs, idemKey, analysisTicket }) {
   });
 }
 
-function getTask(jobId) {
-  return authRequest({ path: `/task/${encodeURIComponent(jobId)}` });
+function getTask(jobId, shareToken) {
+  const q = shareToken ? `?shareToken=${encodeURIComponent(shareToken)}` : '';
+  return authRequest({ path: `/task/${encodeURIComponent(jobId)}${q}` });
 }
 
 
@@ -286,17 +287,19 @@ function renameWork(id, title) {
 }
 
 /** 音频播放地址（小程序 innerAudioContext 直连 HTTPS，不需要先下载） */
-function audioSrc(jobId, index, variant, format) {
+function audioSrc(jobId, index, variant, format, shareToken) {
+  const token = shareToken ? `&shareToken=${encodeURIComponent(shareToken)}` : '';
   return assetUrl(
     `/api/v1/download/${encodeURIComponent(jobId)}/${encodeURIComponent(index || 0)}` +
-      `?kind=audio&variant=${variant || 'full'}&format=${format || 'mp3'}`,
+      `?kind=audio&variant=${variant || 'full'}&format=${format || 'mp3'}${token}`,
   );
 }
 
 /** 歌词下载地址（.txt） */
-function lyricsSrc(jobId, index) {
+function lyricsSrc(jobId, index, shareToken) {
+  const token = shareToken ? `&shareToken=${encodeURIComponent(shareToken)}` : '';
   return assetUrl(
-    `/api/v1/download/${encodeURIComponent(jobId)}/${encodeURIComponent(index || 0)}?kind=lyrics`,
+    `/api/v1/download/${encodeURIComponent(jobId)}/${encodeURIComponent(index || 0)}?kind=lyrics${token}`,
   );
 }
 
