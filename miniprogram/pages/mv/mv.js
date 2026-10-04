@@ -18,6 +18,8 @@ Page({
   data: {
     jobId: '',
     workId: '',
+    songIndex: 0,
+    sideLabel: 'A SIDE',
     title: '未命名',
     styleName: 'AI 定制',
     inputDescription: '你的哼唱',
@@ -29,8 +31,8 @@ Page({
     coverPhotoId: '',
     coverPhotoUrl: '',
     isPlayingPreview: false,
-    durationSec: 90,
-    durSecText: '1:30',
+    durationSec: 23,
+    durSecText: '0:23',
     curSecText: '0:00',
     progress: 0,
     activePhotoIdx: -1,
@@ -44,17 +46,18 @@ Page({
     renderSuccess: false,
     coverMsg: '',
     limitHint: '',
-    remaining: 0,
   },
 
   onLoad(q) {
     const jobId = (q && q.jobId) || '';
     const workId = (q && q.workId) || '';
+    const songIndex = Math.max(0, Number(q && q.side) || 0);
     this.jobId = jobId;
     this.workId = workId;
+    this.songIndex = songIndex;
     this.lyricLines = [];
     this.variant = 'short';
-    this.setData({ jobId, workId });
+    this.setData({ jobId, workId, songIndex, sideLabel: songIndex === 0 ? 'A SIDE' : 'B SIDE' });
     this.audio = wx.createInnerAudioContext();
     this.audio.onEnded(() => this.setData({ isPlayingPreview: false }));
     this.audio.onError(() => {
@@ -83,8 +86,8 @@ Page({
 
   onShareAppMessage() {
     return {
-      title: `AI 生成 · ${this.data.title}`,
-      path: `/pages/detail/detail?jobId=${encodeURIComponent(this.jobId)}`,
+      title: `我把一段声音做成了两首歌 · ${this.data.sideLabel}`,
+      path: `/pages/detail/detail?jobId=${encodeURIComponent(this.jobId)}&side=${this.data.songIndex}`,
     };
   },
 
@@ -92,9 +95,11 @@ Page({
     const r = await api.getTask(this.jobId);
     if (r.ok) {
       const job = r.data || {};
-      const song = (job.songs || [])[0] || {};
-      const title = job.title || song.title || '未命名';
-      const fullSec = Math.round(song.durationSec || job.fullDuration || 90);
+      const songs = Array.isArray(job.songs) ? job.songs.filter(Boolean) : [];
+      const index = Math.min(Math.max(0, this.songIndex || 0), Math.max(0, songs.length - 1));
+      const song = songs[index] || {};
+      const title = song.title || job.aiTitle || job.title || '未命名';
+      const fullSec = Math.round(song.durationSec || song.duration || job.fullDuration || 180);
       const hasShort = Boolean(song.short && song.short.audioUrl);
       const styleName = job.styleName || song.styleName || 'AI 定制';
       const inputDescription = job.inputDescription || job.prompt || '你的哼唱';
@@ -108,16 +113,15 @@ Page({
         title,
         styleName,
         inputDescription,
-        durationSec: hasShort ? Math.min(fullSec, 90) : fullSec,
-        durSecText: fmtSec(hasShort ? Math.min(fullSec, 90) : fullSec),
+        songIndex: index,
+        sideLabel: index === 0 ? 'A SIDE' : 'B SIDE',
+        durationSec: hasShort ? (Number(song.short?.durationSec) || 23) : fullSec,
+        durSecText: fmtSec(hasShort ? (Number(song.short?.durationSec) || 23) : fullSec),
         activeLyric: lyrics[0] || title,
       });
-      this.audio.src = api.audioSrc(this.jobId, 0, this.variant, 'mp3');
+      this.audio.src = api.audioSrc(this.jobId, this.data.songIndex, this.variant, 'mp3');
     }
-    const acc = await api.getAccount();
-    if (acc.ok && acc.data) {
-      this.setData({ remaining: acc.data.remaining != null ? acc.data.remaining : 0 });
-    }
+
   },
 
   _sync() {
@@ -165,7 +169,7 @@ Page({
       this.audio.pause();
       this.setData({ isPlayingPreview: false });
     } else {
-      if (!this.audio.src) this.audio.src = api.audioSrc(this.jobId, 0, this.variant, 'mp3');
+      if (!this.audio.src) this.audio.src = api.audioSrc(this.jobId, this.data.songIndex, this.variant, 'mp3');
       this.audio.play();
       this.setData({ isPlayingPreview: true });
     }
@@ -213,40 +217,24 @@ Page({
     this.setData({ coverPhotoId: id, coverPhotoUrl: photo ? photo.url : '' });
   },
 
-  // ------- 合成（消耗 1 次） -------
+  // ------- 生成发布素材包 -------
+  // 当前小程序端真实可产出的是：竖版封面 + 高光音频 + 动态歌词预览。
+  // 不再假装已经生成 MP4，也不再额外扣一次音乐创作额度。
   async startSynthesize() {
-    if (this.data.remaining <= 0) {
-      wx.showToast({ title: '制作次数不足，去获取更多', icon: 'none' });
-      return;
-    }
     if (this.data.isPlayingPreview) {
       this.audio.pause();
       this.setData({ isPlayingPreview: false });
     }
-    wx.showLoading({ title: '准备中' });
-    const r = await api.consumeCredit('mv');
-    wx.hideLoading();
-    if (!r.ok) {
-      wx.showToast({ title: r.error || '额度不足', icon: 'none' });
-      if (r.data && r.data.remaining != null) this.setData({ remaining: r.data.remaining });
-      return;
+    this.setData({ isRendering: true, renderProgress: 20 });
+    try {
+      const cover = await this._buildCover();
+      this.generatedCoverPath = cover;
+      this.setData({ isRendering: false, renderProgress: 100, renderSuccess: true });
+      wx.showToast({ title: '发布素材已准备好', icon: 'success' });
+    } catch (e) {
+      this.setData({ isRendering: false, renderProgress: 0 });
+      wx.showToast({ title: '素材生成失败', icon: 'none' });
     }
-    if (r.data && r.data.remaining != null) this.setData({ remaining: r.data.remaining });
-    this.setData({ isRendering: true, renderProgress: 10 });
-    let p = 10;
-    this._timer = setInterval(() => {
-      p += Math.floor(Math.random() * 18) + 12;
-      if (p >= 100) {
-        p = 100;
-        clearInterval(this._timer);
-        this._timer = null;
-        setTimeout(() => {
-          this.setData({ isRendering: false, renderProgress: 100, renderSuccess: true });
-          wx.showToast({ title: '合成完成', icon: 'success' });
-        }, 500);
-      }
-      this.setData({ renderProgress: p });
-    }, 280);
   },
 
   // ------- 封面 canvas 导出 -------
@@ -378,10 +366,10 @@ Page({
 
   async saveToAlbum() {
     try {
-      wx.showLoading({ title: '生成中' });
-      const path = await this._buildCover();
+      wx.showLoading({ title: '保存中' });
+      const path = this.generatedCoverPath || await this._buildCover();
       wx.hideLoading();
-      this._saveToAlbum(path, '已保存到相册');
+      this._saveToAlbum(path, '竖版分享封面已保存到相册');
     } catch (e) {
       wx.hideLoading();
       wx.showToast({ title: '生成失败', icon: 'none' });
@@ -418,7 +406,12 @@ Page({
       this.audio.pause();
       this.setData({ isPlayingPreview: false });
     }
-    wx.navigateTo({ url: `/pages/share/share?jobId=${encodeURIComponent(this.jobId)}&workId=${encodeURIComponent(this.workId)}` });
+    wx.navigateTo({
+      url:
+        `/pages/share/share?jobId=${encodeURIComponent(this.jobId)}` +
+        `&workId=${encodeURIComponent(this.workId)}` +
+        `&side=${this.data.songIndex}`,
+    });
   },
 
   goBack() {
