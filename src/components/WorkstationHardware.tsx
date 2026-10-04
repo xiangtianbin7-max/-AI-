@@ -85,27 +85,26 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   // Stereo VU Level Meter State (Left / Right Channels: 0.0 to 1.0)
   const [vuLevels, setVuLevels] = useState<{ left: number; right: number }>({ left: 0, right: 0 });
 
-  // Stereo VU Audio Level Meter Realtime Loop
+  // Stereo VU display: only use measured signal. If a playback path cannot expose
+  // analyser data (e.g. a remote HTMLAudio source without WebAudio decoding), show zero
+  // instead of inventing professional telemetry.
   useEffect(() => {
     let animId: number;
     const updateVUMeter = () => {
-      if (isSongPlaying || isAuditionPlaying) {
-        const now = Date.now();
-        // Dynamic music rhythm simulation with distinct Left / Right channel panning dynamics
-        const beatBase = Math.sin(now * 0.008) * 0.35 + Math.sin(now * 0.016) * 0.25 + 0.45;
-        const leftFluct = Math.sin(now * 0.024) * 0.18 + (Math.random() * 0.08 - 0.04);
-        const rightFluct = Math.cos(now * 0.021) * 0.18 + (Math.random() * 0.08 - 0.04);
-
-        const leftVal = Math.min(1, Math.max(0.08, beatBase + leftFluct));
-        const rightVal = Math.min(1, Math.max(0.08, beatBase + rightFluct));
-        setVuLevels({ left: leftVal, right: rightVal });
+      if (isSongPlaying) {
+        const m = audioEngine.getPlaybackAudioMetrics();
+        if (m.isPlaying) {
+          const leftVal = Math.min(1, Math.max(0, m.bassEnergy * 0.72 + m.midEnergy * 0.28));
+          const rightVal = Math.min(1, Math.max(0, m.midEnergy * 0.62 + m.trebleEnergy * 0.38));
+          setVuLevels({ left: leftVal, right: rightVal });
+        } else {
+          setVuLevels({ left: 0, right: 0 });
+        }
       } else if (isRecording) {
-        // Reactive microphone input level
-        const leftVal = Math.min(1, Math.max(0.05, audioVolume * 1.1 + Math.random() * 0.1));
-        const rightVal = Math.min(1, Math.max(0.05, audioVolume * 1.05 + Math.random() * 0.1));
-        setVuLevels({ left: leftVal, right: rightVal });
+        const level = Math.min(1, Math.max(0, audioVolume));
+        setVuLevels({ left: level, right: level });
       } else {
-        // Idle ambient subtle signal
+        // Audition via HTMLAudio is not routed through the analyser in this screen.
         setVuLevels({ left: 0, right: 0 });
       }
       animId = requestAnimationFrame(updateVUMeter);
@@ -839,7 +838,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
             {/* Audio Engine Specs / Studio Status Tag */}
             <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#1A2520] border border-[#00FF66]/30 text-[9px] font-mono text-[#00FF66]">
               <span className="w-1 h-1 rounded-full bg-[#00FF66] inline-block animate-pulse" />
-              <span>AI-DSP · 48kHz / 24bit</span>
+              <span>AI-DSP · REAL SIGNAL</span>
             </div>
           </div>
         </div>
