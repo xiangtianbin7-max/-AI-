@@ -284,15 +284,6 @@ function getLedger(limit) {
   return authRequest({ path: `/account/entries?limit=${encodeURIComponent(limit || 100)}` });
 }
 
-/** 消耗 1 次创作机会（MV 制作等场景，对齐网页端 appStore.consumeOneCredit） */
-function consumeCredit(ref) {
-  return authRequest({
-    method: 'POST',
-    path: '/account/consume',
-    data: { ref: ref || 'mv' },
-  });
-}
-
 module.exports = {
   baseUrl,
   url,
@@ -315,5 +306,4 @@ module.exports = {
   audioSrc,
   lyricsSrc,
   getLedger,
-  consumeCredit,
 };
