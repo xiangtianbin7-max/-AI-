@@ -1217,7 +1217,8 @@ function requireAdmin(req, res) {
     res.status(503).json({ error: '未配置 ADMIN_TOKEN，管理接口已禁用', hint: '在 .env 中设置 ADMIN_TOKEN 后重启' });
     return false;
   }
-  const got = String(req.get('X-Admin-Token') || req.query.token || '');
+  // 管理令牌只接受请求头，禁止 query token，避免进入访问日志/浏览器历史。
+  const got = String(req.get('X-Admin-Token') || '');
   if (got !== ADMIN_TOKEN) {
     res.status(401).json({ error: '管理令牌无效' });
     return false;
