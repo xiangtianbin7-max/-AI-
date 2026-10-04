@@ -252,6 +252,10 @@ Page({
 
   // ------- 歌名编辑 -------
   startEditTitle() {
+    if (this.data.sharedReadOnly) {
+      wx.showToast({ title: '好友分享页为只读', icon: 'none' });
+      return;
+    }
     this.setData({ editingTitle: true, titleDraft: this.data.title });
   },
 
@@ -288,6 +292,10 @@ Page({
 
   // 9:16 MV 使用真实高光音频 + 程序化 FFmpeg 视频，不调用高成本 AI 视频模型，也不额外扣次数。
   goMv() {
+    if (this.data.sharedReadOnly) {
+      wx.showToast({ title: '好友分享页为只读', icon: 'none' });
+      return;
+    }
     wx.navigateTo({
       url:
         '/pages/mv/mv?jobId=' + encodeURIComponent(this.data.jobId) +
@@ -297,6 +305,10 @@ Page({
   },
 
   goShare() {
+    if (this.data.sharedReadOnly) {
+      wx.showToast({ title: '好友分享页为只读', icon: 'none' });
+      return;
+    }
     wx.navigateTo({
       url:
         '/pages/share/share?jobId=' + encodeURIComponent(this.data.jobId) +
