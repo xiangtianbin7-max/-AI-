@@ -14,7 +14,15 @@ const TOKEN_KEY = 'hum2song_admin_token';
 
 export function getAdminToken(): string {
   try {
-    return localStorage.getItem(TOKEN_KEY) || '';
+    const current = sessionStorage.getItem(TOKEN_KEY);
+    if (current) return current;
+    // 一次性迁移旧版持久化 token，并立即从 localStorage 删除。
+    const legacy = localStorage.getItem(TOKEN_KEY) || '';
+    if (legacy) {
+      sessionStorage.setItem(TOKEN_KEY, legacy);
+      localStorage.removeItem(TOKEN_KEY);
+    }
+    return legacy;
   } catch {
     return '';
   }
@@ -22,8 +30,9 @@ export function getAdminToken(): string {
 
 export function setAdminToken(t: string): void {
   try {
-    if (t) localStorage.setItem(TOKEN_KEY, t.trim());
-    else localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(TOKEN_KEY);
+    if (t) sessionStorage.setItem(TOKEN_KEY, t.trim());
+    else sessionStorage.removeItem(TOKEN_KEY);
   } catch {
     /* 隐私模式写不进忽略 */
   }
@@ -31,6 +40,8 @@ export function setAdminToken(t: string): void {
 
 /** 同源解析，与 src/services/api.ts 的 apiBase 保持一致 */
 function adminBase(): string {
+  // 正式后台只允许同源 API，防止管理令牌被动态 API Base 带到第三方域名。
+  if (!import.meta.env.DEV) return '';
   try {
     const g = (globalThis as unknown as { __HUM2SONG_API_BASE__?: string }).__HUM2SONG_API_BASE__;
     if (typeof g === 'string' && g) return g.replace(/\/+$/, '');
