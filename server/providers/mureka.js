@@ -14,7 +14,7 @@
 // ⚠️ 与 SUNO 的三点关键差异（会直接影响产品表现，别忽略）：
 //   1) **没有歌词时间戳接口** → R10 的"副歌精确落点"会退化为比例启发式，
 //      高光切片会回退到约 30% 位置的比例启发式，因此只作为故障备用。
-//   2) 一次提交只返回 **1 个 task**（不代表只出 1 首，choices 里可能有多首）；
+//   2) 每个请求显式 `n:1`，因此 **1 个 task = 1 首歌**；
 //      需要 2 个独立任务时用 MUREKA_FANOUT=2 并发提交两次 —— ⚠️ 计费翻倍。
 //   3) 计费按**实际交付的歌曲数**计，mureka-7.6 = ¥0.25/首。
 //
@@ -105,6 +105,9 @@ export async function submitSong({
   const body = {
     lyrics: String(lyrics || ''),
     model,
+    // 官方默认 n=2。我们显式固定 n=1，让“一个 task = 一首歌”，
+    // 再由 fanout=2 精确构成 A/B 两首，避免请求数与歌曲数叠乘失控。
+    n: 1,
     prompt: styleText || 'pop, warm vocal',
   };
   if (title) body.title = String(title);
@@ -130,7 +133,7 @@ export async function submitSong({
   }
 
   // MUREKA_FANOUT>1 时并发多次提交，凑出与 SUNO 一致的"N 首歌"体验；⚠️ 计费 ×N
-  const fanout = Math.max(1, Math.min(3, Number(process.env.MUREKA_FANOUT) || 1));
+  const fanout = Math.max(1, Math.min(3, Number(process.env.MUREKA_FANOUT) || 2));
   const taskIds = [String(id)];
   for (let i = 1; i < fanout; i++) {
     try {
@@ -279,6 +282,6 @@ export function describe() {
     pricePerSongCNY: 0.25,
     supportsAlignedLyrics: false,
     configured: isConfigured(),
-    fanout: Math.max(1, Math.min(3, Number(process.env.MUREKA_FANOUT) || 1)),
+    fanout: Math.max(1, Math.min(3, Number(process.env.MUREKA_FANOUT) || 2)),
   };
 }
