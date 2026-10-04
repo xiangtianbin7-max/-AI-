@@ -22,6 +22,8 @@ const valid = {
   WXPAY_PRIVATE_KEY_PATH: '/secure/apiclient_key.pem',
   WXPAY_NOTIFY_URL: 'https://hum2.cn/api/v1/wxpay/notify',
   ALLOW_INTERNAL_CONSUME: '0',
+  ALLOW_DEVICE_SESSION: '0',
+  ALLOW_LEGACY_DEVICE_MIGRATION: '0',
   DAILY_COST_LIMIT_CNY: '200',
   ASSET_DRIVER: 'local',
 };
@@ -49,6 +51,14 @@ assert.ok(r.errors.some((x) => /私钥文件不存在/.test(x)));
 r = validateProductionConfig({ ...valid, ALLOW_INTERNAL_CONSUME: '1' }, { fileExists: () => true });
 assert.equal(r.ok, false);
 assert.ok(r.errors.some((x) => /ALLOW_INTERNAL_CONSUME/.test(x)));
+
+r = validateProductionConfig({ ...valid, ALLOW_DEVICE_SESSION: '1' }, { fileExists: () => true });
+assert.equal(r.ok, false);
+assert.ok(r.errors.some((x) => /ALLOW_DEVICE_SESSION/.test(x)));
+
+r = validateProductionConfig({ ...valid, ALLOW_LEGACY_DEVICE_MIGRATION: '1' }, { fileExists: () => true });
+assert.equal(r.ok, false);
+assert.ok(r.errors.some((x) => /ALLOW_LEGACY_DEVICE_MIGRATION/.test(x)));
 
 r = validateProductionConfig({ ...valid, SONG_PROVIDER: 'mureka', SONG_PROVIDER_FALLBACK: 'off', MUREKA_FANOUT: '1' }, { fileExists: () => true });
 assert.equal(r.ok, true);
