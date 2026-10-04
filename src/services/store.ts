@@ -1167,7 +1167,7 @@ class AppStore {
     /** 网页 H5（MWEB）真实支付：拿到 mwebUrl 后由调用方跳转收银台 */
     private async payByH5(order: Order): Promise<WxpayH5OrderResult | null> {
       try {
-        return await createWxpayH5Order({ deviceId: deviceId(), sku: order.sku });
+        return await createWxpayH5Order({ sku: order.sku });
       } catch (e) {
         this.runtime.lastError = `H5 支付下单失败：${e instanceof Error ? e.message : String(e)}`;
         this.notify();
