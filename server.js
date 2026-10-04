@@ -4,7 +4,7 @@ import 'dotenv/config';
 import express from 'express';
 import { unlink } from 'node:fs/promises';
 import { startPipeline, getJob, getTranscodeInfo, peekJob, getProviderInfo, getPersistenceInfo } from './server/pipeline.js';
-import { isFfmpegUsable } from './server/utils/transcode.js';
+import { isFfmpegUsable, toWav16k } from './server/utils/transcode.js';
 import { ensureFormat, mimeForFormat, publicAudioToFs } from './server/utils/derive.js';
 // 音频清理：WAV 是「点下载时按需生成」的无压缩产物（短歌一份 11.5MB），
 // 用完就该清。作品的 m4a/mp3 属于用户资产，本模块永不触碰。详见 server/utils/audioCleanup.js
@@ -41,6 +41,7 @@ import {
   resolveRequestIdentity,
   verifyToken,
 } from './server/security/session.js';
+import { issueAnalysisTicket, verifyAnalysisTicket } from './server/security/analysisTicket.js';
 // S0 · 幂等键：连点两次 / 超时重试不该扣两次钱（详见 server/store/idempotencyStore.js）
 import { abandon as abandonIdem, claim as claimIdem, finish as finishIdem, stats as idemStats } from './server/store/idempotencyStore.js';
 // S0 · 两阶段上传：音频先上传拿 audioId，生成请求体从几 MB 降到几十字节
@@ -54,6 +55,7 @@ import {
 // 内容安全：深度合成类目硬要求「输入 + 输出双向检测」与「违法不良信息处置机制」
 import {
   REPORT_REASONS,
+  checkMedia,
   checkText,
   getSafetyInfo,
   readAudit,
@@ -105,7 +107,8 @@ import {
 } from './server/store/assetStore.js';
 import { appendEntry, auditBalance, listEntries, transferAll } from './server/account/ledger.js';
 // S1 · 上游成本埋点 + 日成本熔断（让"真实毛利"可计算，且上游失控不纯亏损）
-import { isOverDailyLimit, getDailyLimitFen } from './server/store/costStore.js';
+import { isOverDailyLimit, getDailyLimitFen, recordCost, TEXT_MODEL_COST_FEN } from './server/store/costStore.js';
+import { analyzeAudio } from './server/providers/audio.js';
 // S1 · 结构化日志（替代散落的 console.error / console.warn）
 import { error as logError, warn as logWarn, info as logInfo } from './server/utils/logger.js';
 // 后台 API 注册表：可增删改查、可一键启停接口
@@ -128,7 +131,7 @@ const app = express();
 // 既能正常解析 JSON，又不丢失验签用的原始串（签名是对原始字节算的）。
 app.use(
   express.json({
-    limit: '25mb', // 5–15s 音频转 base64 也远小于此
+    limit: '25mb', // 5–30s 音频转 base64 也远小于此
     verify: (req, _res, buf) => {
       req.rawBody = buf;
     },
@@ -208,7 +211,7 @@ async function userIdOf(req, res) {
 
 // 下载允许的音频格式。⚠️ R11：WAV 只对短歌版开放
 //   WAV 是未压缩 PCM，3 分钟约 30MB，移动端（尤其微信内）下载体验极差；
-//   短歌 60–90s 约 10–15MB，仍在可接受范围。完整版一律给 MP3。
+//   高光分享版通常 15–28s，WAV 体积明显更小。完整版一律给 MP3。
 const AUDIO_FORMATS = ['mp3', 'wav', 'm4a'];
 /** 允许下载 WAV 的版本 */
 const WAV_ALLOWED_VARIANTS = ['short'];
@@ -226,7 +229,7 @@ app.get('/api/v1/health', async (req, res) => {
     models: {
       lyrics: process.env.DEEPSEEK_MODEL || 'deepseek-v4.1-flash',
       audio: process.env.QWEN_OMNI_MODEL || 'qwen3.8-omni-flash',
-      suno: process.env.SUNO_MODEL || 'chirp-hawk',
+      suno: process.env.SUNO_MODEL || 'chirp-hawk-wild',
       mureka: process.env.MUREKA_MODEL || 'V7.6',
     },
     // 出歌模型路由：SONG_PROVIDER 决定主模型，SONG_PROVIDER_FALLBACK 决定兜底
@@ -241,7 +244,7 @@ app.get('/api/v1/health', async (req, res) => {
     duration: {
       full: [150, 210],
       fullDefault: 180,
-      short: [60, 90],
+      short: [15, 28],
       policy: 'per-call billing → always render a full-length song, then trim a short cut locally',
       // R9：时长靠「BPM → 歌词字数预算」控住（见 server/utils/lengthModel.js）
       lyricLengthModel: {
@@ -260,7 +263,7 @@ app.get('/api/v1/health', async (req, res) => {
       // R11：WAV 只给短歌版（整曲约 30MB，移动端体验差）
       wavPolicy: {
         allowedVariants: WAV_ALLOWED_VARIANTS,
-        reason: '整曲 WAV 约 30MB；短歌 60–90s 约 10–15MB',
+        reason: '整曲 WAV 约 30MB；高光分享版通常 15–28s，体积明显更小',
       },
     },
   });
@@ -362,24 +365,34 @@ app.get('/api/v1/account/entries', async (req, res) => {
   res.json({ ok: true, entries: listEntries(owner, { limit }), audit: auditBalance(owner) });
 });
 
-// P0 · 付费入账（MVP 内测直通，仅接受白名单 SKU）。
-// ⚠️⚠️ 上线前必须替换为「微信支付回调 + 验签」，由服务端在支付成功后入账；
-//        否则任何客户端都能伪造「我付了钱」给自己充值，扣减服务端化也挡不住入账被刷。
+// 内测人工入账通道：正式环境默认关闭，避免客户端伪造充值。
+// 只有显式设置 ALLOW_INTERNAL_CREDIT=1 时才开放，且套餐与真实支付保持同一白名单。
 app.post('/api/v1/account/credit', async (req, res) => {
+  if (String(process.env.ALLOW_INTERNAL_CREDIT || '0') !== '1') {
+    return res.status(404).json({ error: '接口未开放', errorCode: 'NOT_AVAILABLE' });
+  }
   const owner = await userIdOf(req, res);
   if (!owner) return;
   const { sku } = req.body || {};
-  const PACK_CREDITS = { credits_5_tier1: 5, credits_30_tier2: 30 };
-  const credits = PACK_CREDITS[sku];
-  if (!credits) return res.status(400).json({ error: '未知套餐', errorCode: 'BAD_SKU' });
+  const PACKS = {
+    credits_7_tier1: { credits: 7, amountFen: 1290 },
+    credits_31_tier2: { credits: 31, amountFen: 3990 },
+  };
+  const pack = PACKS[sku];
+  if (!pack) return res.status(400).json({ error: '未知套餐', errorCode: 'BAD_SKU' });
 
-  // 内测直通也走订单：留下收款侧的痕迹，将来真支付只需换入账来源，账单格式不变
-  const order = await createOrder({ userId: owner, sku, amountFen: sku === 'credits_30_tier2' ? 3990 : 1290, credits, channel: 'internal' });
+  const order = await createOrder({
+    userId: owner,
+    sku,
+    amountFen: pack.amountFen,
+    credits: pack.credits,
+    channel: 'internal',
+  });
   if (order.ok) {
     await markPaid(order.order.outTradeNo, { amountFen: order.order.amountFen });
     await markCredited(order.order.outTradeNo);
   }
-  res.json(creditPaid(owner, credits, sku, { ref: order.order?.outTradeNo || '' }));
+  res.json(creditPaid(owner, pack.credits, sku, { ref: order.order?.outTradeNo || '' }));
 });
 
 // P0 · MV 消耗 1 次创作额度（服务端原子扣减，堵白拿）
@@ -491,6 +504,118 @@ app.post('/api/v1/upload', cheapGuard('session'), express.raw({ type: () => true
   }
 });
 
+// 录音完成后的真实声音预分析：给三个实体旋钮提供“AI推荐落点”。
+//
+// 这一步会真实调用一次 Qwen Omni，但返回一个绑定“用户 + 原始音频哈希”的服务端签名票据。
+// 用户随后点“生成”时，/api/v1/generate 校验票据后直接复用分析结果，避免重复调用 Qwen。
+// 失败时前端可以退回“随机灵感”，不影响正式生成链路。
+app.post('/api/v1/audio/analyze', async (req, res) => {
+  try {
+    const gate = guardCheap(clientIp(req), {
+      limit: Number(process.env.RISK_AUDIO_ANALYZE_PER_MIN) || 12,
+      rule: 'audio-analyze',
+    });
+    if (!gate.allowed) {
+      res.setHeader('Retry-After', String(gate.retryAfterSec));
+      return res.status(429).json({
+        error: gate.message,
+        errorCode: gate.code,
+        retryAfterSec: gate.retryAfterSec,
+      });
+    }
+
+    if (isOverDailyLimit(getDailyLimitFen())) {
+      return res.status(429).json({
+        error: '今日上游成本已达安全上限，暂不进行声音预分析；仍可直接生成',
+        errorCode: 'DAILY_COST_LIMIT_EXCEEDED',
+      });
+    }
+
+    const { audio, audioId, mimeType, deviceId, userId } = req.body || {};
+    if (!audio && !audioId) {
+      return res.status(400).json({ error: 'audio(base64) 或 audioId 不能为空', errorCode: 'BAD_REQUEST' });
+    }
+
+    const ident = resolveRequestIdentity(req);
+    if (ident.via === 'none') {
+      return res.status(401).json({
+        error: '需要登录凭据',
+        errorCode: 'UNAUTHORIZED',
+        reason: ident.reason || 'missing_token',
+      });
+    }
+
+    let ownerId = '';
+    if (ident.via === 'token') {
+      ownerId = ident.userId;
+    } else {
+      const did = String(deviceId || userId || '').trim();
+      const resolved = await resolveUserId(did);
+      ownerId = resolved.ok ? resolved.userId : String(userId || deviceId || 'anonymous');
+    }
+
+    let buffer;
+    let actualMime = mimeType || 'audio/webm';
+    if (audioId && !audio) {
+      const up = await readUpload(audioId);
+      if (!up.ok) {
+        return res.status(400).json({ error: up.error, errorCode: 'BAD_UPLOAD', reason: up.reason });
+      }
+      buffer = up.bytes;
+      actualMime = up.meta?.mimeType || actualMime;
+    } else {
+      buffer = Buffer.from(String(audio), 'base64');
+    }
+    if (!buffer?.length) {
+      return res.status(400).json({ error: '音频为空', errorCode: 'BAD_AUDIO' });
+    }
+
+    const inputMedia = await checkMedia({
+      buffer,
+      mimeType: actualMime,
+      kind: 'audio',
+      scene: 'input:audio:preflight',
+    });
+    if (inputMedia.action === 'block') {
+      return res.status(400).json({
+        error: '上传的音频未通过内容检测，请更换素材后重试',
+        errorCode: 'INPUT_AUDIO_BLOCKED',
+      });
+    }
+
+    const { buffer: wav, format } = await toWav16k(buffer, actualMime);
+    const startedAt = Date.now();
+    const analysis = await analyzeAudio({ base64: wav.toString('base64'), format });
+    recordCost({
+      provider: 'qwen-omni',
+      action: 'audio_preanalyze',
+      amountFen: TEXT_MODEL_COST_FEN,
+      userId: ownerId,
+      latencyMs: Date.now() - startedAt,
+      ok: true,
+    });
+
+    const analysisTicket = issueAnalysisTicket({
+      analysis,
+      audioBuffer: buffer,
+      userId: ownerId,
+    });
+
+    return res.json({
+      ok: true,
+      analysis,
+      analysisTicket,
+      moderationStatus: inputMedia.action === 'review' ? 'pending' : 'approved',
+    });
+  } catch (e) {
+    logWarn('[audio/analyze]', e?.message || String(e));
+    return res.status(502).json({
+      error: '声音分析暂时不可用，可继续使用随机灵感或直接生成',
+      errorCode: 'AUDIO_ANALYSIS_FAILED',
+    });
+  }
+});
+
 // 微信支付 · 支付配置状态（前端据此判断「真实支付可用 / 未配置」）
 app.get('/api/v1/wxpay/status', (req, res) => {
   res.json(getWxpayConfig());
@@ -503,11 +628,32 @@ app.post('/api/v1/wxpay/order', async (req, res) => {
     if (!isWxpayConfigured()) {
       return res.status(503).json({ error: '微信支付尚未配置（缺商户号/密钥），暂不可用', errorCode: 'WXPAY_NOT_CONFIGURED' });
     }
-    const { deviceId, sku, openid } = req.body || {};
-    if (!deviceId || !sku || !openid) {
-      return res.status(400).json({ error: '缺少 deviceId / sku / openid', errorCode: 'BAD_REQUEST' });
+
+    // 小程序支付的 openid 不再由客户端明文上送：直接从已登录会话绑定的用户身份读取，
+    // 避免客户端伪造 openid，也减少一次重复 wx.login / jscode2session。
+    const ident = resolveRequestIdentity(req);
+    if (ident.via !== 'token' || !ident.userId) {
+      return res.status(401).json({ error: '请先完成微信登录', errorCode: 'UNAUTHORIZED' });
     }
-    const order = await createJsapiOrder({ deviceId, sku, openid });
+    const { sku } = req.body || {};
+    if (!sku) {
+      return res.status(400).json({ error: '缺少 sku', errorCode: 'BAD_REQUEST' });
+    }
+
+    const user = await getUser(ident.userId);
+    const openid = String(user?.identities?.openid || '').trim();
+    if (!openid) {
+      return res.status(409).json({
+        error: '当前账号尚未绑定微信 openid，请重新进入小程序后再试',
+        errorCode: 'WXPAY_OPENID_MISSING',
+      });
+    }
+
+    const order = await createJsapiOrder({
+      deviceId: ident.userId,
+      sku: String(sku),
+      openid,
+    });
     res.status(201).json(order);
   } catch (e) {
     logError('[wxpay/order]', e);
@@ -570,12 +716,12 @@ app.post('/api/v1/wxpay/notify', async (req, res) => {
 // 这样前端不必挂一个几十秒的长请求，也能展示真实的阶段进度。
 app.post('/api/v1/generate', async (req, res) => {
   // S0 · 幂等：客户端点「生成」时生成一把钥匙，重试/连点复用同一把。
-  // ⚠️ 没有它，jobId 每次都是新的 → 账本幂等键防不住重复提交 → 连点两下扣两次 ¥0.36。
+  // ⚠️ 没有它，jobId 每次都是新的 → 账本幂等键防不住重复提交 → 连点两下会重复消耗一次上游生成成本。
   const idemKey = String(req.headers['idempotency-key'] || '').trim();
   /** @type {{key:string,userId:string}|null} */
   let idem = null;
   try {
-    const { audio, mimeType, knobs, deviceId, userId, audioId } = req.body || {};
+    const { audio, mimeType, knobs, deviceId, userId, audioId, analysisTicket } = req.body || {};
     if (!audio && !audioId) {
       return res.status(400).json({ error: 'audio(base64) 或 audioId 不能为空', errorCode: 'BAD_REQUEST' });
     }
@@ -643,6 +789,21 @@ app.post('/api/v1/generate', async (req, res) => {
       return res.status(400).json({ error: 'audio(base64) 不能为空', errorCode: 'BAD_REQUEST' });
     }
 
+    // 录音结束时若已经做过真实声音预分析，就校验“用户 + 音频哈希 + HMAC”票据并复用。
+    // 票据失效/不匹配时不报错：直接让 pipeline 正常再分析一次，保证生成可用性。
+    let preAnalysis = null;
+    if (analysisTicket) {
+      const verified = verifyAnalysisTicket(analysisTicket, {
+        audioBuffer: Buffer.from(String(audioBase64), 'base64'),
+        userId: ownerId,
+      });
+      if (verified.ok) {
+        preAnalysis = verified.analysis;
+      } else {
+        logWarn('analysis_ticket_rejected', { userId: ownerId, reason: verified.reason });
+      }
+    }
+
     // R3：风控闸门 —— **必须在 startPipeline 之前**。
     // 放在这里的意义：被限流的请求一次上游调用都不会发生，拒绝成本为 0。
     const ip = clientIp(req);
@@ -694,6 +855,7 @@ app.post('/api/v1/generate', async (req, res) => {
       audioBase64,
       mimeType: audioMime,
       knobs,
+      preAnalysis,
       userId: ownerId,
       deviceId: devId,
       jobId,
