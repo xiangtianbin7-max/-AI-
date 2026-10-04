@@ -19,10 +19,11 @@ import {
   Download,
 } from 'lucide-react';
 import { MUSIC_STYLES, MOOD_PRESETS, TRACK_PRESETS, IDLE_DIALOGUES, PRESET_SAMPLES } from '../services/musicData';
-import { audioEngine, MAX_RECORD_SEC, MIN_RECORD_SEC } from '../services/audioEngine';
+import { audioEngine } from '../services/audioEngine';
 import { appStore } from '../services/store';
 import { haptics } from '../services/haptics';
 import { PageRoute, PresetSample, SongWork, UploadRecord } from '../types';
+import { RetroGreenSpectrumAnalyzer } from './RetroGreenSpectrumAnalyzer';
 
 interface WorkstationProps {
   onNavigate: (route: PageRoute) => void;
@@ -30,6 +31,22 @@ interface WorkstationProps {
   onOpenExportPoster?: () => void;
   onOpenPayModal?: () => void;
 }
+
+// 12 precision laser-etched index dots around each knob, matching anniu.jpg reference photo
+const DIAL_INDEX_DOTS = [
+  { x: 0, y: -34 },
+  { x: 17, y: -29.4 },
+  { x: 29.4, y: -17 },
+  { x: 34, y: 0 },
+  { x: 29.4, y: 17 },
+  { x: 17, y: 29.4 },
+  { x: 0, y: 34 },
+  { x: -17, y: 29.4 },
+  { x: -29.4, y: 17 },
+  { x: -34, y: 0 },
+  { x: -29.4, y: -17 },
+  { x: -17, y: -29.4 },
+];
 
 export const WorkstationHardware: React.FC<WorkstationProps> = ({
   onNavigate,
@@ -51,6 +68,10 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   const [isRecording, setIsRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [audioVolume, setAudioVolume] = useState(0);
+  const [liveFrequencyBands, setLiveFrequencyBands] = useState<number[]>([]);
+  const peakVolumeRef = useRef<number>(0);
+  const volumeSumRef = useRef<number>(0);
+  const volumeSamplesCountRef = useRef<number>(0);
   const [recordedAudioUrl, setRecordedAudioUrl] = useState<string | null>(null);
   const [isAuditionPlaying, setIsAuditionPlaying] = useState(false);
   const auditionAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -59,8 +80,6 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   const [currentPlayingWork, setCurrentPlayingWork] = useState<SongWork | null>(null);
   const [playbackSeconds, setPlaybackSeconds] = useState(0);
   const [isSongPlaying, setIsSongPlaying] = useState(false);
-  /** 记录"已加载到播放器的作品 id"，用于判断能否**断点续播**（换歌则从头播） */
-  const playWorkIdRef = useRef<string | null>(null);
 
   // Stereo VU Level Meter State (Left / Right Channels: 0.0 to 1.0)
   const [vuLevels, setVuLevels] = useState<{ left: number; right: number }>({ left: 0, right: 0 });
@@ -68,31 +87,25 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   // Stereo VU Audio Level Meter Realtime Loop
   useEffect(() => {
     let animId: number;
-    let last = 0;
-    // ⚠️ 原来每帧 setState（新对象）→ 整组件 60fps 重渲染 → 按钮/整屏抖动。
-    //    现在节流到 ~12fps，且空闲态用"返回原对象"让 React 直接跳过重渲染。
-    const updateVUMeter = (t: number) => {
-      if (t - last >= 80) {
-        last = t;
-        if (isSongPlaying || isAuditionPlaying) {
-          const now = Date.now();
-          // Dynamic music rhythm simulation with distinct Left / Right channel panning dynamics
-          const beatBase = Math.sin(now * 0.008) * 0.35 + Math.sin(now * 0.016) * 0.25 + 0.45;
-          const leftFluct = Math.sin(now * 0.024) * 0.18 + (Math.random() * 0.08 - 0.04);
-          const rightFluct = Math.cos(now * 0.021) * 0.18 + (Math.random() * 0.08 - 0.04);
+    const updateVUMeter = () => {
+      if (isSongPlaying || isAuditionPlaying) {
+        const now = Date.now();
+        // Dynamic music rhythm simulation with distinct Left / Right channel panning dynamics
+        const beatBase = Math.sin(now * 0.008) * 0.35 + Math.sin(now * 0.016) * 0.25 + 0.45;
+        const leftFluct = Math.sin(now * 0.024) * 0.18 + (Math.random() * 0.08 - 0.04);
+        const rightFluct = Math.cos(now * 0.021) * 0.18 + (Math.random() * 0.08 - 0.04);
 
-          const leftVal = Math.min(1, Math.max(0.08, beatBase + leftFluct));
-          const rightVal = Math.min(1, Math.max(0.08, beatBase + rightFluct));
-          setVuLevels({ left: leftVal, right: rightVal });
-        } else if (isRecording) {
-          // Reactive microphone input level
-          const leftVal = Math.min(1, Math.max(0.05, audioVolume * 1.1 + Math.random() * 0.1));
-          const rightVal = Math.min(1, Math.max(0.05, audioVolume * 1.05 + Math.random() * 0.1));
-          setVuLevels({ left: leftVal, right: rightVal });
-        } else {
-          // Idle：已归零就不重建对象（避免无谓重渲染）
-          setVuLevels((prev) => (prev.left === 0 && prev.right === 0 ? prev : { left: 0, right: 0 }));
-        }
+        const leftVal = Math.min(1, Math.max(0.08, beatBase + leftFluct));
+        const rightVal = Math.min(1, Math.max(0.08, beatBase + rightFluct));
+        setVuLevels({ left: leftVal, right: rightVal });
+      } else if (isRecording) {
+        // Reactive microphone input level
+        const leftVal = Math.min(1, Math.max(0.05, audioVolume * 1.1 + Math.random() * 0.1));
+        const rightVal = Math.min(1, Math.max(0.05, audioVolume * 1.05 + Math.random() * 0.1));
+        setVuLevels({ left: leftVal, right: rightVal });
+      } else {
+        // Idle ambient subtle signal
+        setVuLevels({ left: 0, right: 0 });
       }
       animId = requestAnimationFrame(updateVUMeter);
     };
@@ -158,10 +171,6 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   const recordTimerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isPressingRecordRef = useRef(false);
-  /** 已录秒数（用 ref 避免在 setInterval / 回调里读到过期 state） */
-  const recordSecondsRef = useRef(0);
-  /** 是否处于一次有效录音中，防止重复触发停止 */
-  const recordingActiveRef = useRef(false);
 
   const selectedStyle = MUSIC_STYLES[selectedStyleIndex];
   const selectedMood = MOOD_PRESETS[selectedMoodIndex];
@@ -218,13 +227,31 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     }
   }, [currentTask]);
 
-  // 录音计时与 5–15s 硬约束的 effect 见文件末尾（依赖 handleStopRecording，需定义在其之后）
+  // Record Seconds Timer
+  useEffect(() => {
+    if (isRecording) {
+      recordTimerRef.current = window.setInterval(() => {
+        setRecordSeconds((s) => {
+          if (s >= 29) {
+            handleStopRecording();
+            return 30;
+          }
+          return s + 1;
+        });
+      }, 1000);
+    } else {
+      if (recordTimerRef.current) {
+        clearInterval(recordTimerRef.current);
+        recordTimerRef.current = null;
+      }
+    }
+    return () => {
+      if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+    };
+  }, [isRecording]);
 
   // --- RECORDING HANDLERS ---
   const handleStartRecording = async () => {
-    if (recordingActiveRef.current) return;
-    recordingActiveRef.current = true;
-
     // Tactile dual-pulse mechanical latch engagement for REC switch
     haptics.recordStart();
 
@@ -236,65 +263,56 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     setIsAuditionPlaying(false);
     setIsSongPlaying(false);
 
+    peakVolumeRef.current = 0;
+    volumeSumRef.current = 0;
+    volumeSamplesCountRef.current = 0;
+    setLiveFrequencyBands([]);
     setRecordSeconds(0);
-    recordSecondsRef.current = 0;
     setRecordedAudioUrl(null);
     setKnobHintText(null);
     setIsRecording(true);
     setMachineState('recording');
 
-    const started = await audioEngine.startRecording((vol) => {
-      setAudioVolume(vol);
-    });
+    const started = await audioEngine.startRecording(
+      (vol) => {
+        setAudioVolume(vol);
+        if (vol > peakVolumeRef.current) peakVolumeRef.current = vol;
+        volumeSumRef.current += vol;
+        volumeSamplesCountRef.current += 1;
+      },
+      (bands) => {
+        setLiveFrequencyBands(bands);
+      }
+    );
 
     if (!started) {
-      setDialogueText('[提示] 未检测到麦克风，本次将使用内置兜底音频，链路仍可完整跑通');
+      // Fallback
+      setDialogueText('[提示] 麦克风受限，您可点击上方使用灵感原声');
     }
   };
 
-  /** 停止录音；auto=true 表示到了 15 秒上限被自动收尾 */
-  const handleStopRecording = async (auto = false) => {
-    if (!recordingActiveRef.current) return;
-    recordingActiveRef.current = false;
-
+  const handleStopRecording = async () => {
+    if (!isRecording) return;
     // Spring release mechanical snap
     haptics.recordStop();
 
     setIsRecording(false);
-    if (recordTimerRef.current) {
-      clearInterval(recordTimerRef.current);
-      recordTimerRef.current = null;
-    }
-
     const result = await audioEngine.stopRecording();
-    const sec = result.durationMs / 1000;
-
-    // ==== 5–15s 硬约束 ====
-    if (!auto && !result.isFallback && sec < MIN_RECORD_SEC) {
-      haptics.warning();
-      URL.revokeObjectURL(result.url);
-      setRecordedAudioUrl(null);
-      setRecordSeconds(0);
-      setMachineState('idle');
-      triggerKnobHint(
-        `太短了（${sec.toFixed(1)} 秒）。请至少哼 ${MIN_RECORD_SEC} 秒，最长 ${MAX_RECORD_SEC} 秒`
-      );
-      return;
-    }
-
-    const clampedMs = Math.min(result.durationMs, MAX_RECORD_SEC * 1000);
     setRecordedAudioUrl(result.url);
-    setRecordSeconds(Math.round(clampedMs / 1000));
+
+    const finalAvgVol = volumeSamplesCountRef.current > 0
+      ? volumeSumRef.current / volumeSamplesCountRef.current
+      : audioVolume || 0.72;
 
     const uploadRecord: UploadRecord = {
       id: 'upload_' + Date.now(),
       userId: appStore.getUser().id,
-      objectKey: 'audio_' + Date.now() + (result.blob.type.includes('mp4') ? '.m4a' : '.webm'),
-      durationMs: Math.round(clampedMs),
+      objectKey: 'audio_' + Date.now() + '.webm',
+      durationMs: Math.max(3000, recordSeconds * 1000),
       audioBlobUrl: result.url,
-      audioBlob: result.blob,
-      mimeType: result.blob.type || 'audio/webm',
-      sampleType: result.isFallback ? '麦克风不可用 · 兜底音频' : '自录声音',
+      sampleType: '自录声音',
+      avgVolume: Math.min(1.0, Math.max(0.2, finalAvgVol)),
+      peakVolume: peakVolumeRef.current || 0.85,
       status: 'ready',
       createdAt: new Date().toISOString(),
     };
@@ -302,13 +320,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
     setMachineState('audition_ready');
     // AI analyzes the newly recorded voice and dynamically rotates the 3 style knobs
-    triggerAiKnobRandomize(Math.round(clampedMs / 1000), '自录声音');
-
-    if (result.isFallback) {
-      triggerKnobHint('未检测到麦克风，已用内置兜底音频代替（可继续完成生成）');
-    } else if (auto) {
-      triggerKnobHint(`已录满 ${MAX_RECORD_SEC} 秒，自动完成录制`);
-    }
+    triggerAiKnobRandomize(recordSeconds, '自录声音');
   };
 
   // --- AUDITION PLAY / STOP ---
@@ -328,30 +340,24 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     haptics.buttonPress();
 
     if (isAuditionPlaying) {
-      // 暂停（保留进度），下次按播放继续，而不是回到开头
-      audioEngine.pausePlayback();
-      setIsAuditionPlaying(false);
-      return;
-    }
-
-    // 同一段录音且处于暂停态 → 从断点续播
-    if (machineState === 'audition_ready' && audioEngine.hasPausedPlayback()) {
-      audioEngine.resumePlayback();
-      setIsAuditionPlaying(true);
-      return;
-    }
-
-    setIsAuditionPlaying(true);
-    setPlaybackSeconds(0);
-    // 播真实的录音 Blob（不再放合成音）
-    audioEngine.playAudioUrl(
-      recordedAudioUrl,
-      (cur) => setPlaybackSeconds(Math.floor(cur)),
-      () => {
-        setIsAuditionPlaying(false);
-        setPlaybackSeconds(0);
+      if (auditionAudioRef.current) {
+        auditionAudioRef.current.pause();
       }
-    );
+      audioEngine.stopPlayback();
+      setIsAuditionPlaying(false);
+    } else {
+      setIsAuditionPlaying(true);
+      if (auditionAudioRef.current) {
+        auditionAudioRef.current.src = recordedAudioUrl;
+        auditionAudioRef.current.currentTime = 0;
+        auditionAudioRef.current.play().catch(() => {
+          // Play simulated tone if blob doesn't play
+          audioEngine.playSong(selectedStyle.id, 10, undefined, () => setIsAuditionPlaying(false));
+        });
+      } else {
+        audioEngine.playSong(selectedStyle.id, 10, undefined, () => setIsAuditionPlaying(false));
+      }
+    }
   };
 
   // --- GENERATE SONG ---
@@ -379,14 +385,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
     setMachineState('generating');
     const inputDesc = `${selectedStyle.name} · ${selectedMood.name}`;
-
-    // 把面板三个旋钮映射到 SUNO 五维提示词的第 1/4/5 维；其余维度交给后端随机（首次生成的"随机模式"）
-    appStore.startGenerationTask(selectedStyle.id, inputDesc, {
-      style: selectedStyle.sunoTag || selectedStyle.id,
-      instruments: selectedTrack.sunoInstrument,
-      structureMood: selectedMood.sunoMood,
-      makeInstrumental: selectedTrack.id === 'instrumental',
-    });
+    appStore.startGenerationTask(selectedStyle.id, inputDesc);
   };
 
   // --- PLAY GENERATED SONG ---
@@ -395,37 +394,23 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     haptics.buttonPress();
 
     if (isSongPlaying) {
-      // 暂停：保留播放位置，下次按播放**断点续播**（不再回到开头）
-      audioEngine.pausePlayback();
+      audioEngine.stopPlayback();
       setIsSongPlaying(false);
-      return;
-    }
-
-    // 同一首歌且处于暂停态 → 续播
-    if (playWorkIdRef.current === currentPlayingWork.id && audioEngine.hasPausedPlayback()) {
-      audioEngine.resumePlayback();
+    } else {
       setIsSongPlaying(true);
-      return;
+      audioEngine.playSong(
+        currentPlayingWork.styleKey || selectedStyle.id,
+        45,
+        (current) => {
+          setPlaybackSeconds(Math.floor(current));
+        },
+        () => {
+          setIsSongPlaying(false);
+          setPlaybackSeconds(0);
+        },
+        playbackSeconds
+      );
     }
-
-    // 首次播放 / 换了一首歌 → 从头播
-    playWorkIdRef.current = currentPlayingWork.id;
-    setIsSongPlaying(true);
-    setPlaybackSeconds(0);
-    // 播真实成歌文件；没有真实音频（演示作品）时才退到合成音
-    audioEngine.playSong(
-      { audioUrl: currentPlayingWork.audioUrl, styleKey: currentPlayingWork.styleKey || selectedStyle.id },
-      Math.round(currentPlayingWork.durationMs / 1000) || 45,
-      (current) => {
-        setPlaybackSeconds(Math.floor(current));
-      },
-      () => {
-        setIsSongPlaying(false);
-        setPlaybackSeconds(0);
-        playWorkIdRef.current = null;
-      },
-      0
-    );
   };
 
   // --- RETAKE / RESET ---
@@ -440,7 +425,6 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     setRecordedAudioUrl(null);
     setRecordSeconds(0);
     setPlaybackSeconds(0);
-    playWorkIdRef.current = null;
     appStore.setCurrentUpload(null);
     setMachineState('idle');
     triggerKnobHint('已重置！随时按住中央红色【REC】开始新录制');
@@ -501,20 +485,25 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     triggerAiKnobRandomize(sample.duration, `原声「${sample.name}」`);
   };
 
-  // Helper: Format Timecode 00:MM:SS —— 完全由**真实播放秒数**驱动。
-  // ⚠️ 不再用 Date.now()%1000 造假毫秒：那是"看起来在动"的假数据，实际和播放不同步，观感是乱跳。
+  // Helper: Format Timecode 00:12:10
   const formatTimecode = () => {
-    let sec = 0;
     if (machineState === 'recording') {
-      sec = recordSeconds;
-    } else if (machineState === 'playing_song') {
-      sec = playbackSeconds;
-    } else if (machineState === 'audition_ready') {
-      sec = isAuditionPlaying ? playbackSeconds : recordSeconds;
+      const s = recordSeconds < 10 ? `0${recordSeconds}` : recordSeconds;
+      const ms = Math.floor((Date.now() % 1000) / 10);
+      const msStr = ms < 10 ? `0${ms}` : ms;
+      return `00:${s}:${msStr}`;
     }
-    const m = Math.floor(sec / 60);
-    const s = Math.floor(sec % 60);
-    return `00:${m < 10 ? `0${m}` : m}:${s < 10 ? `0${s}` : s}`;
+    if (machineState === 'playing_song') {
+      const s = playbackSeconds < 10 ? `0${playbackSeconds}` : playbackSeconds;
+      const ms = Math.floor((Date.now() % 1000) / 10);
+      const msStr = ms < 10 ? `0${ms}` : ms;
+      return `00:${s}:${msStr}`;
+    }
+    if (machineState === 'audition_ready') {
+      const s = recordSeconds < 10 ? `0${recordSeconds}` : recordSeconds;
+      return `00:${s}:00`;
+    }
+    return '00:00:00';
   };
 
   // Calculate Knob Rotation Angles (-135deg to +135deg)
@@ -531,13 +520,13 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
     switch (machineState) {
       case 'recording':
-        return recordSeconds < MIN_RECORD_SEC
-          ? `▶ 正在拾取声音… 还需 ${MIN_RECORD_SEC - recordSeconds} 秒（有效时长 ${MIN_RECORD_SEC}–${MAX_RECORD_SEC}s）`
-          : `▶ 录制中 ${recordSeconds}s · 到 ${MAX_RECORD_SEC}s 自动收尾`;
+        return recordSeconds < 3
+          ? '▶ 正在拾取您的声音… 请保持哼唱或说话'
+          : `▶ 录制中 (${recordSeconds}s) · 随时松开或点击停止`;
       case 'audition_ready':
         return isAuditionPlaying
           ? '▶ 正在回放试听录音片段… 检查音质'
-          : `● 已录到 ${recordSeconds} 秒 · 试听确认后旋转旋钮定制成歌`;
+          : '● 声音片段已捕获！请试听检查，或直接旋转旋钮定制成歌';
       case 'generating':
         return currentTask?.statusMessage || '⚡ AI 音乐工坊创作中… 提取动机、编排鼓点与旋律';
       case 'playing_song':
@@ -550,26 +539,22 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     }
   };
 
-  // 当前作品的真实时长（秒）
-  const songDurationSec = currentPlayingWork?.durationMs
-    ? Math.max(1, Math.round(currentPlayingWork.durationMs / 1000))
-    : 45;
-
   // Synchronized Lyrics highlight calculation
   const getActiveLyricIndex = () => {
-    if (!currentPlayingWork?.lyrics?.length) return 0;
+    if (!currentPlayingWork?.lyrics) return 0;
     const totalLines = currentPlayingWork.lyrics.length;
-    const progressRatio = Math.min(1, playbackSeconds / songDurationSec);
-    return Math.min(totalLines - 1, Math.floor(progressRatio * totalLines));
+    const progressRatio = Math.min(1, playbackSeconds / 45);
+    return Math.floor(progressRatio * totalLines);
   };
 
   // Calculate Playback / Record / Synthesis Time Percentage (0 - 100%)
   const getPlaybackPercentage = () => {
     if (machineState === 'playing_song') {
-      return Math.min(100, Math.floor((playbackSeconds / songDurationSec) * 100));
+      const totalDur = currentPlayingWork?.durationMs ? Math.round(currentPlayingWork.durationMs / 1000) : 45;
+      return Math.min(100, Math.floor((playbackSeconds / totalDur) * 100));
     }
     if (machineState === 'recording') {
-      return Math.min(100, Math.floor((recordSeconds / MAX_RECORD_SEC) * 100));
+      return Math.min(100, Math.floor((recordSeconds / 30) * 100));
     }
     if (machineState === 'generating') {
       return currentTask?.progressPercent || 0;
@@ -582,28 +567,6 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     }
     return 0;
   };
-
-  // 录音计时 —— 5–15s 硬约束：到 15s 自动收尾并提示
-  useEffect(() => {
-    if (isRecording) {
-      recordSecondsRef.current = 0;
-      setRecordSeconds(0);
-      recordTimerRef.current = window.setInterval(() => {
-        recordSecondsRef.current += 1;
-        setRecordSeconds(recordSecondsRef.current);
-        if (recordSecondsRef.current >= MAX_RECORD_SEC) {
-          triggerKnobHint(`已达 ${MAX_RECORD_SEC} 秒上限，自动完成录制`);
-          void handleStopRecording(true);
-        }
-      }, 1000);
-    } else if (recordTimerRef.current) {
-      clearInterval(recordTimerRef.current);
-      recordTimerRef.current = null;
-    }
-    return () => {
-      if (recordTimerRef.current) clearInterval(recordTimerRef.current);
-    };
-  }, [isRecording]);
 
   return (
     <div className="flex-1 flex flex-col justify-between p-3 sm:p-4 metal-chassis-bg bg-[#7A7E84] select-none text-[#E2E4E8] font-sans">
@@ -621,7 +584,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
             <span className="tracking-wider">AI MUSIC WORKSTATION</span>
           </div>
           <span className="text-[10px] text-[#C2C6CC] font-mono font-medium drop-shadow-xs">
-            {isTrialAvailable ? '首首免费' : `余量:${remainingCount}首`}
+            {isTrialAvailable ? '首次免费' : `余量:${remainingCount}首`}
           </span>
         </div>
 
@@ -737,54 +700,43 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
         {/* Screen Central Content: Dynamic Waveform / Matrix / Lyrics */}
         <div className="relative z-10 my-auto py-2 flex flex-col items-center justify-center text-center">
-          {/* STATE A: Recording or Live Waveform */}
+          {/* STATE A: Recording Live Retro Green Glowing Bar Spectrum Array */}
           {machineState === 'recording' && (
             <div className="w-full flex flex-col items-center">
-              <div className="relative w-full h-16 flex items-center justify-center gap-1">
-                {/* Audio Waveform Bars */}
-                {Array.from({ length: 28 }).map((_, i) => {
-                  const hFactor = Math.sin(i * 0.4 + Date.now() * 0.005) * 0.5 + 0.5;
-                  const barHeight = Math.max(6, Math.min(54, (audioVolume * 60 + hFactor * 30)));
-                  return (
-                    <motion.div
-                      key={i}
-                      animate={{ height: barHeight }}
-                      transition={{ duration: 0.08 }}
-                      className="w-1.5 bg-[#FFFFFF] rounded-full shadow-[0_0_6px_rgba(255,255,255,0.8)]"
-                    />
-                  );
-                })}
-                {/* Red Scanning Needle */}
-                <motion.div
-                  animate={{ left: ['5%', '95%'] }}
-                  transition={{ repeat: Infinity, duration: 2, ease: 'linear' }}
-                  className="absolute top-0 bottom-0 w-0.5 bg-[#FF3344] shadow-[0_0_8px_#FF3344]"
-                >
-                  <div className="w-2 h-2 rounded-full bg-[#FF3344] -translate-x-[3px]" />
-                </motion.div>
-              </div>
+              <RetroGreenSpectrumAnalyzer
+                isRecording={true}
+                volume={audioVolume}
+                frequencyBands={liveFrequencyBands}
+                compact={false}
+                className="w-full"
+              />
             </div>
           )}
 
-          {/* STATE B: Audition Ready (Recorded Waveform Review) */}
+          {/* STATE B: Audition Ready (Recorded Waveform Review & Spectrum) */}
           {machineState === 'audition_ready' && (
             <div className="w-full flex flex-col items-center">
-              <div className="relative w-full h-14 flex items-center justify-center gap-1">
-                {Array.from({ length: 28 }).map((_, i) => {
-                  const staticHeight = Math.abs(Math.sin(i * 0.6)) * 40 + 8;
-                  return (
-                    <div
-                      key={i}
-                      style={{ height: `${staticHeight}px` }}
-                      className={`w-1.5 rounded-full transition-all ${
-                        isAuditionPlaying
-                          ? 'bg-[#00FF66] shadow-[0_0_6px_rgba(0,255,102,0.8)]'
-                          : 'bg-[#E0E0E0]/80'
-                      }`}
-                    />
-                  );
-                })}
-              </div>
+              {isAuditionPlaying ? (
+                <RetroGreenSpectrumAnalyzer
+                  isRecording={false}
+                  volume={0.72}
+                  compact={true}
+                  className="w-full"
+                />
+              ) : (
+                <div className="relative w-full h-14 flex items-center justify-center gap-1">
+                  {Array.from({ length: 28 }).map((_, i) => {
+                    const staticHeight = Math.abs(Math.sin(i * 0.6)) * 40 + 8;
+                    return (
+                      <div
+                        key={i}
+                        style={{ height: `${staticHeight}px` }}
+                        className="w-1.5 rounded-full bg-[#00FF66]/80 shadow-[0_0_6px_rgba(0,255,102,0.6)]"
+                      />
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
 
@@ -964,7 +916,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
       {/* ========================================================================= */}
       {/* 3. UNIFIED MODULAR HARDWARE CONTROL CHASSIS (KNOBS + BUTTONS ZERO GAPS)   */}
-      {/* Strictly aligned 3-column modular architecture matching reference photo   */}
+      {/* Classic metallic gray hardware chassis matching surrounding panel colors   */}
       {/* ========================================================================= */}
       <div className="w-full rounded-2xl overflow-hidden border-2 border-[#15171A] bg-[#15171A] shadow-[0_12px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.15)] flex flex-col gap-[1.5px]">
         {/* ROW 1: 3 INDUSTRIAL CONTROL KNOBS (TILES 1, 2, 3) */}
@@ -973,46 +925,49 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
           <div
             id="knob-tile-style"
             onClick={handleRotateStyleKnob}
-            className={`flex flex-col items-center justify-center py-3.5 px-2 transition-colors cursor-pointer select-none group relative metal-tile-bg hover:metal-tile-hover active:metal-tile-active`}
+            className="flex flex-col items-center justify-center py-4 px-2 transition-colors cursor-pointer select-none group relative metal-tile-bg hover:metal-tile-hover active:metal-tile-active"
             title="点击手动旋转切换曲风（录音后 AI 自动感知旋转）"
           >
-            {/* AI Perception Badge */}
+            {/* AI Perception Beacon */}
             {isAiAnalyzingKnobs && (
-              <span className="absolute top-1.5 right-1.5 flex h-2 w-2">
+              <span className="absolute top-2 right-2 flex h-2 w-2">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00FF66] opacity-75" />
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-[#00FF66]" />
               </span>
             )}
-            {/* Knob Outer Concave Dish Well with Chamfered Rim */}
-            <div className={`relative w-16 h-16 sm:w-18 sm:h-18 rounded-full concave-well flex items-center justify-center border border-[#383C42] group-hover:scale-102 transition-transform ${
-              isAiAnalyzingKnobs ? 'shadow-[0_0_12px_rgba(0,255,102,0.4)]' : ''
-            }`}>
-              {/* Cylindrical Raised Dial Cap */}
-              <div className="w-13 h-13 sm:w-15 sm:h-15 rounded-full hardware-knob-dial flex items-center justify-center relative border border-[#5A5E64]">
-                {/* Inner Dial Center Ring */}
-                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full hardware-knob-cap flex items-center justify-center">
-                  {/* Rotating Indicator Needle with Recessed Jewel Lens */}
-                  <div
-                    className="w-full h-full relative transition-transform duration-200 ease-out"
-                    style={{
-                      transform: `rotate(${getKnobAngle(selectedStyleIndex, MUSIC_STYLES.length)}deg)`,
-                    }}
-                  >
-                    {/* Glowing Precision Indicator Lens */}
-                    <div className="absolute top-1 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full led-jewel-bezel flex items-center justify-center p-[0.5px]">
-                      <span className={`w-1.5 h-1.5 rounded-full bg-[#FF4500] shadow-[0_0_6px_#FF4500] ${
-                        isAiAnalyzingKnobs ? 'animate-pulse bg-[#00FF66] shadow-[0_0_8px_#00FF66]' : ''
-                      }`} />
-                    </div>
-                  </div>
-                </div>
+            
+            {/* Precision Industrial Knob Assembly (matching anniu.jpg reference photo) */}
+            <div className="relative w-20 h-20 sm:w-22 sm:h-22 flex items-center justify-center">
+              {/* 12 Laser-Etched Dial Index Micro-Dots */}
+              {DIAL_INDEX_DOTS.map((dot, idx) => (
+                <span
+                  key={idx}
+                  className="absolute w-[3px] h-[3px] rounded-full bg-[#181A1D] opacity-80 pointer-events-none shadow-[inset_0_1px_1px_rgba(0,0,0,0.8),0_0.5px_0.5px_rgba(255,255,255,0.25)]"
+                  style={{
+                    transform: `translate(${dot.x}px, ${dot.y}px)`,
+                  }}
+                />
+              ))}
+
+              {/* Machined Cylindrical Brushed Aluminum Knob with Anisotropic Reflection */}
+              <div
+                className={`relative w-13 h-13 sm:w-14 sm:h-14 rounded-full precision-aluminum-knob border border-white/80 cursor-pointer flex items-center justify-center transition-transform duration-300 ease-out group-hover:scale-102 active:scale-98 ${
+                  isAiAnalyzingKnobs ? 'ring-2 ring-[#00FF66]/80 shadow-[0_0_14px_rgba(0,255,102,0.45)]' : ''
+                }`}
+                style={{
+                  transform: `rotate(${getKnobAngle(selectedStyleIndex, MUSIC_STYLES.length)}deg)`,
+                }}
+              >
+                {/* Vermilion Red Lacquered Indicator Dot (matching anniu.jpg) */}
+                <div className="absolute top-2 left-1/2 -translate-x-1/2 w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full vermilion-indicator-dot" />
               </div>
             </div>
-            {/* Label below Knob */}
-            <span className="mt-1.5 text-[11px] font-bold text-[#F0F1F3] tracking-tight truncate max-w-full drop-shadow-xs">
+
+            {/* Precision Laser-Marked Typography */}
+            <span className="mt-2 text-xs font-bold text-[#F0F1F3] tracking-wider truncate max-w-full drop-shadow-xs">
               {selectedStyle.name}
             </span>
-            <span className="text-[9px] text-[#A8ACB4] uppercase font-mono font-semibold leading-none">
+            <span className="text-[9px] text-[#A8ACB4] uppercase font-mono font-semibold tracking-widest leading-none mt-0.5">
               {selectedStyle.enName}
             </span>
           </div>
@@ -1021,39 +976,48 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
           <div
             id="knob-tile-mood"
             onClick={handleRotateMoodKnob}
-            className={`flex flex-col items-center justify-center py-3.5 px-2 transition-colors cursor-pointer select-none group relative metal-tile-bg hover:metal-tile-hover active:metal-tile-active`}
+            className="flex flex-col items-center justify-center py-4 px-2 transition-colors cursor-pointer select-none group relative metal-tile-bg hover:metal-tile-hover active:metal-tile-active"
             title="点击手动旋转切换情绪氛围（录音后 AI 自动感知旋转）"
           >
             {isAiAnalyzingKnobs && (
-              <span className="absolute top-1.5 right-1.5 flex h-2 w-2">
+              <span className="absolute top-2 right-2 flex h-2 w-2">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00FF66] opacity-75" />
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-[#00FF66]" />
               </span>
             )}
-            <div className={`relative w-16 h-16 sm:w-18 sm:h-18 rounded-full concave-well flex items-center justify-center border border-[#383C42] group-hover:scale-102 transition-transform ${
-              isAiAnalyzingKnobs ? 'shadow-[0_0_12px_rgba(0,255,102,0.4)]' : ''
-            }`}>
-              <div className="w-13 h-13 sm:w-15 sm:h-15 rounded-full hardware-knob-dial flex items-center justify-center relative border border-[#5A5E64]">
-                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full hardware-knob-cap flex items-center justify-center">
-                  <div
-                    className="w-full h-full relative transition-transform duration-200 ease-out"
-                    style={{
-                      transform: `rotate(${getKnobAngle(selectedMoodIndex, MOOD_PRESETS.length)}deg)`,
-                    }}
-                  >
-                    <div className="absolute top-1 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full led-jewel-bezel flex items-center justify-center p-[0.5px]">
-                      <span className={`w-1.5 h-1.5 rounded-full bg-[#FF4500] shadow-[0_0_6px_#FF4500] ${
-                        isAiAnalyzingKnobs ? 'animate-pulse bg-[#00FF66] shadow-[0_0_8px_#00FF66]' : ''
-                      }`} />
-                    </div>
-                  </div>
-                </div>
+            
+            {/* Precision Industrial Knob Assembly (matching anniu.jpg reference photo) */}
+            <div className="relative w-20 h-20 sm:w-22 sm:h-22 flex items-center justify-center">
+              {/* 12 Laser-Etched Dial Index Micro-Dots */}
+              {DIAL_INDEX_DOTS.map((dot, idx) => (
+                <span
+                  key={idx}
+                  className="absolute w-[3px] h-[3px] rounded-full bg-[#181A1D] opacity-80 pointer-events-none shadow-[inset_0_1px_1px_rgba(0,0,0,0.8),0_0.5px_0.5px_rgba(255,255,255,0.25)]"
+                  style={{
+                    transform: `translate(${dot.x}px, ${dot.y}px)`,
+                  }}
+                />
+              ))}
+
+              {/* Machined Cylindrical Brushed Aluminum Knob with Anisotropic Reflection */}
+              <div
+                className={`relative w-13 h-13 sm:w-14 sm:h-14 rounded-full precision-aluminum-knob border border-white/80 cursor-pointer flex items-center justify-center transition-transform duration-300 ease-out group-hover:scale-102 active:scale-98 ${
+                  isAiAnalyzingKnobs ? 'ring-2 ring-[#00FF66]/80 shadow-[0_0_14px_rgba(0,255,102,0.45)]' : ''
+                }`}
+                style={{
+                  transform: `rotate(${getKnobAngle(selectedMoodIndex, MOOD_PRESETS.length)}deg)`,
+                }}
+              >
+                {/* Vermilion Red Lacquered Indicator Dot (matching anniu.jpg) */}
+                <div className="absolute top-2 left-1/2 -translate-x-1/2 w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full vermilion-indicator-dot" />
               </div>
             </div>
-            <span className="mt-1.5 text-[11px] font-bold text-[#F0F1F3] tracking-tight truncate max-w-full drop-shadow-xs">
+
+            {/* Precision Laser-Marked Typography */}
+            <span className="mt-2 text-xs font-bold text-[#F0F1F3] tracking-wider truncate max-w-full drop-shadow-xs">
               {selectedMood.name}
             </span>
-            <span className="text-[9px] text-[#A8ACB4] uppercase font-mono font-semibold leading-none">
+            <span className="text-[9px] text-[#A8ACB4] uppercase font-mono font-semibold tracking-widest leading-none mt-0.5">
               {selectedMood.enName}
             </span>
           </div>
@@ -1062,39 +1026,48 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
           <div
             id="knob-tile-track"
             onClick={handleRotateTrackKnob}
-            className={`flex flex-col items-center justify-center py-3.5 px-2 transition-colors cursor-pointer select-none group relative metal-tile-bg hover:metal-tile-hover active:metal-tile-active`}
+            className="flex flex-col items-center justify-center py-4 px-2 transition-colors cursor-pointer select-none group relative metal-tile-bg hover:metal-tile-hover active:metal-tile-active"
             title="点击手动旋转切换配器编曲（录音后 AI 自动感知旋转）"
           >
             {isAiAnalyzingKnobs && (
-              <span className="absolute top-1.5 right-1.5 flex h-2 w-2">
+              <span className="absolute top-2 right-2 flex h-2 w-2">
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00FF66] opacity-75" />
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-[#00FF66]" />
               </span>
             )}
-            <div className={`relative w-16 h-16 sm:w-18 sm:h-18 rounded-full concave-well flex items-center justify-center border border-[#383C42] group-hover:scale-102 transition-transform ${
-              isAiAnalyzingKnobs ? 'shadow-[0_0_12px_rgba(0,255,102,0.4)]' : ''
-            }`}>
-              <div className="w-13 h-13 sm:w-15 sm:h-15 rounded-full hardware-knob-dial flex items-center justify-center relative border border-[#5A5E64]">
-                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full hardware-knob-cap flex items-center justify-center">
-                  <div
-                    className="w-full h-full relative transition-transform duration-200 ease-out"
-                    style={{
-                      transform: `rotate(${getKnobAngle(selectedTrackIndex, TRACK_PRESETS.length)}deg)`,
-                    }}
-                  >
-                    <div className="absolute top-1 left-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full led-jewel-bezel flex items-center justify-center p-[0.5px]">
-                      <span className={`w-1.5 h-1.5 rounded-full bg-[#FF4500] shadow-[0_0_6px_#FF4500] ${
-                        isAiAnalyzingKnobs ? 'animate-pulse bg-[#00FF66] shadow-[0_0_8px_#00FF66]' : ''
-                      }`} />
-                    </div>
-                  </div>
-                </div>
+            
+            {/* Precision Industrial Knob Assembly (matching anniu.jpg reference photo) */}
+            <div className="relative w-20 h-20 sm:w-22 sm:h-22 flex items-center justify-center">
+              {/* 12 Laser-Etched Dial Index Micro-Dots */}
+              {DIAL_INDEX_DOTS.map((dot, idx) => (
+                <span
+                  key={idx}
+                  className="absolute w-[3px] h-[3px] rounded-full bg-[#181A1D] opacity-80 pointer-events-none shadow-[inset_0_1px_1px_rgba(0,0,0,0.8),0_0.5px_0.5px_rgba(255,255,255,0.25)]"
+                  style={{
+                    transform: `translate(${dot.x}px, ${dot.y}px)`,
+                  }}
+                />
+              ))}
+
+              {/* Machined Cylindrical Brushed Aluminum Knob with Anisotropic Reflection */}
+              <div
+                className={`relative w-13 h-13 sm:w-14 sm:h-14 rounded-full precision-aluminum-knob border border-white/80 cursor-pointer flex items-center justify-center transition-transform duration-300 ease-out group-hover:scale-102 active:scale-98 ${
+                  isAiAnalyzingKnobs ? 'ring-2 ring-[#00FF66]/80 shadow-[0_0_14px_rgba(0,255,102,0.45)]' : ''
+                }`}
+                style={{
+                  transform: `rotate(${getKnobAngle(selectedTrackIndex, TRACK_PRESETS.length)}deg)`,
+                }}
+              >
+                {/* Vermilion Red Lacquered Indicator Dot (matching anniu.jpg) */}
+                <div className="absolute top-2 left-1/2 -translate-x-1/2 w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full vermilion-indicator-dot" />
               </div>
             </div>
-            <span className="mt-1.5 text-[11px] font-bold text-[#F0F1F3] tracking-tight truncate max-w-full drop-shadow-xs">
+
+            {/* Precision Laser-Marked Typography */}
+            <span className="mt-2 text-xs font-bold text-[#F0F1F3] tracking-wider truncate max-w-full drop-shadow-xs">
               {selectedTrack.name}
             </span>
-            <span className="text-[9px] text-[#A8ACB4] uppercase font-mono font-semibold leading-none">
+            <span className="text-[9px] text-[#A8ACB4] uppercase font-mono font-semibold tracking-widest leading-none mt-0.5">
               {selectedTrack.enName}
             </span>
           </div>
@@ -1109,15 +1082,12 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
             className="h-28 sm:h-32 metal-tile-bg hover:metal-tile-hover active:metal-tile-active flex flex-col items-center justify-center cursor-pointer transition-colors select-none group"
             title={machineState === 'playing_song' ? '播放/暂停歌曲' : '试听刚刚录制的声音'}
           >
-            {/* Concave Dish Housing */}
-            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full concave-well border border-[#3A3D44] flex items-center justify-center mb-1 group-active:scale-95 transition-transform">
-              <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-gradient-to-b from-[#8E9298] to-[#686C72] tactile-key-raised border border-[#52565C] flex items-center justify-center">
-                {isAuditionPlaying || isSongPlaying ? (
-                  <Pause className="w-5 h-5 fill-[#FFFFFF] text-[#FFFFFF] drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]" />
-                ) : (
-                  <Play className="w-5 h-5 fill-[#FFFFFF] text-[#FFFFFF] ml-0.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]" />
-                )}
-              </div>
+            <div className="w-13 h-13 sm:w-15 sm:h-15 rounded-full bg-gradient-to-b from-[#8E9298] to-[#686C72] tactile-key-raised border border-[#52565C] flex items-center justify-center mb-1 group-active:scale-95 transition-transform">
+              {isAuditionPlaying || isSongPlaying ? (
+                <Pause className="w-5 h-5 fill-[#FFFFFF] text-[#FFFFFF] drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]" />
+              ) : (
+                <Play className="w-5 h-5 fill-[#FFFFFF] text-[#FFFFFF] ml-0.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]" />
+              )}
             </div>
             <span className="text-[11px] font-bold text-[#F0F1F3] leading-tight drop-shadow-xs">
               {machineState === 'playing_song'
@@ -1163,7 +1133,6 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
             }`}
             title="按住录音，松开完成"
           >
-            {/* Concave Dish Housing */}
             <div
               className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center mb-1 group-active:scale-95 transition-transform ${
                 isRecording
@@ -1212,7 +1181,6 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
               className="flex-1 metal-tile-bg hover:metal-tile-hover active:metal-tile-active flex items-center justify-center gap-2 cursor-pointer transition-colors select-none disabled:opacity-60 group"
               title="确认开始生成歌曲"
             >
-              {/* Small Concave Dish */}
               <div className="w-8 h-8 rounded-full concave-well border border-[#3A3D44] flex items-center justify-center group-active:scale-95 transition-transform">
                 <Sparkles className="w-4 h-4 text-[#FFA028] drop-shadow-[0_0_3px_#FFA028]" />
               </div>

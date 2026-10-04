@@ -23,11 +23,6 @@ class HapticsService {
    */
   public vibrate(pattern: number | number[]): boolean {
     if (!this.isSupported()) return false;
-    // 没有用户激活（比如脚本合成的事件、页面刚从后台切回）时，Chromium 会拒绝
-    // 震动并往控制台打一条 error。先判断，避免噪音。
-    const ua = (navigator as unknown as { userActivation?: { hasBeenActive?: boolean } })
-      .userActivation;
-    if (ua && ua.hasBeenActive === false) return false;
     try {
       return navigator.vibrate(pattern);
     } catch {

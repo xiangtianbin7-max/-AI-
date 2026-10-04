@@ -16,23 +16,10 @@ import {
   Clock,
   Sparkles,
   Video,
-  FileText,
-  Pencil,
 } from 'lucide-react';
 import { SongWork } from '../types';
-import AiGeneratedBadge, { AI_GENERATED_TEXT_SHORT } from './AiGeneratedBadge';
 import { appStore } from '../services/store';
 import { audioEngine } from '../services/audioEngine';
-import { copyText } from '../services/clipboard';
-import {
-  FULL_SONG_DEFAULT_SEC,
-  SHORT_MAX_SEC,
-  SHORT_MIN_SEC,
-  WAV_FULL_HINT,
-  buildDownloadUrl,
-  downloadFile,
-  wavAllowedFor,
-} from '../services/api';
 
 interface WeChatShareModalProps {
   isOpen: boolean;
@@ -40,6 +27,7 @@ interface WeChatShareModalProps {
   onClose: () => void;
   onOpenExportPoster: () => void;
   onOpenMVMaker?: (work: SongWork) => void;
+  onOpenAudioExport?: (work: SongWork) => void;
 }
 
 export const WeChatShareModal: React.FC<WeChatShareModalProps> = ({
@@ -48,44 +36,14 @@ export const WeChatShareModal: React.FC<WeChatShareModalProps> = ({
   onClose,
   onOpenExportPoster,
   onOpenMVMaker,
+  onOpenAudioExport,
 }) => {
-  // 分享版本：'short' = 短歌版（60–90s，便于传播）｜'full' = 完整版（≈3 分钟）
-  const [shareMode, setShareMode] = useState<'short' | 'full'>('short');
-  const [downloadFormat, setDownloadFormat] = useState<'mp3' | 'wav'>('mp3');
+  // Mode selection: 'chorus' (default 25s Demo for rapid sharing) or 'full' (1:08 complete song)
+  const [shareMode, setShareMode] = useState<'chorus' | 'full'>('chorus');
   const [isPlayingPreview, setIsPlayingPreview] = useState(false);
   const [copied, setCopied] = useState(false);
   const [sharedToast, setSharedToast] = useState(false);
   const [downloadToast, setDownloadToast] = useState(false);
-  const [downloadHint, setDownloadHint] = useState('');
-  const [copyFallback, setCopyFallback] = useState('');
-
-  // 歌名：默认用后端 AI 起的名字，用户可当场改成自己喜欢的
-  const [titleDraft, setTitleDraft] = useState(work?.title || '');
-  const [isEditingTitle, setIsEditingTitle] = useState(false);
-  useEffect(() => {
-    setTitleDraft(work?.title || '');
-    setIsEditingTitle(false);
-  }, [work?.id, isOpen]);
-  /** 当前生效的歌名（编辑中/已改则用草稿，否则用作品真实标题） */
-  const displayTitle = (titleDraft || work?.title || '').trim();
-  const commitTitle = () => {
-    if (!work) return;
-    const clean = titleDraft.replace(/\s+/g, ' ').trim().slice(0, 20);
-    if (!clean || clean === work.title) {
-      setTitleDraft(work.title || '');
-      setIsEditingTitle(false);
-      return;
-    }
-    setTitleDraft(clean);
-    setIsEditingTitle(false);
-    appStore.renameWork(work.id, clean);
-  };
-
-  /** R11：WAV 只对短歌版开放（整曲约 30MB）—— 一旦切到完整版就自动把格式退回 MP3 */
-  const wavAllowed = wavAllowedFor(shareMode);
-  useEffect(() => {
-    if (!wavAllowed && downloadFormat === 'wav') setDownloadFormat('mp3');
-  }, [wavAllowed, downloadFormat]);
 
   // Stop audio on modal unmount or close
   useEffect(() => {
@@ -96,23 +54,10 @@ export const WeChatShareModal: React.FC<WeChatShareModalProps> = ({
 
   if (!isOpen || !work) return null;
 
-  const fullSec = Math.round(work.durationMs / 1000) || FULL_SONG_DEFAULT_SEC;
-  /** 短歌版时长：优先用后端裁好的真实片段时长，且不超过整曲 */
-  const shortSec = Math.min(
-    fullSec,
-    work.shortDurationMs
-      ? Math.round(work.shortDurationMs / 1000)
-      : Math.min(
-          SHORT_MAX_SEC,
-          Math.max(SHORT_MIN_SEC, (work.chorusEndSec ?? 129) - (work.chorusStartSec ?? 54))
-        )
-  );
-  const shortStart = work.shortStartSec ?? work.chorusStartSec ?? Math.round(fullSec * 0.3);
-  /** 后端已裁好的独立短歌文件；没有时退到「在完整版里定位到副歌起播」 */
-  const shortFileUrl = work.shortAudioUrl;
-
-  /** 该作品是否有真实音频可下载（演示作品没有） */
-  const canDownload = Boolean(work.jobId) && !work.isSimulated;
+  const fullSec = Math.round(work.durationMs / 1000) || 68;
+  const chorusStart = work.chorusStartSec ?? 16;
+  const chorusEnd = work.chorusEndSec ?? (chorusStart + 25);
+  const chorusSec = Math.min(30, Math.max(15, chorusEnd - chorusStart));
 
   const formatSec = (s: number) => {
     const m = Math.floor(s / 60);
@@ -124,31 +69,31 @@ export const WeChatShareModal: React.FC<WeChatShareModalProps> = ({
     if (isPlayingPreview) {
       audioEngine.stopPlayback();
       setIsPlayingPreview(false);
-      return;
-    }
-    setIsPlayingPreview(true);
-    if (shareMode === 'short') {
-      const targetUrl = shortFileUrl || work.audioUrl;
-      const seek = shortFileUrl ? 0 : shortStart;
-      audioEngine.playSong(
-        { audioUrl: targetUrl, styleKey: work.styleKey },
-        shortSec,
-        undefined,
-        () => setIsPlayingPreview(false),
-        seek
-      );
     } else {
-      audioEngine.playSong(
-        { audioUrl: work.audioUrl, styleKey: work.styleKey },
-        fullSec,
-        undefined,
-        () => setIsPlayingPreview(false),
-        0
-      );
+      setIsPlayingPreview(true);
+      if (shareMode === 'chorus') {
+        // Start from chorus start point and play for chorusSec
+        audioEngine.playSong(
+          work.styleKey,
+          chorusSec,
+          undefined,
+          () => setIsPlayingPreview(false),
+          chorusStart
+        );
+      } else {
+        // Play full song from 0
+        audioEngine.playSong(
+          work.styleKey,
+          fullSec,
+          undefined,
+          () => setIsPlayingPreview(false),
+          0
+        );
+      }
     }
   };
 
-  const handleSwitchMode = (mode: 'short' | 'full') => {
+  const handleSwitchMode = (mode: 'chorus' | 'full') => {
     setShareMode(mode);
     if (isPlayingPreview) {
       audioEngine.stopPlayback();
@@ -156,20 +101,15 @@ export const WeChatShareModal: React.FC<WeChatShareModalProps> = ({
     }
   };
 
-  const handleCopyLink = async () => {
-    const isShort = shareMode === 'short';
-    // ⚠️ 合规件：分享文案会脱离小程序外流（微信/小红书），必须自带 AI 生成标注
-    const aiTag = `（${AI_GENERATED_TEXT_SHORT}）`;
-    const text = isShort
-      ? `🔥 听听我用AI制作的《${displayTitle}》短歌版[${formatSec(shortSec)}]！副歌一秒抓耳～${aiTag}`
-      : `🎵 听听我用随手录的声音AI写成的完整歌曲《${displayTitle}》[${formatSec(fullSec)}]！点击试听专属旋律～${aiTag}`;
-    const ok = await copyText(text);
-    setCopied(ok);
-    setCopyFallback(ok ? '' : text);
+  const handleCopyLink = () => {
+    const isChorus = shareMode === 'chorus';
+    const text = isChorus
+      ? `🔥 听听我用AI制作的《${work.title}》高潮片段[0:${chorusSec}]！副歌一秒抓耳～`
+      : `🎵 听听我用随手录的声音AI写成的完整歌曲《${work.title}》[${formatSec(fullSec)}]！点击试听专属旋律～`;
+    navigator.clipboard.writeText(text);
+    setCopied(true);
     appStore.incrementShareCount(work.id);
-    setTimeout(() => {
-      setCopied(false);
-    }, 2600);
+    setTimeout(() => setCopied(false), 2000);
   };
 
   const handleShareToFriends = () => {
@@ -181,53 +121,18 @@ export const WeChatShareModal: React.FC<WeChatShareModalProps> = ({
     }, 1800);
   };
 
-  /** 下载音频：走后端 /api/download（按需转 MP3 / WAV），跟随当前分享版本 */
-  const handleDownloadAudio = async () => {
-    const variantLabel = shareMode === 'short' ? '短歌版' : '完整版';
-    // R11：整曲 WAV 约 30MB，前端先拦一道并引导改走 MP3
-    if (downloadFormat === 'wav' && !wavAllowed) {
-      setDownloadFormat('mp3');
-      setDownloadHint(`${WAV_FULL_HINT}，已为你切回 MP3`);
-      setDownloadToast(true);
-      setTimeout(() => setDownloadToast(false), 2400);
+  const handleDownloadAudio = () => {
+    if (onOpenAudioExport) {
+      audioEngine.stopPlayback();
+      setIsPlayingPreview(false);
+      onClose();
+      onOpenAudioExport(work);
       return;
     }
-    if (!canDownload || !work.jobId) {
-      setDownloadHint('演示作品没有真实音频文件可下载');
-    } else {
-      const url = buildDownloadUrl({
-        jobId: work.jobId,
-        index: work.songIndex ?? 0,
-        kind: 'audio',
-        variant: shareMode,
-        format: downloadFormat,
-      });
-      const r = await downloadFile(url, `${displayTitle || 'hum2song'}-${variantLabel}.${downloadFormat}`);
-      setDownloadHint(
-        r.ok
-          ? `已下载 ${variantLabel} ${downloadFormat.toUpperCase()}`
-          : `${variantLabel} 已在新标签页打开，可右键另存`
-      );
-    }
     setDownloadToast(true);
-    setTimeout(() => setDownloadToast(false), 2200);
-  };
-
-  /** 下载完整歌词（.txt） */
-  const handleDownloadLyrics = async () => {
-    if (!canDownload || !work.jobId) {
-      setDownloadHint('演示作品没有歌词文件可下载');
-    } else {
-      const url = buildDownloadUrl({
-        jobId: work.jobId,
-        index: work.songIndex ?? 0,
-        kind: 'lyrics',
-      });
-      const r = await downloadFile(url, `${displayTitle || 'hum2song'}-歌词.txt`);
-      setDownloadHint(r.ok ? '已下载完整歌词' : '歌词已在新标签页打开');
-    }
-    setDownloadToast(true);
-    setTimeout(() => setDownloadToast(false), 2200);
+    setTimeout(() => {
+      setDownloadToast(false);
+    }, 2200);
   };
 
   return (
@@ -261,7 +166,6 @@ export const WeChatShareModal: React.FC<WeChatShareModalProps> = ({
               分享与下载这首歌
             </h3>
             <button
-              aria-label="关闭"
               onClick={() => {
                 audioEngine.stopPlayback();
                 setIsPlayingPreview(false);
@@ -288,72 +192,30 @@ export const WeChatShareModal: React.FC<WeChatShareModalProps> = ({
                 </div>
               </div>
               <div className="flex-1 min-w-0">
-                {isEditingTitle ? (
-                  <div className="flex items-center gap-1">
-                    <input
-                      id="input-share-title"
-                      autoFocus
-                      value={titleDraft}
-                      maxLength={20}
-                      placeholder="给这首歌起个名字"
-                      onChange={(e) => setTitleDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') commitTitle();
-                        if (e.key === 'Escape') {
-                          setTitleDraft(work.title || '');
-                          setIsEditingTitle(false);
-                        }
-                      }}
-                      className="min-w-0 flex-1 text-sm font-bold text-[#2D3436] bg-white border border-[#00B894] rounded-md px-1.5 py-0.5 outline-none"
-                    />
-                    <button
-                      onClick={commitTitle}
-                      className="shrink-0 p-1 rounded-md bg-[#00B894] text-white cursor-pointer active:scale-95 transition-transform"
-                      title="保存歌名"
-                    >
-                      <Check className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1 min-w-0">
-                    <h4 className="font-bold text-sm text-[#2D3436] truncate">{displayTitle}</h4>
-                    <button
-                      id="btn-share-edit-title"
-                      onClick={() => setIsEditingTitle(true)}
-                      className="shrink-0 p-0.5 text-[#B2BEC3] hover:text-[#00B894] cursor-pointer transition-colors"
-                      title="修改歌名"
-                    >
-                      <Pencil className="w-3 h-3" />
-                    </button>
-                  </div>
-                )}
+                <h4 className="font-bold text-sm text-[#2D3436] truncate">{work.title}</h4>
                 <p className="text-[11px] text-[#636E72] mt-0.5 flex items-center gap-1">
                   <Music2 className="w-3 h-3 text-[#00B894]" />
                   <span>{work.styleName}</span> · <span>来自“{work.inputDescription}”</span>
                 </p>
-                {/* ⚠️ 合规件：分享页是外人最先看到的一屏，标注必须显著 */}
-                <div className="mt-1">
-                  <AiGeneratedBadge size="sm" testId="share-ai-badge" />
-                </div>
               </div>
             </div>
 
-            {/* Version Selection Strategy (短歌版 VS 完整版) */}
+            {/* Version Selection Strategy (高潮版 VS 完整版) */}
             <div className="mb-4">
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#636E72] mb-1.5 px-0.5">
                 <span>选择输出版本：</span>
                 <span className="text-[#00B894] flex items-center gap-0.5 font-bold">
                   <Sparkles className="w-3 h-3" />
-                  短歌由完整歌本地裁剪，不额外消耗
+                  智能副歌标记定位
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
-                {/* 1. Short cut (短歌版 - 推荐分享) */}
+                {/* 1. Chorus Demo (高潮版 - 推荐) */}
                 <button
-                  onClick={() => handleSwitchMode('short')}
+                  onClick={() => handleSwitchMode('chorus')}
                   className={`p-3 rounded-2xl border text-left transition-all cursor-pointer relative ${
-                    shareMode === 'short'
+                    shareMode === 'chorus'
                       ? 'bg-[#F0FDF4] border-[#00B894] shadow-xs'
                       : 'bg-[#FDFCFB] border-[#EEECE6] hover:bg-[#F0EFEC]'
                   }`}
@@ -363,18 +225,18 @@ export const WeChatShareModal: React.FC<WeChatShareModalProps> = ({
                     推荐分享
                   </span>
                   <div className="flex items-center gap-1.5 mb-1">
-                    <Flame className={`w-3.5 h-3.5 ${shareMode === 'short' ? 'text-[#FF2D55]' : 'text-[#636E72]'}`} />
-                    <span className="font-bold text-xs text-[#2D3436]">短歌版</span>
+                    <Flame className={`w-3.5 h-3.5 ${shareMode === 'chorus' ? 'text-[#FF2D55]' : 'text-[#636E72]'}`} />
+                    <span className="font-bold text-xs text-[#2D3436]">高潮版 Demo</span>
                   </div>
                   <div className="text-[11px] font-mono text-[#00B894] font-semibold">
-                    {formatSec(shortSec)} (副歌精华)
+                    0:{chorusSec < 10 ? '0' : ''}{chorusSec} (副歌精华)
                   </div>
                   <p className="text-[10px] text-[#839197] mt-1 leading-tight">
                     适合朋友圈/群聊快速体验
                   </p>
                 </button>
 
-                {/* 2. Full song (完整版) */}
+                {/* 2. Full Short Song (完整版) */}
                 <button
                   onClick={() => handleSwitchMode('full')}
                   className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
@@ -385,7 +247,7 @@ export const WeChatShareModal: React.FC<WeChatShareModalProps> = ({
                 >
                   <div className="flex items-center gap-1.5 mb-1">
                     <Clock className={`w-3.5 h-3.5 ${shareMode === 'full' ? 'text-[#00B894]' : 'text-[#636E72]'}`} />
-                    <span className="font-bold text-xs text-[#2D3436]">完整版</span>
+                    <span className="font-bold text-xs text-[#2D3436]">完整短歌</span>
                   </div>
                   <div className="text-[11px] font-mono text-[#2D3436] font-semibold">
                     {formatSec(fullSec)} (全曲结构)
@@ -415,7 +277,7 @@ export const WeChatShareModal: React.FC<WeChatShareModalProps> = ({
                   </span>
                 </div>
                 <span className="text-[11px] font-mono text-[#636E72] font-semibold">
-                  {shareMode === 'short' ? formatSec(shortSec) : formatSec(fullSec)}
+                  {shareMode === 'chorus' ? `0:${chorusSec}` : formatSec(fullSec)}
                 </span>
               </div>
             </div>
@@ -452,54 +314,6 @@ export const WeChatShareModal: React.FC<WeChatShareModalProps> = ({
               </div>
             )}
 
-            {/* Download options: format toggle + lyrics */}
-            <div className="mb-3 p-3 rounded-2xl bg-[#FDFCFB] border border-[#EEECE6]">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[11px] font-semibold text-[#636E72]">
-                  音频下载格式
-                </span>
-                <div className="flex gap-1.5">
-                  {(['mp3', 'wav'] as const).map((fmt) => {
-                    // R11：WAV 只对短歌版开放，完整版下置灰
-                    const disabled = fmt === 'wav' && !wavAllowed;
-                    return (
-                      <button
-                        key={fmt}
-                        id={`btn-share-format-${fmt}`}
-                        onClick={() => {
-                          if (!disabled) setDownloadFormat(fmt);
-                        }}
-                        disabled={disabled}
-                        title={disabled ? WAV_FULL_HINT : `下载 ${fmt.toUpperCase()}`}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all ${
-                          disabled
-                            ? 'bg-[#F7F6F3] text-[#C8CDD0] cursor-not-allowed'
-                            : downloadFormat === fmt
-                              ? 'bg-[#1A1A1A] text-white cursor-pointer'
-                              : 'bg-[#F0EFEC] text-[#636E72] hover:bg-[#E0DED7] cursor-pointer'
-                        }`}
-                      >
-                        {fmt.toUpperCase()}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              {!wavAllowed && (
-                <p className="mb-2 text-[10px] text-[#B2BEC3] leading-relaxed">
-                  完整版约 30MB，WAV 仅对短歌版开放 · 切到短歌版即可下载无损
-                </p>
-              )}
-              <button
-                id="btn-share-download-lyrics"
-                onClick={handleDownloadLyrics}
-                className="w-full py-2 rounded-xl bg-[#F0EFEC] hover:bg-[#E0DED7] text-[#2D3436] text-[11px] font-medium border border-[#EEECE6] flex items-center justify-center gap-1.5 transition-transform active:scale-95 cursor-pointer"
-              >
-                <FileText className="w-3.5 h-3.5" />
-                <span>下载完整歌词（.txt）</span>
-              </button>
-            </div>
-
             {/* Share Targets Grid */}
             <div className="grid grid-cols-4 gap-2">
               {/* 1. Share to WeChat Friends */}
@@ -513,7 +327,7 @@ export const WeChatShareModal: React.FC<WeChatShareModalProps> = ({
                 </div>
                 <span className="mt-1.5 text-[11px] font-bold text-[#2D3436]">微信好友</span>
                 <span className="text-[9px] text-[#B2BEC3]">
-                  {shareMode === 'short' ? '短歌卡片' : '完整卡片'}
+                  {shareMode === 'chorus' ? '高潮卡片' : '完整卡片'}
                 </span>
               </button>
 
@@ -548,7 +362,7 @@ export const WeChatShareModal: React.FC<WeChatShareModalProps> = ({
                   {downloadToast ? '已下载' : '下载音频'}
                 </span>
                 <span className="text-[9px] text-[#B2BEC3]">
-                  {downloadFormat.toUpperCase()}({shareMode === 'short' ? '短歌' : '完整'})
+                  {shareMode === 'chorus' ? 'MP3(高潮)' : 'MP3(完整)'}
                 </span>
               </button>
 
@@ -574,7 +388,7 @@ export const WeChatShareModal: React.FC<WeChatShareModalProps> = ({
                 animate={{ opacity: 1, y: 0 }}
                 className="mt-3 p-2.5 bg-[#F0EFEC] border border-[#EEECE6] rounded-xl text-center text-xs font-medium text-[#2D3436]"
               >
-                🎉 已发送至微信聊天！默认以【{shareMode === 'short' ? `短歌版 ${formatSec(shortSec)}` : `完整版 ${formatSec(fullSec)}`}】分享。
+                🎉 已发送至微信聊天！默认以【{shareMode === 'chorus' ? '25秒高潮版' : '完整版'}】分享。
               </motion.div>
             )}
 
@@ -584,27 +398,13 @@ export const WeChatShareModal: React.FC<WeChatShareModalProps> = ({
                 animate={{ opacity: 1, y: 0 }}
                 className="mt-3 p-2.5 bg-[#ECFDF5] border border-[#A7F3D0] rounded-xl text-center text-xs font-medium text-[#065F46]"
               >
-                📥 {downloadHint || `已下载【${shareMode === 'short' ? `短歌版 (${formatSec(shortSec)})` : `完整版 (${formatSec(fullSec)})`}】${downloadFormat.toUpperCase()} 音频文件`}
+                📥 已模拟下载【{shareMode === 'chorus' ? `高潮版 Demo (0:${chorusSec})` : `完整短歌 (${formatSec(fullSec)})`}】音频文件 (无损 MP3)！
               </motion.div>
-            )}
-
-            {copyFallback && (
-              <div className="mt-3 p-2.5 bg-[#F0EFEC] border border-[#EEECE6] rounded-xl">
-                <p className="text-[11px] font-medium text-[#2D3436] mb-1.5">
-                  自动复制受限，长按下方文案选中复制：
-                </p>
-                <textarea
-                  readOnly
-                  value={copyFallback}
-                  onFocus={(e) => e.currentTarget.select()}
-                  className="w-full h-16 text-[11px] leading-relaxed text-[#2D3436] bg-white rounded-lg p-2 border border-[#E0DED7] resize-none select-text"
-                />
-              </div>
             )}
 
             <div className="mt-3 pt-2.5 border-t border-[#F0EFEA] text-center">
               <p className="text-[11px] text-[#B2BEC3]">
-                私密创作保障 · 一次生成即含完整版与短歌版 · MP3 / 歌词全版本可下 · WAV 限短歌版
+                私密创作保障 · 自动截取高潮副歌 · 支持随时切换完整版
               </p>
             </div>
           </div>

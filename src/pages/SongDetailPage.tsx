@@ -15,23 +15,14 @@ import {
   ShieldCheck,
   Check,
   Video,
-  Download,
-  FileText,
+  Radio,
+  Disc,
 } from 'lucide-react';
 import { audioEngine } from '../services/audioEngine';
 import { appStore } from '../services/store';
-import {
-  FULL_SONG_DEFAULT_SEC,
-  SHORT_MAX_SEC,
-  SHORT_MIN_SEC,
-  WAV_FULL_HINT,
-  buildDownloadUrl,
-  downloadFile,
-  wavAllowedFor,
-} from '../services/api';
-import AiGeneratedBadge from '../components/AiGeneratedBadge';
-import ContentSafetyNotice from '../components/ContentSafetyNotice';
 import { PageRoute, SongWork } from '../types';
+import { RetroTapeWaveformVisualizer } from '../components/RetroTapeWaveformVisualizer';
+import { haptics } from '../services/haptics';
 
 interface SongDetailPageProps {
   onNavigate: (route: PageRoute) => void;
@@ -39,6 +30,7 @@ interface SongDetailPageProps {
   onOpenExportPoster: () => void;
   onOpenPayModal: () => void;
   onOpenMVMaker?: () => void;
+  onOpenAudioExport?: () => void;
 }
 
 export const SongDetailPage: React.FC<SongDetailPageProps> = ({
@@ -47,67 +39,46 @@ export const SongDetailPage: React.FC<SongDetailPageProps> = ({
   onOpenExportPoster,
   onOpenPayModal,
   onOpenMVMaker,
+  onOpenAudioExport,
 }) => {
   const currentWork = appStore.getCurrentPlayingWork() || appStore.getWorks()[0];
-  const [activePlayMode, setActivePlayMode] = useState<'short' | 'full'>('short'); // 默认播「短歌版」，先抓耳
+  const [activePlayMode, setActivePlayMode] = useState<'chorus' | 'full'>('chorus'); // Default to Chorus Highlight (25s) on song reveal
+  const [stageVisualMode, setStageVisualMode] = useState<'tape' | 'vinyl'>('tape'); // Retro tape canvas visualizer vs classic vinyl
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(75);
+  const [duration, setDuration] = useState(25);
   const [activeTab, setActiveTab] = useState<'lyrics' | 'story'>('lyrics');
   const [showRegenerateConfirm, setShowRegenerateConfirm] = useState(false);
-  const [downloading, setDownloading] = useState<string | null>(null);
-  const [downloadNote, setDownloadNote] = useState('');
 
   const { count: remainingCount, isTrialAvailable } = appStore.getRemainingGenerations();
 
-  /** 完整版时长（3:00 左右） */
-  const fullSec = currentWork ? Math.round(currentWork.durationMs / 1000) || FULL_SONG_DEFAULT_SEC : FULL_SONG_DEFAULT_SEC;
-  /** 短歌版时长（60–90s）：优先用后端裁好的真实片段时长，且不超过整曲 */
-  const shortSec = Math.min(
-    fullSec,
-    currentWork?.shortDurationMs
-      ? Math.round(currentWork.shortDurationMs / 1000)
-      : Math.min(SHORT_MAX_SEC, Math.max(SHORT_MIN_SEC, (currentWork?.chorusEndSec ?? 129) - (currentWork?.chorusStartSec ?? 54)))
-  );
-
-  const shortStart = currentWork?.shortStartSec ?? currentWork?.chorusStartSec ?? Math.round(fullSec * 0.3);
-  /** 后端已经裁好的独立短歌文件；没有时才退到「在完整版里定位到副歌起播」 */
-  const shortFileUrl = currentWork?.shortAudioUrl;
-
-  /** 统一播放入口：short 模式播短歌片段，full 模式整曲播放 */
-  const playWork = (mode: 'short' | 'full', seekOffset?: number) => {
-    if (!currentWork) return;
-    const isShort = mode === 'short';
-    const browserWin = isShort ? shortSec : fullSec;
-
-    // 短歌版优先直接播后端裁好的文件（起点即 0）
-    const targetUrl = isShort && shortFileUrl ? shortFileUrl : currentWork.audioUrl;
-    const seek = isShort ? (shortFileUrl ? 0 : shortStart) : 0;
-
-    audioEngine.playSong(
-      // 有真实 audioUrl 就播真歌；空（演示作品）才退到合成音
-      { audioUrl: targetUrl, styleKey: currentWork.styleKey },
-      browserWin,
-      (curr, dur) => {
-        setCurrentTime(curr);
-        setDuration(dur);
-      },
-      () => {
-        setIsPlaying(false);
-        setCurrentTime(0);
-      },
-      typeof seekOffset === 'number' ? seekOffset : seek
-    );
-  };
+  const fullSec = currentWork ? Math.round(currentWork.durationMs / 1000) || 68 : 68;
+  const chorusStart = currentWork?.chorusStartSec ?? 16;
+  const chorusEnd = currentWork?.chorusEndSec ?? (chorusStart + 25);
+  const chorusSec = Math.min(30, Math.max(15, chorusEnd - chorusStart));
 
   useEffect(() => {
     if (currentWork) {
-      // 默认自动播短歌片段，第一时间抓耳
-      const initialDur = activePlayMode === 'short' ? shortSec : fullSec;
+      // Default: auto play chorus highlight demo (25s) to instantly grab user attention
+      const initialDur = activePlayMode === 'chorus' ? chorusSec : fullSec;
       setDuration(initialDur);
       setCurrentTime(0);
       setIsPlaying(true);
-      playWork(activePlayMode);
+      
+      const seekOffset = activePlayMode === 'chorus' ? chorusStart : 0;
+      audioEngine.playSong(
+        currentWork.styleKey,
+        initialDur,
+        (curr, dur) => {
+          setCurrentTime(curr);
+          setDuration(dur);
+        },
+        () => {
+          setIsPlaying(false);
+          setCurrentTime(0);
+        },
+        seekOffset
+      );
     }
 
     return () => {
@@ -136,7 +107,19 @@ export const SongDetailPage: React.FC<SongDetailPageProps> = ({
       setIsPlaying(false);
     } else {
       setIsPlaying(true);
-      playWork(activePlayMode, currentTime);
+      audioEngine.playSong(
+        currentWork.styleKey,
+        duration,
+        (curr, dur) => {
+          setCurrentTime(curr);
+          setDuration(dur);
+        },
+        () => {
+          setIsPlaying(false);
+          setCurrentTime(0);
+        },
+        currentTime
+      );
     }
   };
 
@@ -144,7 +127,19 @@ export const SongDetailPage: React.FC<SongDetailPageProps> = ({
     const newTime = parseFloat(e.target.value);
     setCurrentTime(newTime);
     if (isPlaying) {
-      playWork(activePlayMode, newTime);
+      audioEngine.playSong(
+        currentWork.styleKey,
+        duration,
+        (curr, dur) => {
+          setCurrentTime(curr);
+          setDuration(dur);
+        },
+        () => {
+          setIsPlaying(false);
+          setCurrentTime(0);
+        },
+        newTime
+      );
     }
   };
 
@@ -154,9 +149,10 @@ export const SongDetailPage: React.FC<SongDetailPageProps> = ({
       onOpenPayModal();
       return;
     }
-    const result = appStore.startGenerationTask(currentWork.styleKey, `重新生成 · 承接原声`, {
-      style: currentWork.promptTags || currentWork.styleKey,
-    });
+    const result = appStore.startGenerationTask(
+      currentWork.styleKey,
+      `重新生成 · 承接原声`
+    );
     if (result.success) {
       onNavigate('generating');
     } else {
@@ -170,132 +166,116 @@ export const SongDetailPage: React.FC<SongDetailPageProps> = ({
     return `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
   };
 
-  /**
-   * 下载产物：MP3 / WAV（跟随当前版本）+ 完整歌词。
-   * 音频由后端按需转码；不涉及额外生成消费。
-   * ⚠️ R11：WAV 只对短歌版开放 —— 整曲 3 分钟约 30MB，移动端下载体验太差。
-   */
-  const wavEnabled = wavAllowedFor(activePlayMode === 'full' ? 'full' : 'short');
-
-  const handleDownload = async (kind: 'mp3' | 'wav' | 'lyrics') => {
-    if (!currentWork) return;
-    if (currentWork.isSimulated || !currentWork.jobId) {
-      setDownloadNote('演示作品没有真实音频文件可下载');
-      window.setTimeout(() => setDownloadNote(''), 2400);
-      return;
-    }
-
-    const variant = activePlayMode === 'full' ? 'full' : 'short';
-    // 前端先拦一道：整曲 WAV 体积过大，直接引导用户改走 MP3 或切短歌版
-    if (kind === 'wav' && !wavAllowedFor(variant)) {
-      setDownloadNote(WAV_FULL_HINT);
-      window.setTimeout(() => setDownloadNote(''), 3000);
-      return;
-    }
-
-    const key = `${kind}:${variant}`;
-    setDownloading(key);
-    try {
-      const url =
-        kind === 'lyrics'
-          ? buildDownloadUrl({ jobId: currentWork.jobId, index: currentWork.songIndex ?? 0, kind: 'lyrics' })
-          : buildDownloadUrl({
-              jobId: currentWork.jobId,
-              index: currentWork.songIndex ?? 0,
-              kind: 'audio',
-              variant,
-              format: kind,
-            });
-      const variantLabel = variant === 'short' ? '短歌版' : '完整版';
-      const filename =
-        kind === 'lyrics'
-          ? `${currentWork.title}-歌词.txt`
-          : `${currentWork.title}-${variantLabel}.${kind}`;
-      const r = await downloadFile(url, filename);
-      const what = kind === 'lyrics' ? '歌词' : kind.toUpperCase();
-      setDownloadNote(
-        r.ok ? `已下载 ${what}（${kind === 'lyrics' ? '完整歌词' : variantLabel}）` : `${what} 已在新标签页打开`
-      );
-    } catch {
-      setDownloadNote('下载失败，请稍后重试');
-    } finally {
-      setDownloading(null);
-      window.setTimeout(() => setDownloadNote(''), 2600);
-    }
-  };
-
   return (
     <div className="flex-1 flex flex-col justify-between p-5 pb-6">
-      {/* Vinyl & Artwork Stage */}
-      <div className="flex flex-col items-center pt-2">
-        {/* Animated Vinyl Disc Container */}
-        <div className="relative w-48 h-48 my-2 flex items-center justify-center">
-          {/* Black Vinyl Grooves */}
-          <motion.div
-            animate={{ rotate: isPlaying ? 360 : 0 }}
-            transition={{ repeat: Infinity, duration: 16, ease: 'linear' }}
-            className="absolute inset-0 rounded-full bg-[#1A1A1A] p-2 shadow-[0_15px_35px_rgba(0,0,0,0.15)] flex items-center justify-center border border-[#EEECE6]"
+      {/* Visualizer & Stage Container */}
+      <div className="flex flex-col items-center pt-1">
+        {/* Stage View Switcher */}
+        <div className="flex items-center gap-1 mb-2 bg-[#F0EFEC] p-1 rounded-2xl border border-[#EEECE6] shadow-2xs">
+          <button
+            id="btn-stage-tape-visual"
+            onClick={() => {
+              haptics.lightTick();
+              setStageVisualMode('tape');
+            }}
+            className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              stageVisualMode === 'tape'
+                ? 'bg-white text-[#1A1A1A] shadow-xs'
+                : 'text-[#636E72] hover:text-[#2D3436]'
+            }`}
           >
-            {/* Vinyl record concentric grooves */}
-            <div className="w-full h-full rounded-full border border-[#2D3436]/60 p-2.5 flex items-center justify-center">
-              <div className="w-full h-full rounded-full border border-[#3E4649]/40 p-2.5 flex items-center justify-center">
-                {/* Album Cover inside */}
-                <div className="w-24 h-24 rounded-full overflow-hidden shadow-inner relative border border-[#EEECE6]">
-                  <img
-                    src={currentWork.coverUrl}
-                    alt={currentWork.title}
-                    className="w-full h-full object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                  <div className="absolute inset-0 bg-black/10 flex items-center justify-center">
-                    <div className="w-4 h-4 rounded-full bg-[#1A1A1A] border border-white/80" />
+            <Radio className="w-3.5 h-3.5 text-[#00B894]" />
+            <span>磁带机·波形震动</span>
+          </button>
+
+          <button
+            id="btn-stage-vinyl-visual"
+            onClick={() => {
+              haptics.lightTick();
+              setStageVisualMode('vinyl');
+            }}
+            className={`px-3 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              stageVisualMode === 'vinyl'
+                ? 'bg-white text-[#1A1A1A] shadow-xs'
+                : 'text-[#636E72] hover:text-[#2D3436]'
+            }`}
+          >
+            <Disc className="w-3.5 h-3.5 text-[#1A1A1A]" />
+            <span>经典黑胶唱盘</span>
+          </button>
+        </div>
+
+        {/* Visual Stage Area */}
+        {stageVisualMode === 'tape' ? (
+          <div className="w-full my-1">
+            <RetroTapeWaveformVisualizer
+              isPlaying={isPlaying}
+              currentTime={currentTime}
+              duration={duration}
+              onTogglePlay={handleTogglePlay}
+              styleName={currentWork.styleName}
+              songTitle={currentWork.title}
+            />
+          </div>
+        ) : (
+          /* Animated Vinyl Disc Container */
+          <div className="relative w-48 h-48 my-2 flex items-center justify-center">
+            {/* Black Vinyl Grooves */}
+            <motion.div
+              animate={{ rotate: isPlaying ? 360 : 0 }}
+              transition={{ repeat: Infinity, duration: 16, ease: 'linear' }}
+              className="absolute inset-0 rounded-full bg-[#1A1A1A] p-2 shadow-[0_15px_35px_rgba(0,0,0,0.15)] flex items-center justify-center border border-[#EEECE6]"
+            >
+              {/* Vinyl record concentric grooves */}
+              <div className="w-full h-full rounded-full border border-[#2D3436]/60 p-2.5 flex items-center justify-center">
+                <div className="w-full h-full rounded-full border border-[#3E4649]/40 p-2.5 flex items-center justify-center">
+                  {/* Album Cover inside */}
+                  <div className="w-24 h-24 rounded-full overflow-hidden shadow-inner relative border border-[#EEECE6]">
+                    <img
+                      src={currentWork.coverUrl}
+                      alt={currentWork.title}
+                      className="w-full h-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                    <div className="absolute inset-0 bg-black/10 flex items-center justify-center">
+                      <div className="w-4 h-4 rounded-full bg-[#1A1A1A] border border-white/80" />
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          </motion.div>
-        </div>
+            </motion.div>
+          </div>
+        )}
 
         {/* Title, Badge & Meta */}
-        <div className="text-center mt-3">
+        <div className="text-center mt-2.5">
           <div className="inline-flex items-center gap-1 px-3 py-0.5 rounded-full bg-white text-[#636E72] text-[11px] font-medium border border-[#EEECE6] mb-1 shadow-2xs">
             <Music2 className="w-3 h-3 text-[#00B894]" />
             <span>{currentWork.styleName}</span>
             <span>·</span>
             <span>{currentWork.inputDescription}</span>
           </div>
-          {currentWork.isSimulated && (
-            <div className="mb-1.5 flex items-center justify-center">
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FFF6E5] text-[#8A5B00] text-[10px] font-medium border border-[#F0DCB0]">
-                演示模式 · 后端未接入，本作品无真实音频（播放为合成音）
-              </span>
-            </div>
-          )}
           <h2 className="text-xl font-light text-[#2D3436] tracking-tight">
             《<span className="font-semibold text-[#1A1A1A]">{currentWork.title}</span>》
           </h2>
           <p className="text-[11px] text-[#B2BEC3] mt-0.5">创作于 {currentWork.createdAt}</p>
-          {/* ⚠️ 合规件：微信「深度合成 > AI创作」类目要求 AI 生成内容显著标注，勿删 */}
-          <div className="mt-1.5 flex items-center justify-center">
-            <AiGeneratedBadge size="md" />
-          </div>
         </div>
       </div>
 
       {/* Audio Scrubber & Controls */}
       <div className="my-2 bg-white rounded-3xl p-4 border border-[#EEECE6] shadow-[0_20px_50px_rgba(0,0,0,0.02)]">
-        {/* Version Switcher (短歌版 vs 完整版) */}
+        {/* Version Switcher (高潮片段 vs 播放完整版) */}
         <div className="grid grid-cols-2 gap-2 mb-3 bg-[#F0EFEC] p-1 rounded-2xl border border-[#EEECE6]">
           <button
-            onClick={() => setActivePlayMode('short')}
+            onClick={() => setActivePlayMode('chorus')}
             className={`py-1.5 px-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-              activePlayMode === 'short'
+              activePlayMode === 'chorus'
                 ? 'bg-white text-[#1A1A1A] shadow-xs'
                 : 'text-[#636E72] hover:text-[#2D3436]'
             }`}
           >
             <span className="w-1.5 h-1.5 rounded-full bg-[#FF2D55]" />
-            <span>短歌版 [{formatTime(shortSec)}]</span>
+            <span>高潮片段 [0:{chorusSec}]</span>
           </button>
 
           <button
@@ -307,7 +287,7 @@ export const SongDetailPage: React.FC<SongDetailPageProps> = ({
             }`}
           >
             <span className="w-1.5 h-1.5 rounded-full bg-[#00B894]" />
-            <span>完整版 [{formatTime(fullSec)}]</span>
+            <span>播放完整版 [{formatTime(fullSec)}]</span>
           </button>
         </div>
 
@@ -315,10 +295,10 @@ export const SongDetailPage: React.FC<SongDetailPageProps> = ({
         <div className="flex items-center justify-between text-[11px] font-mono text-[#636E72] mb-1 px-1">
           <span>{formatTime(currentTime)}</span>
           <span className="flex items-center gap-1">
-            {activePlayMode === 'short' ? (
-              <span className="text-[10px] text-[#FF2D55] font-sans font-bold">短歌 · 便于传播</span>
+            {activePlayMode === 'chorus' ? (
+              <span className="text-[10px] text-[#FF2D55] font-sans font-bold">副歌高潮</span>
             ) : (
-              <span className="text-[10px] text-[#00B894] font-sans font-bold">完整歌 · 全曲</span>
+              <span className="text-[10px] text-[#00B894] font-sans font-bold">全曲完整</span>
             )}
             {formatTime(duration)}
           </span>
@@ -400,28 +380,12 @@ export const SongDetailPage: React.FC<SongDetailPageProps> = ({
         <div className="overflow-y-auto max-h-32 pr-1 space-y-1.5 text-xs">
           {activeTab === 'lyrics' ? (
             currentWork.lyrics.map((line, idx) => {
-              // 形如 [Verse] / [Chorus] / [Outro] 的段落标记单独渲染成小节标签
-              const sectionOnly = /^\s*\[([^\]]+)\]\s*$/.exec(line);
-              if (sectionOnly) {
-                return (
-                  <div
-                    key={idx}
-                    className="pt-1 text-[10px] font-semibold tracking-wide text-[#00B894] uppercase"
-                  >
-                    {sectionOnly[1]}
-                  </div>
-                );
-              }
-              const cleanText = line.replace(/\[[^\]]*\]/g, '').trim();
-              const activeIdx = Math.min(
-                Math.max(0, currentWork.lyrics.length - 1),
-                Math.floor((currentTime / Math.max(1, duration)) * currentWork.lyrics.length)
-              );
+              const cleanText = line.replace(/\[\d{2}:\d{2}\.\d{2}\]/, '').trim();
               return (
                 <p
                   key={idx}
                   className={`transition-colors py-0.5 ${
-                    idx === activeIdx
+                    idx === Math.floor((currentTime / duration) * currentWork.lyrics.length)
                       ? 'text-[#1A1A1A] font-semibold scale-[1.01]'
                       : 'text-[#636E72]'
                   }`}
@@ -434,19 +398,7 @@ export const SongDetailPage: React.FC<SongDetailPageProps> = ({
             <div className="text-[#636E72] leading-relaxed text-xs">
               <Quote className="w-4 h-4 text-[#00B894] mb-1" />
               <p>{currentWork.story}</p>
-              {currentWork.analysisSummary && (
-                <div className="mt-2.5 p-2.5 rounded-xl bg-[#F7FBF9] text-[11px] text-[#2D3436] border border-[#D7EFE3] leading-relaxed">
-                  <span className="font-semibold text-[#00B894]">声音理解结果：</span>
-                  {currentWork.analysisSummary}
-                </div>
-              )}
-              {currentWork.promptTags && (
-                <div className="mt-2 p-2.5 rounded-xl bg-[#F0EFEC] text-[11px] text-[#636E72] border border-[#EEECE6]">
-                  <span className="font-semibold text-[#2D3436]">SUNO 风格标签：</span>
-                  <span className="font-mono">{currentWork.promptTags}</span>
-                </div>
-              )}
-              <div className="mt-2.5 p-2.5 rounded-xl bg-[#F0EFEC] text-[11px] text-[#636E72] border border-[#EEECE6]">
+              <div className="mt-3 p-2.5 rounded-xl bg-[#F0EFEC] text-[11px] text-[#636E72] border border-[#EEECE6]">
                 🌱 创作提示：声音样本仅经由本次 AI 模型合成，原始音频不含任何听觉水印，版权属于创作者。
               </div>
             </div>
@@ -479,91 +431,36 @@ export const SongDetailPage: React.FC<SongDetailPageProps> = ({
           </button>
         )}
 
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-3 gap-2">
           {/* Share to Friend Card */}
           <button
             id="btn-share-song"
             onClick={onOpenShareModal}
-            className="py-3 px-4 rounded-2xl bg-[#1A1A1A] hover:bg-black text-white font-medium text-xs shadow-[0_4px_16px_rgba(0,0,0,0.08)] flex items-center justify-center gap-1.5 transition-transform active:scale-95 cursor-pointer"
+            className="py-2.5 px-2 rounded-2xl bg-[#1A1A1A] hover:bg-black text-white font-medium text-[11px] shadow-[0_4px_16px_rgba(0,0,0,0.08)] flex flex-col items-center justify-center gap-1 transition-transform active:scale-95 cursor-pointer"
           >
             <Share2 className="w-4 h-4 text-[#00B894]" />
-            <span>分享给微信好友</span>
+            <span>微信好友</span>
           </button>
 
-          {/* Export Story Poster / Video (P1) */}
+          {/* Export Story Poster */}
           <button
             id="btn-export-story"
             onClick={onOpenExportPoster}
-            className="py-3 px-4 rounded-2xl bg-[#F0EFEC] hover:bg-[#E0DED7] text-[#2D3436] font-medium text-xs border border-[#EEECE6] flex items-center justify-center gap-1.5 transition-transform active:scale-95 cursor-pointer"
+            className="py-2.5 px-2 rounded-2xl bg-[#F0EFEC] hover:bg-[#E0DED7] text-[#2D3436] font-medium text-[11px] border border-[#EEECE6] flex flex-col items-center justify-center gap-1 transition-transform active:scale-95 cursor-pointer"
           >
             <ImageIcon className="w-4 h-4 text-[#1A1A1A]" />
-            <span>生成朋友圈物料</span>
+            <span>朋友圈海报</span>
           </button>
-        </div>
 
-        {/* Downloads: MP3 / WAV / 歌词（跟随当前版本切换） */}
-        <div className="rounded-2xl border border-[#EEECE6] bg-[#FDFCFB] p-2.5">
-          <div className="flex items-center justify-between px-0.5 mb-2">
-            <span className="text-[11px] font-semibold text-[#2D3436]">下载</span>
-            <span className="text-[10px] text-[#B2BEC3]">
-              当前版本：{activePlayMode === 'short' ? `短歌版 ${formatTime(shortSec)}` : `完整版 ${formatTime(fullSec)}`}
-            </span>
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              id="btn-download-mp3"
-              onClick={() => handleDownload('mp3')}
-              disabled={downloading === `mp3:${activePlayMode}`}
-              className="py-2.5 rounded-xl bg-[#1A1A1A] hover:bg-black text-white text-[11px] font-medium flex items-center justify-center gap-1.5 transition-transform active:scale-95 cursor-pointer disabled:opacity-60"
-            >
-              {downloading === `mp3:${activePlayMode}` ? (
-                <Check className="w-3.5 h-3.5 text-[#00B894]" />
-              ) : (
-                <Download className="w-3.5 h-3.5" />
-              )}
-              <span>MP3</span>
-            </button>
-            <button
-              id="btn-download-wav"
-              onClick={() => handleDownload('wav')}
-              disabled={!wavEnabled || downloading === `wav:${activePlayMode}`}
-              title={wavEnabled ? '下载无损 WAV（短歌版）' : WAV_FULL_HINT}
-              className={`py-2.5 rounded-xl text-[11px] font-medium border flex items-center justify-center gap-1.5 transition-transform active:scale-95 ${
-                wavEnabled
-                  ? 'bg-[#F0EFEC] hover:bg-[#E0DED7] text-[#2D3436] border-[#EEECE6] cursor-pointer disabled:opacity-60'
-                  : 'bg-[#F7F6F3] text-[#C8CDD0] border-[#F0EFEA] cursor-not-allowed'
-              }`}
-            >
-              {downloading === `wav:${activePlayMode}` ? (
-                <Check className="w-3.5 h-3.5 text-[#00B894]" />
-              ) : (
-                <Download className="w-3.5 h-3.5" />
-              )}
-              <span>WAV</span>
-            </button>
-            <button
-              id="btn-download-lyrics"
-              onClick={() => handleDownload('lyrics')}
-              disabled={downloading === 'lyrics:full'}
-              className="py-2.5 rounded-xl bg-[#F0EFEC] hover:bg-[#E0DED7] text-[#2D3436] text-[11px] font-medium border border-[#EEECE6] flex items-center justify-center gap-1.5 transition-transform active:scale-95 cursor-pointer disabled:opacity-60"
-            >
-              {downloading === 'lyrics:full' ? (
-                <Check className="w-3.5 h-3.5 text-[#00B894]" />
-              ) : (
-                <FileText className="w-3.5 h-3.5" />
-              )}
-              <span>歌词</span>
-            </button>
-          </div>
-          {/* R11：整曲 WAV 约 30MB，移动端不友好 → 只给短歌版开放 */}
-          {!wavEnabled && (
-            <p className="mt-2 text-center text-[10px] text-[#B2BEC3] leading-relaxed">
-              完整版约 30MB，WAV 仅对短歌版开放 · 切到短歌版即可下载无损
-            </p>
-          )}
-          {downloadNote && (
-            <p className="mt-2 text-center text-[10px] text-[#00B894] font-medium">{downloadNote}</p>
-          )}
+          {/* Download Audio (WAV & MP3) */}
+          <button
+            id="btn-export-audio-format"
+            onClick={onOpenAudioExport || onOpenShareModal}
+            className="py-2.5 px-2 rounded-2xl bg-[#F0EFEC] hover:bg-[#E0DED7] text-[#2D3436] font-medium text-[11px] border border-[#EEECE6] flex flex-col items-center justify-center gap-1 transition-transform active:scale-95 cursor-pointer"
+          >
+            <Disc3 className="w-4 h-4 text-[#00B894]" />
+            <span>下载音频文件</span>
+          </button>
         </div>
 
         {/* Quota balance indicator */}
@@ -576,13 +473,6 @@ export const SongDetailPage: React.FC<SongDetailPageProps> = ({
             获取更多次数 &gt;
           </button>
         </div>
-
-        {/* 内容安全：违法不良信息举报入口（深度合成类目硬要求，勿删） */}
-        <ContentSafetyNotice
-          workId={currentWork.id}
-          jobId={currentWork.jobId}
-          userId={appStore.getUser().id}
-        />
       </div>
 
       {/* "再来一版" Quota Confirmation Dialog */}

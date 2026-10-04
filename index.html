@@ -5,13 +5,35 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>哼两句成歌 - 声音录制与AI音乐工坊</title>
     <meta name="description" content="随便录点什么，AI 还你一首完整的歌。复古实体音乐工作站。" />
-    <meta name="theme-color" content="#1A1A1A" />
-    <!-- 内联音符图标：避免浏览器请求 /favicon.ico 得到 404（微信内打开也更好认） -->
-    <link
-      rel="icon"
-      type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231A1A1A'/%3E%3Cpath d='M21 7v12.2a4.2 4.2 0 1 1-2.4-3.8V10.4l-8 1.8v10.4a4.2 4.2 0 1 1-2.4-3.8V9.6z' fill='%2300B894'/%3E%3C/svg%3E"
-    />
+    <script>
+      // Shield against third-party extension injection errors (e.g., MetaMask in sandboxed iframe)
+      window.addEventListener('unhandledrejection', function (e) {
+        var reason = e && (e.reason || e.message);
+        var msg = typeof reason === 'string' ? reason : (reason && reason.message) || '';
+        if (
+          msg.indexOf('MetaMask') !== -1 ||
+          msg.indexOf('ethereum') !== -1 ||
+          msg.indexOf('wallet') !== -1 ||
+          (e.reason && e.reason.stack && e.reason.stack.indexOf('extension') !== -1)
+        ) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
+      });
+      window.addEventListener('error', function (e) {
+        var msg = (e && e.message) || '';
+        var filename = (e && e.filename) || '';
+        if (
+          msg.indexOf('MetaMask') !== -1 ||
+          msg.indexOf('ethereum') !== -1 ||
+          filename.indexOf('extension') !== -1 ||
+          filename.indexOf('inpage.js') !== -1
+        ) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+        }
+      });
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=VT323&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">

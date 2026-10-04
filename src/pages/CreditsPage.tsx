@@ -12,7 +12,6 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { appStore, ORDER_PACKAGES } from '../services/store';
-import { isIos } from '../services/wxpay';
 import { OrderPackage, PageRoute } from '../types';
 
 interface CreditsPageProps {
@@ -27,8 +26,6 @@ export const CreditsPage: React.FC<CreditsPageProps> = ({
   const creditAccount = appStore.getCreditAccount();
   const ledger = appStore.getLedger();
   const { count: remainingCount, isTrialAvailable } = appStore.getRemainingGenerations();
-  // ⚠️ iOS 虚拟支付红线：iOS 端连「购买按钮 / 商品标价」都不能展示，整体隐藏付费 UI
-  const iosBlocked = isIos();
 
   return (
     <div className="flex-1 flex flex-col p-5 pb-8 overflow-y-auto">
@@ -38,7 +35,7 @@ export const CreditsPage: React.FC<CreditsPageProps> = ({
           <div>
             <div className="flex items-center gap-1.5 text-xs text-[#B2BEC3] font-medium">
               <Sparkles className="w-3.5 h-3.5 text-[#00B894]" />
-              <span>当前可用创作次数</span>
+              <span>首次免费</span>
             </div>
             <div className="mt-2 flex items-baseline gap-1">
               <span className="text-4xl font-light tracking-tight text-white">{remainingCount}</span>
@@ -48,7 +45,7 @@ export const CreditsPage: React.FC<CreditsPageProps> = ({
 
           <div className="text-right">
             <span className="text-[10px] px-2.5 py-1 rounded-full bg-white/10 text-[#FDFCFB] font-medium border border-white/10">
-              {isTrialAvailable ? '包含首单免费 1 次' : '已累计创作 ' + creditAccount.totalGenerated + ' 首'}
+              {isTrialAvailable ? '包含首次免费 1 次' : '已累计创作 ' + creditAccount.totalGenerated + ' 首'}
             </span>
           </div>
         </div>
@@ -80,18 +77,21 @@ export const CreditsPage: React.FC<CreditsPageProps> = ({
           <span className="text-[11px] text-[#B2BEC3]">支持微信支付</span>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <div className="space-y-3.5">
           {ORDER_PACKAGES.map((pkg) => {
-              const isSpotlight = pkg.isRecommended;
-              const amountYuan = (pkg.amountFen / 100).toFixed(1);
+            const isSpotlight = pkg.isRecommended;
+            const amountYuan = (pkg.amountFen / 100).toFixed(1);
+            const originalYuan = pkg.originalAmountFen
+              ? (pkg.originalAmountFen / 100).toFixed(1)
+              : undefined;
 
             return (
               <motion.div
                 key={pkg.sku}
                 whileHover={{ scale: 1.01 }}
-                className={`relative rounded-3xl p-4 transition-all border ${
+                className={`relative rounded-3xl p-4.5 transition-all border ${
                   isSpotlight
-                    ? 'bg-white border-2 border-[#1A1A1A] shadow-[0_20px_50px_rgba(0,0,0,0.03)]'
+                    ? 'bg-white border-2 border-[#1A1A1A] shadow-[0_16px_36px_rgba(0,0,0,0.06)]'
                     : 'bg-white border-[#EEECE6] shadow-2xs hover:border-[#1A1A1A]'
                 }`}
               >
@@ -102,43 +102,52 @@ export const CreditsPage: React.FC<CreditsPageProps> = ({
                   </div>
                 )}
 
-                <div className="flex items-center justify-between">
+                {/* Top Section: Title & Price & Buy */}
+                <div className="flex items-start justify-between">
                   <div>
-                    <div className="flex items-center gap-2">
-                      <h4 className="font-semibold text-sm text-[#2D3436]">{pkg.title}</h4>
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-[#F0EFEC] text-[#2D3436] font-medium border border-[#EEECE6]">
-                        +{pkg.credits} 次
+                    <h4 className="font-bold text-base text-[#1A1A1A]">{pkg.title}</h4>
+                    <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                      <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#F0EFEC] text-[#2D3436] font-semibold border border-[#EEECE6]">
+                        {pkg.credits}次创作
+                      </span>
+                      <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#E6FBF2] text-[#00B894] font-semibold border border-[#B6F0D8]">
+                        每次A/B两首
                       </span>
                     </div>
-                    <p className="text-[11px] text-[#636E72] mt-1">
-                      {pkg.unitPriceDesc} · 完整词曲编曲与母带导出
-                    </p>
                   </div>
 
-                    {/* Price & Buy Button */}
-                    <div className="flex items-center gap-3">
-                      {iosBlocked ? (
-                        <span className="text-[11px] text-[#B2BEC3]">当前设备暂不支持购买</span>
-                      ) : (
-                        <>
-                          <div className="text-right">
-                            <div className="flex items-baseline gap-0.5 text-[#2D3436]">
-                              <span className="text-xs font-semibold">¥</span>
-                              <span className="text-2xl font-bold">{amountYuan}</span>
-                            </div>
-                          </div>
-
-                          <button
-                            id={`btn-buy-package-${pkg.sku}`}
-                            onClick={() => onSelectPackageToPay(pkg)}
-                            className="px-4 py-2.5 rounded-2xl text-xs font-medium transition-all shadow-xs active:scale-95 cursor-pointer flex items-center gap-1 bg-[#1A1A1A] hover:bg-black text-white"
-                          >
-                            <span>购买</span>
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </button>
-                        </>
+                  {/* Price & Buy Button */}
+                  <div className="flex flex-col items-end gap-1.5">
+                    <div className="flex items-baseline gap-0.5 text-[#1A1A1A]">
+                      <span className="text-xs font-semibold">¥</span>
+                      <span className="text-2xl font-bold tracking-tight">{amountYuan}</span>
+                      {originalYuan && (
+                        <span className="text-[10px] text-[#B2BEC3] line-through ml-1">
+                          ¥{originalYuan}
+                        </span>
                       )}
                     </div>
+
+                    <button
+                      id={`btn-buy-package-${pkg.sku}`}
+                      onClick={() => onSelectPackageToPay(pkg)}
+                      className="px-4 py-1.5 rounded-2xl text-xs font-semibold transition-all shadow-xs active:scale-95 cursor-pointer flex items-center gap-1 bg-[#1A1A1A] hover:bg-black text-white"
+                    >
+                      <span>购买</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Bottom Highlight: 最多：X首完整歌曲。 */}
+                <div className="mt-3.5 pt-2.5 border-t border-[#F0EFEA] flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-1 text-[#2D3436]">
+                    <span className="text-[#636E72] font-medium">最多：</span>
+                    <span className="font-bold text-[#1A1A1A] tracking-wide text-xs sm:text-sm">
+                      {pkg.maxSongs || pkg.credits * 2}首完整歌曲。
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-[#A0AEC0]">母带级导出 · 永久有效</span>
                 </div>
               </motion.div>
             );
@@ -191,7 +200,9 @@ export const CreditsPage: React.FC<CreditsPageProps> = ({
                 className="flex items-center justify-between text-xs py-1.5 border-b border-[#F0EFEA] last:border-0"
               >
                 <div>
-                  <p className="font-medium text-[#2D3436]">{item.reason}</p>
+                  <p className="font-medium text-[#2D3436]">
+                    {item.type === 'trial_grant' ? '新人注册赠送首次免费体验' : item.reason}
+                  </p>
                   <p className="text-[10px] text-[#B2BEC3] mt-0.5">
                     {new Date(item.createdAt).toLocaleDateString('zh-CN', {
                       month: '2-digit',

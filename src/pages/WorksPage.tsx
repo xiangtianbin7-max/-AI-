@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Plus,
   Video,
+  FileAudio,
 } from 'lucide-react';
 import { audioEngine } from '../services/audioEngine';
 import AiGeneratedBadge from '../components/AiGeneratedBadge';
@@ -22,12 +23,14 @@ interface WorksPageProps {
   onNavigate: (route: PageRoute) => void;
   onOpenShareModal: (work: SongWork) => void;
   onOpenMVMaker?: (work: SongWork) => void;
+  onOpenAudioExport?: (work: SongWork) => void;
 }
 
 export const WorksPage: React.FC<WorksPageProps> = ({
   onNavigate,
   onOpenShareModal,
   onOpenMVMaker,
+  onOpenAudioExport,
 }) => {
   const works = appStore.getWorks();
   const currentTask = appStore.getCurrentTask();
@@ -208,10 +211,24 @@ export const WorksPage: React.FC<WorksPageProps> = ({
                         onOpenMVMaker(work);
                       }}
                       className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-[#F0FDF4] hover:bg-[#DCFCE7] text-[#00B894] border border-[#BBF7D0] text-[11px] font-bold transition-all active:scale-95 cursor-pointer"
-                      title="制作 9:16 专属歌词短视频 MV"
+                      title="创作 9:16 专属歌词短视频 MV"
                     >
                       <Video className="w-3.5 h-3.5" />
-                      <span>制作MV</span>
+                      <span>创作MV</span>
+                    </button>
+                  )}
+
+                  {onOpenAudioExport && (
+                    <button
+                      id={`btn-works-export-audio-${work.id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenAudioExport(work);
+                      }}
+                      className="p-1.5 text-[#B2BEC3] hover:text-[#00B894] rounded-full hover:bg-[#F0EFEC] transition-colors"
+                      title="导出 WAV / MP3 音频"
+                    >
+                      <FileAudio className="w-4 h-4" />
                     </button>
                   )}
 
@@ -221,7 +238,7 @@ export const WorksPage: React.FC<WorksPageProps> = ({
                       onOpenShareModal(work);
                     }}
                     className="p-1.5 text-[#B2BEC3] hover:text-[#2D3436] rounded-full hover:bg-[#F0EFEC] transition-colors"
-                    title="分享与下载"
+                    title="分享海报与口令"
                   >
                     <Share2 className="w-4 h-4" />
                   </button>
