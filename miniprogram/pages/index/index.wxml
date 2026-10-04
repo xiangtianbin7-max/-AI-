@@ -1,85 +1,145 @@
 <view class="page">
+  <!-- Google 新版视觉语言的原生微信实现：视觉升级，不改变真实业务逻辑 -->
+  <view class="workstation">
 
-  <!-- 录音台 -->
-  <view class="deck hl-panel hl-panel--crt">
-    <view class="deck__meter">
-      <block wx:for="{{12}}" wx:key="*this">
-        <view class="bar {{recording && index < (seconds % 12) + 3 ? 'bar--on' : ''}}"></view>
-      </block>
+    <!-- 设备铭牌 -->
+    <view class="machine-head">
+      <view class="machine-badge">
+        <view class="status-dot {{recording ? 'status-dot--rec' : (analyzing ? 'status-dot--listen' : '')}}"></view>
+        <text>AI MUSIC WORKSTATION</text>
+      </view>
+      <view class="machine-state">{{aiState}}</view>
     </view>
 
-    <view class="deck__time">{{seconds}}s</view>
+    <!-- OLED / CRT 信息屏 -->
+    <view class="oled">
+      <view class="oled__top">
+        <view class="oled__rec">
+          <view class="oled__dot {{recording ? 'oled__dot--on' : ''}}"></view>
+          <text>{{recording ? 'RECORDING' : (hasTake ? 'SOUND CAPTURED' : 'NEW RECORDING')}}</text>
+        </view>
+        <text class="oled__ai">{{analyzing ? 'AI LISTENING' : aiState}}</text>
+      </view>
 
-    <view class="deck__hint hl-dim">
-      {{recording ? '松开结束' : (hasTake ? '可以提交了' : '按住下面的圆钮，哼一段旋律')}}
+      <!-- 视觉化信号窗：只做状态反馈，不伪造专业测量值 -->
+      <view class="signal {{recording ? 'signal--active' : ''}} {{playing ? 'signal--play' : ''}}">
+        <view wx:for="{{24}}" wx:key="*this" class="signal__bar signal__bar--{{index % 6}}"></view>
+        <view wx:if="{{recording}}" class="signal__cursor"></view>
+      </view>
+
+      <view class="oled__message">{{screenHint}}</view>
+
+      <view class="oled__bottom">
+        <view class="oled__selection">
+          <text>{{styles[styleIndex].name}}</text>
+          <text class="oled__sep">·</text>
+          <text>{{moods[moodIndex].name}}</text>
+        </view>
+        <text class="oled__time">{{timeText}}</text>
+      </view>
     </view>
 
-    <view
-      class="rec-btn {{recording ? 'rec-btn--on' : ''}}"
-      bindtouchstart="startRecord"
-      bindtouchend="stopRecord"
-      bindtouchcancel="stopRecord"
-      hover-class="none"
-    >
-      <view class="rec-btn__inner"></view>
+    <!-- 状态窗 + 扬声器孔阵 -->
+    <view class="signal-strip">
+      <view class="mini-status">
+        <view class="mini-status__lamp {{recording ? 'is-red' : (hasTake ? 'is-green' : '')}}"></view>
+        <text>{{recording ? 'REC' : (analyzing ? 'LISTEN' : (hasTake ? 'READY' : 'IDLE'))}}</text>
+      </view>
+      <view class="speaker">
+        <view wx:for="{{60}}" wx:key="*this" class="speaker__hole"></view>
+      </view>
+    </view>
+
+    <!-- 三旋钮 -->
+    <view class="control-panel">
+      <view class="knob-cell" bindtap="rotateStyle">
+        <view class="knob-well">
+          <view class="knob-dots">
+            <view wx:for="{{12}}" wx:key="*this" class="knob-dot knob-dot--{{index}}"></view>
+          </view>
+          <view class="knob" style="transform: rotate({{styleAngle}}deg)">
+            <view class="knob__mark"></view>
+          </view>
+        </view>
+        <view class="knob-label">{{styles[styleIndex].name}}</view>
+        <view class="knob-en">{{styles[styleIndex].enName}}</view>
+      </view>
+
+      <view class="knob-cell" bindtap="rotateMood">
+        <view class="knob-well">
+          <view class="knob-dots">
+            <view wx:for="{{12}}" wx:key="*this" class="knob-dot knob-dot--{{index}}"></view>
+          </view>
+          <view class="knob" style="transform: rotate({{moodAngle}}deg)">
+            <view class="knob__mark"></view>
+          </view>
+        </view>
+        <view class="knob-label">{{moods[moodIndex].name}}</view>
+        <view class="knob-en">{{moods[moodIndex].enName}}</view>
+      </view>
+
+      <view class="knob-cell" bindtap="rotateTrack">
+        <view class="knob-well">
+          <view class="knob-dots">
+            <view wx:for="{{12}}" wx:key="*this" class="knob-dot knob-dot--{{index}}"></view>
+          </view>
+          <view class="knob" style="transform: rotate({{trackAngle}}deg)">
+            <view class="knob__mark"></view>
+          </view>
+        </view>
+        <view class="knob-label">{{tracks[trackIndex].name}}</view>
+        <view class="knob-en">{{tracks[trackIndex].enName}}</view>
+      </view>
+    </view>
+
+    <!-- 物理控制区 -->
+    <view class="hardware-actions">
+      <view class="action-cell {{!hasTake ? 'action-cell--muted' : ''}}" bindtap="togglePlay">
+        <view class="metal-button">
+          <text class="metal-button__icon">{{playing ? 'Ⅱ' : '▶'}}</text>
+        </view>
+        <text class="action-label">{{playing ? '暂停' : '试听'}}</text>
+        <text class="action-en">AUDITION</text>
+      </view>
+
+      <view class="action-cell action-cell--rec">
+        <view
+          class="record-well"
+          bindtouchstart="startRecord"
+          bindtouchend="stopRecord"
+          bindtouchcancel="stopRecord"
+          hover-class="none"
+        >
+          <view class="record-button {{recording ? 'record-button--on' : ''}}"></view>
+        </view>
+        <text class="action-label">{{recording ? '松开结束' : '按住录音'}}</text>
+        <text class="action-en action-en--rec">REC / HOLD</text>
+      </view>
+
+      <view class="action-stack">
+        <view class="stack-action {{(!hasTake || analyzing || busy) ? 'stack-action--muted' : ''}}" bindtap="submit">
+          <view class="stack-icon stack-icon--synth">✦</view>
+          <view>
+            <view class="stack-label">{{busy ? '处理中' : '生成'}}</view>
+            <view class="stack-en">SYNTH</view>
+          </view>
+        </view>
+        <view class="stack-action {{!hasTake ? 'stack-action--muted' : ''}}" bindtap="retake">
+          <view class="stack-icon">↶</view>
+          <view>
+            <view class="stack-label">重录</view>
+            <view class="stack-en">RESET</view>
+          </view>
+        </view>
+      </view>
     </view>
   </view>
 
-  <!-- 录完后的复核 -->
-  <view wx:if="{{hasTake}}" class="hl-panel hl-panel--metal form">
-    <view class="hl-title">确认您的声音片段</view>
-    <view class="hl-dim form__hint">听听刚才录下的声音，确认无误即可生成完整歌曲</view>
-
-    <!-- 试听 + 重录 -->
-    <view class="review__row">
-      <view class="hl-btn hl-btn--ghost review__play {{playing ? 'is-on' : ''}}" bindtap="togglePlay">
-        {{playing ? '暂停试听' : '▶ 试听录音'}}{{durationSec}}s
-      </view>
-      <view class="hl-btn hl-btn--ghost" bindtap="retake">重录</view>
-    </view>
-
-    <!-- 期望曲风：对齐网页端预设网格 -->
-    <view class="hl-dim form__label">期望曲风</view>
-    <view class="style-grid">
-      <view
-        wx:for="{{styles}}"
-        wx:key="id"
-        class="style-cell {{selectedStyle === item.id ? 'style-cell--on' : ''}}"
-        data-id="{{item.id}}"
-        bindtap="selectStyle"
-      >
-        <view class="style-cell__name">{{item.name}}</view>
-        <view class="style-cell__desc">{{item.description}}</view>
-      </view>
-    </view>
-
-    <input
-      class="field"
-      placeholder="情绪：例如 深夜、释然（可留空）"
-      placeholder-class="ph"
-      value="{{moodText}}"
-      bindinput="onMoodInput"
-      maxlength="60"
-    />
-    <input
-      class="field"
-      placeholder="歌名（可留空）"
-      placeholder-class="ph"
-      value="{{title}}"
-      bindinput="onTitleInput"
-      maxlength="30"
-    />
-
-    <view class="actions">
-      <view class="hl-btn {{busy ? 'is-disabled' : ''}}" bindtap="submit">
-        {{busy ? '处理中…' : '生成一首'}}
-      </view>
-    </view>
-  </view>
-
-  <view wx:if="{{tip}}" class="tip hl-muted">{{tip}}</view>
-
-  <view class="foot hl-dim">
-    录 {{maxSec}} 秒以内。你的声音只用于这一次生成，不会被别人听到。
+  <!-- 首次用户不需要学参数：AI先帮转；熟练后可直接转三个旋钮 -->
+  <view class="guidance">
+    <view class="guidance__main">5–30 秒 · 8–15 秒通常刚刚好</view>
+    <view class="guidance__sub">哼唱、说话、猫叫、雨声，都可以。录完后 AI 会先帮你调好三个旋钮。</view>
+    <view wx:if="{{analysisReason}}" class="analysis-reason">AI 建议：{{analysisReason}}</view>
+    <view wx:if="{{tip}}" class="tip">{{tip}}</view>
   </view>
 </view>
