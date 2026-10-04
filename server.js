@@ -244,13 +244,25 @@ app.get('/api/v1/health', async (req, res) => {
       const s = describeStorage();
       return { driver: s.driver, configured: s.configured };
     })(),
-    // 内容安全策略：完成检测的输入/输出双向覆盖 + 能力缺口如实暴露
-    safety: getSafetyInfo(),
-    // R2：任务持久化状态（落盘目录 / 活跃任务数 / 重启恢复结果）
-    persistence: getPersistenceInfo(),
-    // R3：风控限流参数（阈值可运维调，勿把业务配额混进来）
-    risk: getRiskInfo(),
-    ffmpeg: { usable: ffmpegOk, source: getTranscodeInfo().source },
+    // 公共 health 只暴露能力状态；详细规则/目录/阈值只在 Admin 接口查看。
+    safety: (() => {
+      const s = getSafetyInfo();
+      return {
+        enabled: Boolean(s.enabled),
+        provider: s.provider,
+        wechatConfigured: Boolean(s.remote?.wechat?.configured),
+      };
+    })(),
+    persistence: (() => {
+      const p = getPersistenceInfo();
+      return {
+        enabled: Boolean(p.enabled),
+        workerMode: p.worker?.mode || 'inline',
+        runsJobs: Boolean(p.worker?.runsJobs),
+      };
+    })(),
+    risk: { enabled: Boolean(getRiskInfo().enabled) },
+    ffmpeg: { usable: ffmpegOk },
     duration: {
       full: [150, 210],
       fullDefault: 180,
