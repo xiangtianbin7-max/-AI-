@@ -104,3 +104,6 @@ jobs:
 
       - name: Full work-store lifecycle
         run: node tools/test-workstore.mjs
+
+      - name: Production configuration gate
+        run: node tools/test-production-config.mjs
