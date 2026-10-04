@@ -17,8 +17,8 @@ const DIR = process.env.COST_STORE_DIR || 'data/costs';
 const DAILY_COST_LIMIT_FEN = Math.round((Number(process.env.DAILY_COST_LIMIT_CNY) || 200) * 100);
 
 // —— 文本模型单价（分）：与 tools/calc-economics.mjs 的口径对齐 ——
-// 经济测算把「Qwen-Omni 声音理解 + DeepSeek 写词」合并成 ¥0.01/次创作（token 成本可忽略）。
-// 埋点按「每次真实调用」记录，故每个文本模型调用各记 ¥0.01（安全重试会再多记一次，是真实额外调用）。
+// 当前预算口径：Qwen-Omni 声音理解约 ¥0.01/次，DeepSeek 写词约 ¥0.01/次，正常合计约 ¥0.02/次创作。
+// 埋点按「每次真实调用」记录；安全重写、分析失败后重试等都会形成真实额外成本。
 export const TEXT_MODEL_COST_FEN = 1;
 // 歌词时间戳（仅 SUNO）：¥0.01/首，每次成功对齐记一次（与 SUNO_ALIGN_LYRICS 口径一致）。
 export const ALIGN_COST_FEN = 1;
@@ -46,7 +46,7 @@ function db() {
  * 记录一笔上游成本（旁路观测，失败被吞，不影响主流程）。
  * @param {object} cost
  * @param {string} cost.provider  厂商（suno/mureka/qwen-omni/deepseek）
- * @param {string} cost.action    动作（song_submit/align/audio_understand/lyrics）
+ * @param {string} cost.action    动作（song_submit/align/audio_understand/audio_preanalyze/lyrics）
  * @param {number} cost.amountFen  金额（分）
  * @param {string} [cost.jobId]
  * @param {string} [cost.userId]

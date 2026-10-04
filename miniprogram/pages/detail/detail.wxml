@@ -33,6 +33,27 @@
       </view>
     </view>
 
+    <!-- 一次创作交付两首：A 面 / B 面。不是两个“相似备选”，而是同一个声音的两种音乐答案。 -->
+    <view wx:if="{{songCount > 1}}" class="sides hl-panel">
+      <view class="sides__head">
+        <text class="hl-title">同一个声音，两种音乐答案</text>
+        <text class="hl-dim">左右都属于这次创作</text>
+      </view>
+      <view class="sides__tabs">
+        <view
+          wx:for="{{songs}}"
+          wx:key="taskId"
+          class="side {{songIndex === index ? 'side--on' : ''}}"
+          data-index="{{index}}"
+          bindtap="selectSide"
+        >
+          <view class="side__label">{{index === 0 ? 'A SIDE' : 'B SIDE'}}</view>
+          <view class="side__name">{{item.title || (index === 0 ? 'A 面' : 'B 面')}}</view>
+          <view class="side__meta">{{index === 0 ? '第一种音乐答案' : '第二种音乐答案'}}</view>
+        </view>
+      </view>
+    </view>
+
     <!-- 播放器 -->
     <view class="player hl-panel hl-panel--crt">
       <view class="variants">
@@ -46,7 +67,7 @@
           class="chip {{variant === 'short' ? 'chip--on' : ''}}"
           data-v="short"
           bindtap="switchVariant"
-        >短歌版</view>
+        >高光分享版</view>
       </view>
 
       <view class="play" bindtap="togglePlay">
@@ -70,9 +91,11 @@
     </view>
 
     <view class="ops">
-      <view class="hl-btn hl-btn--ghost" bindtap="goMv">🎬 制作 MV</view>
-      <view class="hl-btn hl-btn--ghost" bindtap="goShare">⇪ 分享</view>
+      <view class="hl-btn hl-btn--ghost" bindtap="goMv">🎬 生成分享短片</view>
+      <view class="hl-btn hl-btn--ghost" bindtap="goShare">⇪ 分享这首歌</view>
     </view>
+
+    <view class="record-again hl-btn" bindtap="goRecord">🎤 我也录一个</view>
 
     <view class="foot hl-dim">
       <text>内容由 AI 生成。</text>

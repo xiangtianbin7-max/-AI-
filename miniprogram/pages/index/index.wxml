@@ -1,85 +1,140 @@
 <view class="page">
+  <view class="workstation">
 
-  <!-- 录音台 -->
-  <view class="deck hl-panel hl-panel--crt">
-    <view class="deck__meter">
-      <block wx:for="{{12}}" wx:key="*this">
-        <view class="bar {{recording && index < (seconds % 12) + 3 ? 'bar--on' : ''}}"></view>
-      </block>
-    </view>
-
-    <view class="deck__time">{{seconds}}s</view>
-
-    <view class="deck__hint hl-dim">
-      {{recording ? '松开结束' : (hasTake ? '可以提交了' : '按住下面的圆钮，哼一段旋律')}}
-    </view>
-
-    <view
-      class="rec-btn {{recording ? 'rec-btn--on' : ''}}"
-      bindtouchstart="startRecord"
-      bindtouchend="stopRecord"
-      bindtouchcancel="stopRecord"
-      hover-class="none"
-    >
-      <view class="rec-btn__inner"></view>
-    </view>
-  </view>
-
-  <!-- 录完后的复核 -->
-  <view wx:if="{{hasTake}}" class="hl-panel hl-panel--metal form">
-    <view class="hl-title">确认您的声音片段</view>
-    <view class="hl-dim form__hint">听听刚才录下的声音，确认无误即可生成完整歌曲</view>
-
-    <!-- 试听 + 重录 -->
-    <view class="review__row">
-      <view class="hl-btn hl-btn--ghost review__play {{playing ? 'is-on' : ''}}" bindtap="togglePlay">
-        {{playing ? '暂停试听' : '▶ 试听录音'}}{{durationSec}}s
+    <!-- 顶部设备铭牌：与网页端 WorkstationHardware 同一语言 -->
+    <view class="machine-head">
+      <view class="machine-badge">
+        <view class="machine-badge__dot"></view>
+        <text>AI MUSIC WORKSTATION</text>
       </view>
-      <view class="hl-btn hl-btn--ghost" bindtap="retake">重录</view>
+      <view class="machine-head__sub">录几秒声音 · 得到 A/B 两面</view>
     </view>
 
-    <!-- 期望曲风：对齐网页端预设网格 -->
-    <view class="hl-dim form__label">期望曲风</view>
-    <view class="style-grid">
+    <!-- OLED 黑玻璃显示窗 -->
+    <view class="oled">
+      <view class="oled__status">
+        <view class="oled__left">
+          <view class="rec-led {{recording ? 'rec-led--on' : ''}}"></view>
+          <text>{{recording ? 'RECORDING' : 'NEW RECORDING'}}</text>
+        </view>
+        <view class="ai-state {{analyzing ? 'ai-state--listen' : ''}}">{{aiState}}</view>
+      </view>
+
+      <view class="wave">
+        <view
+          wx:for="{{24}}"
+          wx:key="*this"
+          class="wave__bar {{recording ? 'wave__bar--live' : ''}}"
+          style="height: {{20 + (index % 7) * 7}}rpx; animation-delay: -{{index * 45}}ms;"
+        ></view>
+        <view class="wave__needle"></view>
+      </view>
+
+      <view class="oled__message">{{screenHint}}</view>
+
+      <view class="oled__bottom">
+        <view>
+          <view class="oled__style">{{styles[styleIndex].name}}</view>
+          <view class="oled__time">{{timeText}}</view>
+        </view>
+        <view class="oled__sample">{{durationSec > 0 ? durationSec + 's TAKE' : 'READY'}}</view>
+      </view>
+    </view>
+
+    <!-- 物理扬声器 / 状态条：孔就是孔，不做 RGB 灯板 -->
+    <view class="hardware-strip">
+      <view class="state-pill">
+        <view class="state-pill__slot"></view>
+        <text>{{recording ? 'REC' : (analyzing ? 'LISTEN' : (hasTake ? 'TAKE' : 'READY'))}}</text>
+      </view>
+      <view class="speaker">
+        <view wx:for="{{60}}" wx:key="*this" class="speaker__hole"></view>
+      </view>
+    </view>
+
+    <!-- 三旋钮 + 三个操作区。点击旋钮逐档切换，第一次由 AI 自动落位。 -->
+    <view class="controls">
+      <view class="knob-cell" bindtap="rotateStyle">
+        <view class="knob-well">
+          <view class="knob" style="transform: rotate({{styleAngle}}deg);">
+            <view class="knob__mark {{analyzing ? 'knob__mark--listen' : ''}}"></view>
+          </view>
+        </view>
+        <view class="control-name">{{styles[styleIndex].name}}</view>
+        <view class="control-en">{{styles[styleIndex].enName}}</view>
+      </view>
+
+      <view class="knob-cell" bindtap="rotateMood">
+        <view class="knob-well">
+          <view class="knob" style="transform: rotate({{moodAngle}}deg);">
+            <view class="knob__mark {{analyzing ? 'knob__mark--listen' : ''}}"></view>
+          </view>
+        </view>
+        <view class="control-name">{{moods[moodIndex].name}}</view>
+        <view class="control-en">{{moods[moodIndex].enName}}</view>
+      </view>
+
+      <view class="knob-cell" bindtap="rotateTrack">
+        <view class="knob-well">
+          <view class="knob" style="transform: rotate({{trackAngle}}deg);">
+            <view class="knob__mark {{analyzing ? 'knob__mark--listen' : ''}}"></view>
+          </view>
+        </view>
+        <view class="control-name">{{tracks[trackIndex].name}}</view>
+        <view class="control-en">{{tracks[trackIndex].enName}}</view>
+      </view>
+
+      <!-- 试听 -->
+      <view class="action-cell {{!hasTake ? 'action-cell--disabled' : ''}}" bindtap="togglePlay">
+        <view class="button-well">
+          <view class="metal-button">
+            <view class="play-symbol">{{playing ? 'Ⅱ' : '▶'}}</view>
+          </view>
+        </view>
+        <view class="control-name">{{playing ? '暂停' : '试听'}}</view>
+        <view class="control-en">AUDITION</view>
+      </view>
+
+      <!-- 中央实体 REC：机身不变红，只有按钮下沉 -->
       <view
-        wx:for="{{styles}}"
-        wx:key="id"
-        class="style-cell {{selectedStyle === item.id ? 'style-cell--on' : ''}}"
-        data-id="{{item.id}}"
-        bindtap="selectStyle"
+        class="action-cell record-cell"
+        bindtouchstart="startRecord"
+        bindtouchend="stopRecord"
+        bindtouchcancel="stopRecord"
+        hover-class="none"
       >
-        <view class="style-cell__name">{{item.name}}</view>
-        <view class="style-cell__desc">{{item.description}}</view>
+        <view class="button-well">
+          <view class="record-button {{recording ? 'record-button--down' : ''}}">
+            <view class="record-button__core"></view>
+          </view>
+        </view>
+        <view class="control-name">按住录音</view>
+        <view class="control-en control-en--rec">{{recording ? 'REC' : 'REC / HOLD'}}</view>
       </view>
-    </view>
 
-    <input
-      class="field"
-      placeholder="情绪：例如 深夜、释然（可留空）"
-      placeholder-class="ph"
-      value="{{moodText}}"
-      bindinput="onMoodInput"
-      maxlength="60"
-    />
-    <input
-      class="field"
-      placeholder="歌名（可留空）"
-      placeholder-class="ph"
-      value="{{title}}"
-      bindinput="onTitleInput"
-      maxlength="30"
-    />
-
-    <view class="actions">
-      <view class="hl-btn {{busy ? 'is-disabled' : ''}}" bindtap="submit">
-        {{busy ? '处理中…' : '生成一首'}}
+      <!-- 生成 / 重录双键 -->
+      <view class="split-cell">
+        <view
+          class="split-action {{(!hasTake || analyzing || busy) ? 'split-action--disabled' : ''}}"
+          bindtap="submit"
+        >
+          <view class="synth-disc"></view>
+          <view>
+            <view class="split-action__name">{{busy ? '处理中' : '生成'}}</view>
+            <view class="control-en">{{analyzing ? 'LISTENING' : 'SYNTH'}}</view>
+          </view>
+        </view>
+        <view class="split-action split-action--reset" bindtap="retake">
+          <view class="reset-symbol">↶</view>
+          <view>
+            <view class="split-action__name">重录</view>
+            <view class="control-en">RESET</view>
+          </view>
+        </view>
       </view>
     </view>
   </view>
 
-  <view wx:if="{{tip}}" class="tip hl-muted">{{tip}}</view>
-
-  <view class="foot hl-dim">
-    录 {{maxSec}} 秒以内。你的声音只用于这一次生成，不会被别人听到。
-  </view>
+  <view wx:if="{{tip}}" class="tip">{{tip}}</view>
+  <view class="foot">5–30 秒 · 8–15 秒通常刚刚好。哼唱、说话、猫叫、雨声，都可以。</view>
 </view>

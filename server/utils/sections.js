@@ -45,14 +45,16 @@ function isChorusLabel(label) {
 
 /**
  * 解析歌词结构。
- * @returns {{chars:string, charSection:number[], sections:Array, body:string}}
+ * @returns {{chars:string, charSection:number[], sections:Array, lines:Array, body:string}}
  *   chars        —— 归一化后的字符序列（与 alignment 对齐用）
  *   charSection  —— 每个字符所属段落序号（用于把「段落」换算成「字符区间」）
  *   sections     —— [{ label, index, isChorus, startChar, endChar }]
+ *   lines        —— 每一行真实歌词的字符区间；高光超长时用它保证只在完整歌词行边界切
  */
 export function analyzeStructure(lyrics) {
-  const lines = String(lyrics || '').split(/\r?\n/);
+  const sourceLines = String(lyrics || '').split(/\r?\n/);
   const sections = [];
+  const lyricLines = [];
   let chars = '';
   const charSection = [];
   let current = null;
@@ -63,19 +65,31 @@ export function analyzeStructure(lyrics) {
     return current;
   };
 
-  for (const line of lines) {
+  for (const line of sourceLines) {
     const tag = TAG_LINE.exec(line);
     if (tag) {
       open(tag[1]);
       continue;
     }
     if (!current) current = open('Verse'); // 没有标签就当主歌
+    const startChar = chars.length;
     for (const ch of line) {
       const k = normalizeChar(ch);
       if (!k) continue;
       chars += k;
       charSection.push(current.index);
       current.endChar = chars.length;
+    }
+    const endChar = chars.length;
+    if (endChar > startChar) {
+      lyricLines.push({
+        text: line.trim(),
+        sectionIndex: current.index,
+        sectionLabel: current.label,
+        isChorus: Boolean(current.isChorus),
+        startChar,
+        endChar,
+      });
     }
   }
 
@@ -89,6 +103,7 @@ export function analyzeStructure(lyrics) {
     chars,
     charSection,
     sections: sections.filter((s) => s.endChar > s.startChar),
+    lines: lyricLines,
     body: stripSectionTags(lyrics),
   };
 }
@@ -126,31 +141,34 @@ function readTime(node, kind) {
 }
 
 /**
- * 求出「第 i 个字符」对应的秒数。
- * 归一化后两边长度一致 → 精确映射；不一致（SUNO 漏字/重复）→ 按比例映射，保证单调不越界。
+ * 求出「第 i 个字符」对应的开始/结束秒数。
+ * 之前只保存 start，导致副歌 end 实际是“最后一个字开始唱”的时刻；
+ * 现在同时保留 alignment item.end，裁高光时才能保证最后一个字真正唱完。
  */
 function buildCharTimes(charCount, items, alignLen) {
   if (!items.length) return null;
-  const times = new Array(charCount);
+  const starts = new Array(charCount);
+  const ends = new Array(charCount);
   let k = 0;
   const exact = alignLen === charCount;
   for (let i = 0; i < charCount; i++) {
     let j = i;
     if (!exact) j = Math.min(alignLen - 1, Math.max(0, Math.floor((i * alignLen) / charCount)));
     while (k < items.length - 1 && j >= items[k].to) k++;
-    times[i] = items[k].start;
+    starts[i] = items[k].start;
+    ends[i] = Number.isFinite(items[k].end) ? items[k].end : items[k].start;
   }
-  return times;
+  return { starts, ends };
 }
 
 /**
  * 定位所有副歌的起止秒。
  * @param {string} lyrics 带段落标签的歌词
  * @param {Array} alignment 代理商的 [{word,start,end}]
- * @returns {{ok:boolean, chorusStarts:number[], chorusSpans:Array<{start:number,end:number}>, anchor:string, matched:boolean, chars:number, alignedChars:number, error?:string}}
+ * @returns {{ok:boolean, chorusStarts:number[], chorusSpans:Array, chorusLineSpans:Array, anchor:string, matched:boolean, chars:number, alignedChars:number, error?:string}}
  */
 export function locateChorus(lyrics, alignment) {
-  const { chars, sections } = analyzeStructure(lyrics);
+  const { chars, sections, lines } = analyzeStructure(lyrics);
   const { items, length: alignLen } = buildItems(alignment);
 
   if (!chars.length) return fail('歌词为空');
@@ -163,11 +181,31 @@ export function locateChorus(lyrics, alignment) {
   const times = buildCharTimes(chars.length, items, alignLen);
   if (!times) return fail('无法建立时间映射');
 
+  const timeSpan = (startChar, endChar) => {
+    const startIdx = Math.min(Math.max(0, startChar), chars.length - 1);
+    const endIdx = Math.min(Math.max(endChar - 1, startIdx), chars.length - 1);
+    return {
+      start: round2(times.starts[startIdx]),
+      end: round2(Math.max(times.ends[endIdx], times.starts[endIdx])),
+    };
+  };
+
   const chorusSpans = chorus.map((s) => ({
-    start: round2(times[Math.min(s.startChar, chars.length - 1)]),
-    end: round2(times[Math.min(Math.max(s.endChar - 1, s.startChar), chars.length - 1)]),
+    ...timeSpan(s.startChar, s.endChar),
     label: s.label,
+    sectionIndex: s.index,
   })).filter((s) => Number.isFinite(s.start));
+
+  const chorusLineSpans = lines
+    .filter((line) => line.isChorus)
+    .map((line, lineIndex) => ({
+      ...timeSpan(line.startChar, line.endChar),
+      text: line.text,
+      sectionIndex: line.sectionIndex,
+      sectionLabel: line.sectionLabel,
+      lineIndex,
+    }))
+    .filter((line) => Number.isFinite(line.start) && Number.isFinite(line.end) && line.end >= line.start);
 
   if (!chorusSpans.length) return fail('副歌时间均为无效值');
 
@@ -179,6 +217,7 @@ export function locateChorus(lyrics, alignment) {
     ok: true,
     chorusStarts: uniq,
     chorusSpans,
+    chorusLineSpans,
     anchor: 'chorus',
     matched: alignLen === chars.length,
     chars: chars.length,
@@ -186,7 +225,7 @@ export function locateChorus(lyrics, alignment) {
   };
 
   function fail(error) {
-    return { ok: false, chorusStarts: [], chorusSpans: [], anchor: 'ratio', matched: false, chars: chars.length, alignedChars: alignLen, error };
+    return { ok: false, chorusStarts: [], chorusSpans: [], chorusLineSpans: [], anchor: 'ratio', matched: false, chars: chars.length, alignedChars: alignLen, error };
   }
 }
 

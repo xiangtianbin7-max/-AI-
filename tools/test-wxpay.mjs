@@ -112,8 +112,8 @@ async function callNotify(rawBody) {
   wxpay._createOrderForTest({
     outTradeNo: OUT,
     deviceId: DEV,
-    sku: 'credits_5_tier1',
-    credits: 5,
+    sku: 'credits_7_tier1',
+    credits: 7,
     amountFen: 1290,
     status: 'created',
     transactionId: '',
@@ -124,11 +124,11 @@ async function callNotify(rawBody) {
   const raw = buildNotify(OUT, 1290);
   let r = await callNotify(raw);
   ok('回调入账成功', r.code === 'OK', JSON.stringify(r));
-  ok('入账后余额 +5', getAccount(DEV).paidBalance === 5, `paidBalance=${getAccount(DEV).paidBalance}`);
+  ok('入账后余额 +7', getAccount(DEV).paidBalance === 7, `paidBalance=${getAccount(DEV).paidBalance}`);
 
   // 幂等：微信会重试回调，第二次必须跳过
   r = await callNotify(raw);
-  ok('幂等（重复回调不重复入账）', r.code === 'OK' && getAccount(DEV).paidBalance === 5, JSON.stringify(r));
+  ok('幂等（重复回调不重复入账）', r.code === 'OK' && getAccount(DEV).paidBalance === 7, JSON.stringify(r));
 }
 
 // ============ 4. 金额不符被拒 ============

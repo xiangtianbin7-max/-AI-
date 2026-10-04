@@ -67,30 +67,28 @@ const FALLBACK_COVERS = [
   'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80',
 ];
 
-// 定价（v1.6 调价）：成本口径见 tools/calc-economics.mjs —— 1 次创作额度 = 2 首完整歌 + 2 首短歌，
-// 单次直接成本约 ¥0.39，故成本占售价 16%–21%。
-// ⚠️ 划线价已移除（R22 合规）：项目尚未按原价真实销售过，直接标「划线原价」涉嫌价格欺诈，
-//    冷启动阶段只展示单一售价。等真实按原价销售满 30 天后再恢复划线促销。
+// 定价（2026-10-04 冻结）：计费单位是“1 次创作”，一次 Suno 请求交付 A/B 两首完整歌，
+// 同时为两首各自产出高光分享版。前台不强调“每首多少钱”，避免用户每次创作都在心算单价。
 export const ORDER_PACKAGES: OrderPackage[] = [
   {
     id: 'pkg-standard',
-    sku: 'credits_5_tier1',
-    title: '新人创作包',
-    credits: 5,
-    amountFen: 1290, // ¥12.9（原 ¥6.9，+87%）
-    tag: '首次体验特惠 · 主推',
+    sku: 'credits_7_tier1',
+    title: '七次灵感包',
+    credits: 7,
+    amountFen: 1290, // ¥12.9 / 7 次创作
+    tag: '适合先玩一阵',
     isRecommended: true,
-    unitPriceDesc: '约 ¥1.29/首（每次含 2 首）',
+    unitPriceDesc: '7 次创作 · 每次交付 A/B 两首',
   },
   {
     id: 'pkg-value',
-    sku: 'credits_30_tier2',
-    title: '进阶灵感包',
-    credits: 30,
-    amountFen: 3990, // ¥39.9（v1.8：原 ¥19.9/20 次 → 加量至 30 次，价格不动）
-    tag: '单首低至 ¥0.67 · 超值',
+    sku: 'credits_31_tier2',
+    title: '灵感畅玩包',
+    credits: 31,
+    amountFen: 3990, // ¥39.9 / 31 次创作
+    tag: '常玩更合适',
     isRecommended: false,
-    unitPriceDesc: '约 ¥0.67/首（每次含 2 首）',
+    unitPriceDesc: '31 次创作 · 每次交付 A/B 两首',
   },
 ];
 
@@ -224,7 +222,7 @@ class AppStore {
           userId: this.user.id,
           type: 'trial_grant',
           amount: 1,
-          reason: '新人注册赠送首首免费体验资格',
+          reason: '新人注册赠送首作免费体验资格',
           createdAt: new Date().toISOString(),
         },
       ];
@@ -581,7 +579,8 @@ class AppStore {
         userId: this.user?.id,
         // S0 · 幂等键：这次创作的「身份证」。后端据此识别重试，绝不会开出第二单、扣第二次额度
         idempotencyKey: this.currentTask?.idempotencyKey,
-        // 生成「完整长度」的歌（2:30–3:30）；短歌由后端本地裁剪产出，不额外消费
+        analysisTicket: upload.analysisTicket,
+        // 生成「完整长度」的歌（2:30–3:30）；高光分享版由后端本地裁剪产出，不额外消费
         knobs: {
           ...knobs,
           style: knobs.style || styleId,
@@ -696,12 +695,12 @@ class AppStore {
     const newWorks: SongWork[] = okSongs.map((song, i) => {
       const fullSec = Number(song.duration) > 0 ? Number(song.duration) : FULL_SONG_DEFAULT_SEC;
 
-      // 短歌（传播版）：后端已本地裁好（60–90s），优先直接用它；
-      // 拿不到短歌时退回「30% 处起 75 秒」的客户端播放窗口启发式。
+      // 高光分享版：后端已按同步歌词/副歌定位裁好（通常 15–28s，完整性优先）；
+      // 拿不到服务端高光时退回「30% 处起约 23 秒」的客户端兜底窗口。
       const shortSec = Number(song.short?.durationSec) > 0 ? Number(song.short?.durationSec) : 0;
       const shortStart = Number(song.short?.startSec) >= 0 ? Number(song.short?.startSec) : Math.round(fullSec * 0.3);
       const chorusStartSec = shortSec > 0 ? shortStart : Math.round(fullSec * 0.3);
-      const chorusEndSec = shortSec > 0 ? shortStart + shortSec : Math.min(fullSec, chorusStartSec + 75);
+      const chorusEndSec = shortSec > 0 ? shortStart + shortSec : Math.min(fullSec, chorusStartSec + 23);
 
       return {
         id: 'work_' + Date.now() + '_' + i,
@@ -782,7 +781,7 @@ class AppStore {
     if (a?.rhythmDesc) seg.push(`韵律上是${a.rhythmDesc}`);
     if (a?.asrText) seg.push(`唱到的词是「${a.asrText}」`);
     if (job.stylePrompt?.text) seg.push(`据此匹配的曲风描述：${job.stylePrompt.text}`);
-    return seg.length ? seg.join('。') + '。' : '由你哼出的动机出发，扩写成一首完整短歌。';
+    return seg.length ? seg.join('。') + '。' : '由你哼出的动机出发，扩写成一首完整歌曲。';
   }
 
   /**
@@ -823,7 +822,7 @@ class AppStore {
 
     const preset = SIMULATED_PRESETS[styleKey] || SIMULATED_PRESETS.folk;
     const coverUrl = FALLBACK_COVERS[Math.floor(Math.random() * FALLBACK_COVERS.length)];
-    // 与真实链路保持同一时长口径：完整版 3:00、短歌版 75s（演示模式无真实音频，仅用于 UI 展示）
+    // 与真实链路保持同一时长口径：完整版 3:00、高光分享版约 23s（演示模式无真实音频，仅用于 UI 展示）
     const durationMs = FULL_SONG_DEFAULT_SEC * 1000;
 
     const newWork: SongWork = {
@@ -837,7 +836,7 @@ class AppStore {
       audioUrl: '', // 空 → 播放器走合成音降级
       durationMs,
       chorusStartSec: 54,
-      chorusEndSec: 129,
+      chorusEndSec: 77,
       lyrics: preset.lyrics,
       story: `${preset.story}（演示模式：后端未接入，本作品为本地模拟产物，无真实音频）`,
       inputDescription: inputDesc,

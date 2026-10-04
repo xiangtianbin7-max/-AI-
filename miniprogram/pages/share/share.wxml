@@ -58,10 +58,10 @@
           <view wx:if="{{shareMode==='short'}}" class="ver__rec">推荐分享</view>
           <view class="ver__row">
             <text class="ver__fire">🔥</text>
-            <text class="ver__name">短歌版</text>
+            <text class="ver__name">高光分享版</text>
           </view>
           <view class="ver__sec">{{shortSecText}}</view>
-          <view class="ver__desc">适合朋友圈 / 群聊快速体验</view>
+          <view class="ver__desc">适合好友 / 群聊 / 短视频快速体验</view>
         </view>
         <view
           class="ver {{shareMode==='full' ? 'ver--on' : ''}}"
@@ -86,14 +86,14 @@
       </view>
     </view>
 
-    <!-- MV 制作入口 -->
+    <!-- 程序化分享短片：不是 AI 视频，不额外消耗音乐生成额度 -->
     <view class="mvbanner" bindtap="goMv">
       <view class="mvbanner__icon">🎬</view>
       <view class="mvbanner__txt">
-        <view class="mvbanner__t">进阶：制作 9:16 专属歌词 MV</view>
-        <view class="mvbanner__d">自选相册照片 · 动效歌词 · 署名微信昵称</view>
+        <view class="mvbanner__t">生成 9:16 分享短片</view>
+        <view class="mvbanner__d">高光音乐 · 封面/照片 · 动态歌词 · 适合视频号/抖音</view>
       </view>
-      <view class="mvbanner__go">去制作 ›</view>
+      <view class="mvbanner__go">去准备 ›</view>
     </view>
 
     <!-- 下载格式 -->
@@ -112,7 +112,7 @@
         </view>
       </view>
       <view wx:if="{{!wavAllowed}}" class="card__note">
-        完整版约 30MB，WAV 仅对短歌版开放 · 切到短歌版即可下载无损
+        完整版约 30MB，WAV 仅对高光分享版开放 · 切到高光分享版即可下载无损
       </view>
       <view class="lybtn" bindtap="downloadLyrics">
         <text>📄</text>
@@ -205,7 +205,7 @@
     </view>
 
     <view wx:if="{{sharedToast}}" class="toast toast--gray">
-      🎉 已发送至微信聊天！默认以【{{shareMode==='short' ? '短歌版 '+shortSecText : '完整版 '+fullSecText}}】分享。
+      🎉 已发送至微信聊天！默认以【{{shareMode==='short' ? '高光分享版 '+shortSecText : '完整版 '+fullSecText}}】分享。
     </view>
     <view wx:if="{{downloadToast}}" class="toast toast--green">
       📥 {{downloadHint || '已下载到小程序沙盒'}}
@@ -216,7 +216,7 @@
     </view>
 
     <view class="foot">
-      私密创作保障 · 一次生成即含完整版与短歌版 · MP3 / 歌词全版本可下 · WAV 限短歌版
+      一次创作交付 A/B 两首完整歌 · 每首都有高光分享版 · 分享物料不额外消耗音乐生成额度
     </view>
   </scroll-view>
 

@@ -48,7 +48,7 @@ export const CreditsPage: React.FC<CreditsPageProps> = ({
 
           <div className="text-right">
             <span className="text-[10px] px-2.5 py-1 rounded-full bg-white/10 text-[#FDFCFB] font-medium border border-white/10">
-              {isTrialAvailable ? '包含首单免费 1 次' : '已累计创作 ' + creditAccount.totalGenerated + ' 首'}
+              {isTrialAvailable ? '包含首作免费 1 次' : '已累计创作 ' + creditAccount.totalGenerated + ' 次'}
             </span>
           </div>
         </div>

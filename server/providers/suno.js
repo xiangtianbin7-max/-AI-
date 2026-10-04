@@ -53,7 +53,7 @@ function cfg() {
 /**
  * 提交生成任务 → { taskIds: string[] }（代理商固定返回 2 个）
  * @param {{lyrics:string, styleTags:string, title?:string, negativeTags?:string,
- *          vocalGender?:'m'|'f', sliders?:{style_weight?:number,weirdness_constraint?:number,audio_weight?:number}}} p
+ *          vocalGender?:'m'|'f', sliders?:{style_weight?:number,weirdness_constraint?:number,audio_weight?:number,aug_creativity?:number}}} p
  */
 export async function submitSong({
   lyrics,
@@ -67,29 +67,43 @@ export async function submitSong({
 } = {}) {
   const { base, headers } = cfg();
   const path = process.env.SUNO_SUBMIT_PATH || '/api/v1/music/generate';
-  const mv = (process.env.SUNO_MODEL || 'chirp-hawk').trim();
+  const mv = (process.env.SUNO_MODEL || 'chirp-hawk-wild').trim();
 
   const meta = { create_mode: 'custom' };
   if (vocalGender === 'm' || vocalGender === 'f') meta.vocal_gender = vocalGender;
   if (sliders && typeof sliders === 'object') {
     const cs = {};
-    const allowed = ['style_weight', 'weirdness_constraint', 'audio_weight'];
+    const allowed = ['style_weight', 'weirdness_constraint', 'audio_weight', 'aug_creativity'];
     for (const k of allowed) {
       const v = Number(sliders[k]);
-      if (Number.isFinite(v)) cs[k] = Math.max(0, Math.min(1, v));
+      if (!Number.isFinite(v)) continue;
+      cs[k] = k === 'aug_creativity'
+        ? Math.max(0, Math.min(4, v))
+        : Math.max(0, Math.min(1, v));
     }
     if (Object.keys(cs).length) {
       meta.control_sliders = cs;
       meta.can_control_sliders = Object.keys(cs);
     }
   }
-  // 可选：给「怪异约束度」一个默认值，进一步拉开同一次提交两首歌的差异（默认不设 = 保持厂商默认）
-  const envWeird = Number(process.env.SUNO_WEIRDNESS);
-  if (Number.isFinite(envWeird)) {
-    meta.control_sliders = {
-      ...(meta.control_sliders || {}),
-      weirdness_constraint: Math.max(0, Math.min(1, envWeird)),
-    };
+
+  // V6_WILD 默认采用“差异优先但不失控”的 Profile D：
+  // creativity=3 拉开同请求两首 take；weirdness≈0.68 留出探索空间；
+  // style_weight≈0.52 避免标签过强把两首锁成近似编曲。
+  const envCreativity = Number(process.env.SUNO_AUG_CREATIVITY ?? 3);
+  const envWeird = Number(process.env.SUNO_WEIRDNESS ?? 0.68);
+  const envStyleWeight = Number(process.env.SUNO_STYLE_WEIGHT ?? 0.52);
+  meta.control_sliders = { ...(meta.control_sliders || {}) };
+  if (!Number.isFinite(Number(meta.control_sliders.aug_creativity)) && Number.isFinite(envCreativity)) {
+    meta.control_sliders.aug_creativity = Math.max(0, Math.min(4, envCreativity));
+  }
+  if (!Number.isFinite(Number(meta.control_sliders.weirdness_constraint)) && Number.isFinite(envWeird)) {
+    meta.control_sliders.weirdness_constraint = Math.max(0, Math.min(1, envWeird));
+  }
+  if (!Number.isFinite(Number(meta.control_sliders.style_weight)) && Number.isFinite(envStyleWeight)) {
+    meta.control_sliders.style_weight = Math.max(0, Math.min(1, envStyleWeight));
+  }
+  if (Object.keys(meta.control_sliders).length) {
     meta.can_control_sliders = Object.keys(meta.control_sliders);
   }
 
@@ -118,9 +132,9 @@ export async function submitSong({
     if (one) ids.push(String(one));
   }
   if (!ids.length) throw new Error(`SUNO 提交成功但未取到 task_id，原始返回：${raw.slice(0, 400)}`);
-  // costFen：本次提交的实际成本（分）。SUNO 一次 HTTP 提交出 2 首，故固定 = pricePerSongCNY×100
-  const { pricePerSongCNY } = describe();
-  return { taskIds: ids, raw: data, submitted: payload, url, costFen: Math.round(pricePerSongCNY * 100) };
+  // costFen：本次 HTTP 请求的实际成本（分）。当前口径：约 ¥0.40 / 请求，固定返回 2 首。
+  const { pricePerRequestCNY } = describe();
+  return { taskIds: ids, raw: data, submitted: payload, url, costFen: Math.round(pricePerRequestCNY * 100) };
 }
 
 /** 查询单个任务 → 归一化为 { status, audioUrl, coverUrl, duration, customId, title } */
@@ -335,8 +349,9 @@ export function describe() {
     name: 'suno',
     vendor: '境内代理商（open.suno.cn）',
     base: process.env.SUNO_AGENT_BASE_URL || '',
-    model: process.env.SUNO_MODEL || 'chirp-hawk',
-    pricePerSongCNY: 0.36,
+    model: process.env.SUNO_MODEL || 'chirp-hawk-wild',
+    pricePerRequestCNY: 0.40,
+    pricePerSongCNY: 0.20,
     pricePerAlignCNY: 0.01,
     supportsAlignedLyrics: true,
     configured: isConfigured(),
