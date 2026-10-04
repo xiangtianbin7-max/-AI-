@@ -109,7 +109,7 @@
             <view class="hw__wave">
               <view wx:for="{{wave}}" wx:key="*this"
                 class="wbar"
-                style="height: {{(isPlayingPreview ? wave[i] : wave[i]*0.35)}}%; opacity: {{isPlayingPreview ? 0.95 : 0.45}};"></view>
+                style="height: {{isPlayingPreview ? item : item*0.35}}%; opacity: {{isPlayingPreview ? 0.95 : 0.45}};"></view>
             </view>
             <view class="hw__spec">
               <view><text class="hw__k">STYLE:</text><text class="hw__v">{{styleName}}</text></view>
