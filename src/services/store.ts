@@ -21,15 +21,12 @@ import {
   InsufficientCreditsError,
   ServerAccount,
   ServerWork,
-  consumeServerCredit,
   createWxpayOrder,
   createWxpayH5Order,
-  creditAccount,
   type WxpayH5OrderResult,
   deleteWorkRemote,
   deviceId,
   ensureSession,
-  exchangeOpenid,
   fetchAccount,
   fetchWorks,
   fetchWxpayStatus,
@@ -44,7 +41,7 @@ import {
   startGeneration,
   touchWork,
 } from './api';
-import { isMiniProgram, isIos, requestWxPayment, wxLoginCode } from './wxpay';
+import { isMiniProgram, isIos, requestWxPayment } from './wxpay';
 
 const STORAGE_KEYS = {
   USER: 'hum2song_user_v3',
@@ -1106,9 +1103,8 @@ class AppStore {
   }
 
     /**
-     * 发起充值（渠道自适应）：小程序走 JSAPI，网页(非 iOS)走 H5(MWEB)跳转，未配置则演示入账。
-     * ⚠️ 生产铁律：只要真实支付「已配置 + 处于真实渠道」，支付未完成（取消/失败/网络）一律不入账；
-     *    只有「未配置密钥」的演示环境才走模拟入账，绝不白送额度。
+     * 发起充值（真实支付）：小程序走 JSAPI，网页(非 iOS)走 H5(MWEB)。
+     * 支付未配置、取消、失败、网络异常都返回 failed，绝不模拟入账。
      * @returns 'paid' | 'redirected' | 'failed'
      */
     async startRecharge(sku: string): Promise<'paid' | 'redirected' | 'failed'> {
@@ -1145,20 +1141,16 @@ class AppStore {
         return 'failed';
       }
 
-      // 未配置密钥：演示环境，模拟入账（不涉及真实钱）
-      this.markOrderPaid(order);
-      this.demoCredit(order);
-      return 'paid';
+      // 未配置真实支付：明确失败，不创建“假支付成功”。
+      this.runtime.lastError = '微信支付尚未配置，当前不能购买创作额度';
+      this.notify();
+      return 'failed';
     }
 
-    /** 小程序 JSAPI 真实支付 */
+    /** 小程序 JSAPI 真实支付：openid 由后端从登录会话读取，前端不传、不伪造。 */
     private async payByJsapi(order: Order): Promise<boolean> {
-      let openid = '';
-      const code = await wxLoginCode();
-      if (code) openid = (await exchangeOpenid(code)) || '';
-      if (!openid) openid = deviceId(); // 兜底：账号体系未接时用 deviceId 占位（上线前必须换成 openid）
       try {
-        const res = await createWxpayOrder({ deviceId: deviceId(), sku: order.sku, openid });
+        const res = await createWxpayOrder({ sku: order.sku });
         const paid = await requestWxPayment(res.payParams);
         if (paid) {
           await this.refreshCredits(); // 入账由微信回调驱动，这里拉取权威余额
@@ -1183,18 +1175,11 @@ class AppStore {
       }
     }
 
-    /** 标记订单已支付 + 记流水（真实支付与演示共用；余额以服务端账本为准，这里不动账本余额） */
+    /** 标记前端订单已支付 + 记本地展示流水；真实额度以服务端微信回调后的账本为准。 */
     private markOrderPaid(order: Order) {
       order.status = 'paid';
-      order.wechatTransactionId = order.wechatTransactionId || 'wx_real_' + Date.now();
       this.recordRecharge(order);
       this.notify();
-    }
-
-    /** 演示环境：本地入账（仅未配置密钥时调用，不涉及真实成本） */
-    private demoCredit(order: Order) {
-      this.creditAccount.paidBalance += order.credits;
-      this.saveCredits();
     }
 
     /**
@@ -1235,7 +1220,7 @@ class AppStore {
       return paid;
     }
 
-    /** 记录一次充值流水（公共，真实支付与模拟支付共用） */
+    /** 记录一次已确认支付的前端展示流水。 */
     private recordRecharge(order: Order) {
       this.ledger.unshift({
         id: 'ldg_pay_' + Date.now(),
@@ -1250,47 +1235,13 @@ class AppStore {
       localStorage.setItem(STORAGE_KEYS.LEDGER, JSON.stringify(this.ledger));
     }
 
-    consumeOneCredit(reason = '制作专属 9:16 短视频 MV 消耗 1 次'): boolean {
-      const { count, isTrialAvailable } = this.getRemainingGenerations();
-      if (count <= 0) return false;
-
-      // P0 · 真实链路：服务端原子扣减（堵白拿）；成功后刷新权威余额
-      if (this.runtime.backendAvailable) {
-        void consumeServerCredit().then((ok) => {
-          if (ok) void this.refreshCredits();
-        });
-        return true;
-      }
-
-      // 降级演示：本地扣（不涉及真实成本）
-      if (isTrialAvailable) {
-      this.creditAccount.trialStatus = 'consumed';
-      this.creditAccount.totalGenerated += 1;
-      this.ledger.unshift({
-        id: 'ldg_' + Date.now(),
-        userId: this.user.id,
-        type: 'trial_consume',
-        amount: 1,
-        reason,
-        createdAt: new Date().toISOString(),
-      });
-    } else if (this.creditAccount.paidBalance > 0) {
-      this.creditAccount.paidBalance -= 1;
-      this.creditAccount.totalGenerated += 1;
-      this.ledger.unshift({
-        id: 'ldg_' + Date.now(),
-        userId: this.user.id,
-        type: 'paid_consume',
-        amount: 1,
-        reason,
-        createdAt: new Date().toISOString(),
-      });
+    /**
+     * 兼容旧调用：分享 MV / 海报 / 高光派生均不扣创作额度。
+     * 真正的额度扣减只允许发生在 /generate 的服务端 reserveGeneration。
+     */
+    consumeOneCredit(_reason = 'legacy'): boolean {
+      return false;
     }
-    this.saveCredits();
-    localStorage.setItem(STORAGE_KEYS.LEDGER, JSON.stringify(this.ledger));
-    this.notify();
-    return true;
-  }
 
   private saveCredits() {
     this.creditAccount.updatedAt = new Date().toISOString();
