@@ -45,10 +45,15 @@ const MIGRATE = (d) => {
     userId      TEXT NOT NULL,
     id          TEXT NOT NULL,
     jobId       TEXT NOT NULL DEFAULT '',
+    songIndex   INTEGER NOT NULL DEFAULT 0,
     title       TEXT NOT NULL DEFAULT '',
     lyrics      TEXT NOT NULL DEFAULT '',
     style       TEXT NOT NULL DEFAULT '',
     durationSec REAL NOT NULL DEFAULT 0,
+    shortDurationSec REAL NOT NULL DEFAULT 0,
+    shortStartSec REAL NOT NULL DEFAULT 0,
+    inputDescription TEXT NOT NULL DEFAULT '',
+    moderationStatus TEXT NOT NULL DEFAULT 'approved',
     coverUrl    TEXT NOT NULL DEFAULT '',
     provider    TEXT NOT NULL DEFAULT '',
     status      TEXT NOT NULL DEFAULT 'ready',
@@ -61,6 +66,17 @@ const MIGRATE = (d) => {
     assetsJson  TEXT NOT NULL DEFAULT '[]',
     PRIMARY KEY (userId, id)
   )`);
+
+  // Existing databases need explicit forward migration; CREATE TABLE IF NOT EXISTS does not add columns.
+  const cols = new Set(d.prepare('PRAGMA table_info(works)').all().map((row) => String(row.name)));
+  const add = (name, ddl) => {
+    if (!cols.has(name)) d.exec(`ALTER TABLE works ADD COLUMN ${name} ${ddl}`);
+  };
+  add('songIndex', "INTEGER NOT NULL DEFAULT 0");
+  add('shortDurationSec', "REAL NOT NULL DEFAULT 0");
+  add('shortStartSec', "REAL NOT NULL DEFAULT 0");
+  add('inputDescription', "TEXT NOT NULL DEFAULT ''");
+  add('moderationStatus', "TEXT NOT NULL DEFAULT 'approved'");
 };
 
 function parseWork(row) {
