@@ -17,9 +17,12 @@ export const FULL_SONG_MIN_SEC = 150;
 export const FULL_SONG_MAX_SEC = 210;
 export const FULL_SONG_DEFAULT_SEC = 180;
 
-/** 短歌（传播版）时长区间（秒）与切入提前量 */
-export const SHORT_MIN_SEC = 60;
-export const SHORT_MAX_SEC = 90;
+/** 高光分享版：默认 15–28s；自然段完整性优先时允许小幅延长到 32s。 */
+export const SHORT_MIN_SEC = 15;
+export const SHORT_MAX_SEC = 28;
+export const SHORT_NATURAL_MAX_SEC = 32;
+/** 无结构信息时的动态目标：完整版的约 12.5%（180s ≈ 23s）。 */
+export const SHORT_TARGET_RATIO = 0.125;
 /** 短歌起点比例（只在拿不到歌词时间戳时的兜底启发式） */
 export const SHORT_START_RATIO = 0.3;
 /** 从副歌起点再往前切 1.5s，避免正好切在第一个字上、听感像被掐断 */
@@ -33,11 +36,14 @@ export function clampFullDuration(value) {
 }
 
 /**
- * 由整曲时长推短歌时长：按 42% 缩放并钳在 60–90s（180s → 约 76s），且不长于整曲。
+ * 由整曲时长推高光分享版的兜底时长。
+ * 只负责“没有更好的自然段边界”时的目标窗口：
+ * 150s ≈ 19s、180s ≈ 23s、210s ≈ 26s，统一钳在 15–28s。
+ * 真正有同步歌词/副歌起止时，pipeline 会优先按完整副歌边界裁切。
  */
 export function pickShortDuration(fullSec) {
   const total = Number(fullSec) > 0 ? Number(fullSec) : FULL_SONG_DEFAULT_SEC;
-  const scaled = Math.round(total * 0.42);
+  const scaled = Math.round(total * SHORT_TARGET_RATIO);
   return Math.max(1, Math.min(SHORT_MAX_SEC, Math.max(SHORT_MIN_SEC, scaled), Math.round(total)));
 }
 
