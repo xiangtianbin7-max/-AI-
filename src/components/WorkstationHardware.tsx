@@ -600,25 +600,12 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     triggerKnobHint(`【配器旋钮: ${track.enName}】${track.name} · ${track.desc}`);
   };
 
-  // Preset Sample Loading
+  // Inspiration preset loading.
+  // These cards are direction presets, not fake audio files. The user still needs to record a real sound.
   const handleLoadSample = (sample: PresetSample) => {
     haptics.buttonPress();
     analysisSeqRef.current += 1;
     audioEngine.stopPlayback();
-    const uploadRecord: UploadRecord = {
-      id: 'upload_sample_' + sample.id,
-      userId: appStore.getUser().id,
-      objectKey: 'sample_' + sample.id + '.webm',
-      durationMs: sample.duration * 1000,
-      sampleType: sample.name,
-      status: 'ready',
-      createdAt: new Date().toISOString(),
-    };
-    appStore.setCurrentUpload(uploadRecord);
-    setRecordedAudioUrl('https://example.com/sample.mp3');
-    setRecordSeconds(sample.duration);
-    recordSecondsRef.current = sample.duration;
-    setMachineState('audition_ready');
     setShowInspirationDrawer(false);
 
     const presetAnalysis: AudioAnalysis = {
@@ -627,7 +614,9 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
       recommendedMood: sample.id === 'sample-cheer' ? 'passionate' : sample.id === 'sample-cat' ? 'healing' : 'joyful',
       recommendedTrack: sample.id === 'sample-rain' ? 'instrumental' : sample.id === 'sample-cat' ? 'piano' : 'band',
     };
-    triggerAiKnobRandomize(sample.duration, `原声「${sample.name}」`, presetAnalysis, 'preset');
+    triggerAiKnobRandomize(sample.duration, `灵感「${sample.name}」`, presetAnalysis, 'preset');
+    setMachineState(recordedAudioUrl ? 'audition_ready' : 'idle');
+    triggerKnobHint(`已加载「${sample.name}」的创作方向。请再录一段真实声音，AI 会结合你的录音重新分析。`);
   };
 
   // Real timecode only; no fake milliseconds.
@@ -744,7 +733,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
             className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-gradient-to-b from-[#8C9096] to-[#75797F] hover:from-[#969AA0] hover:to-[#7E8288] active:from-[#6E7278] active:to-[#63666C] text-[#F0F1F3] text-[11px] font-medium border border-[#5C6066] shadow-[0_2px_5px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.45)] transition-all cursor-pointer"
           >
             <Sparkles className="w-3 h-3 text-[#FFA028] drop-shadow-[0_0_3px_#FFA028]" />
-            <span className="drop-shadow-xs">灵感原声</span>
+            <span className="drop-shadow-xs">灵感预设</span>
           </button>
           <button
             id="btn-open-works-drawer"
@@ -770,7 +759,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
             className="mb-2.5 bg-[#2B2F34] rounded-2xl p-3 border border-[#484D54] shadow-[0_10px_25px_rgba(0,0,0,0.5)] overflow-hidden text-xs text-[#E2E4E8]"
           >
             <div className="flex items-center justify-between mb-2">
-              <span className="font-semibold text-[#F0F1F3]">快速加载灵感声音</span>
+              <span className="font-semibold text-[#F0F1F3]">快速加载创作方向</span>
               <button
                 onClick={() => {
                   haptics.lightTick();
@@ -789,7 +778,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
                   className="p-2 rounded-xl bg-[#363B42] hover:bg-[#414750] border border-[#4D535C] text-left transition-colors cursor-pointer shadow-xs"
                 >
                   <p className="font-medium text-[#F0F1F3] truncate">{s.name}</p>
-                  <p className="text-[10px] text-[#A5ABB4] truncate mt-0.5">{s.tag} · {s.duration}秒</p>
+                  <p className="text-[10px] text-[#A5ABB4] truncate mt-0.5">{s.tag} · 推荐搭配</p>
                 </button>
               ))}
             </div>
