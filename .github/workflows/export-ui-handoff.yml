@@ -1,0 +1,138 @@
+name: export-ui-handoff
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v4
+
+      - name: Build clean delivery package
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$GITHUB_WORKSPACE"
+          OUT="$RUNNER_TEMP/hum2song-ui-handoff"
+          mkdir -p "$OUT"
+
+          # 1) 微信小程序：当前真正上线主体
+          cp -a miniprogram "$OUT/"
+
+          # 2) 当前 H5/工作站 UI 源码：给 Google 做 UI 重新设计时作为视觉事实源
+          cp -a src "$OUT/"
+          [ -d public ] && cp -a public "$OUT/" || true
+          [ -f index.html ] && cp index.html "$OUT/" || true
+
+          # 3) 后端/生成/支付/安全链路：UI 重设时不要破坏
+          cp -a server "$OUT/"
+          cp server.js "$OUT/"
+
+          # 4) 构建、验证、上传所需
+          cp -a tools "$OUT/"
+          cp package.json package-lock.json tsconfig.json vite.config.ts "$OUT/" 2>/dev/null || true
+          cp .env.example .gitignore "$OUT/" 2>/dev/null || true
+
+          # 5) 只带当前仍有价值的文档，不带历史大包/截图/缓存
+          mkdir -p "$OUT/docs"
+          for f in             "docs/2026-10-03-交付与工作总结.md"             "docs/PRD-哼两句成歌-全链路.md"             "docs/系统架构总览与小程序化设计.md"             "docs/三端入口与上线准备清单.md"             "docs/验收报告-界面功能完整性.md"; do
+            [ -f "$f" ] && cp "$f" "$OUT/docs/"
+          done
+
+          cat > "$OUT/00_交付说明_2026-10-04.md" <<'EOF'
+          # 哼两句成歌｜微信小程序 UI 重设计交付包
+
+          ## 本包用途
+          本包来自当前最新工作分支，用于：
+          1. 在 Google AI Studio / 其他设计工具中重新优化微信小程序 UI；
+          2. 保留当前已经完成的可上线业务链路；
+          3. UI 重设计完成后回到 Codex 继续代码实现与上线验收。
+
+          ## UI 设计事实源
+          - 原生微信小程序：miniprogram/**
+          - 当前成熟“复古实体音乐工作站”视觉参考：src/components/WorkstationHardware.tsx
+          - 全局工业视觉样式：src/index.css
+          - 当前原生首页：miniprogram/pages/index/**
+          - 当前 A/B 作品页：miniprogram/pages/detail/**
+          - 分享与发布素材：miniprogram/pages/share/**、miniprogram/pages/mv/**
+
+          ## 可以改
+          - 颜色、材质、金属质感
+          - 旋钮、滑杆、扬声器孔、按键造型
+          - 文字层级、间距、阴影、动效
+          - OLED 屏内部信息排版
+          - 作品页 A/B 两面的视觉呈现
+          - 分享页和发布素材页视觉
+          - 首页在不改变核心结构前提下做减法
+
+          ## 不要改的产品逻辑
+          1. 录音范围：5–30 秒；8–15 秒是最佳采样区间。
+          2. 录音结束后：Qwen Omni 真实声学分析，提取声音类型、嗓音、韵律、ASR，并推荐曲风/情绪/配器。
+          3. 三个旋钮可由 AI 自动落位，用户也可手动调整。
+          4. 主音乐模型：Suno V6-Wild；一次创作返回 A/B 两首完整歌并全部交付。
+          5. 完整歌曲当前目标约 2:30–3:30，默认约 3:00。
+          6. 每首歌自动生成 15–28 秒高光分享版；同步歌词/副歌自然边界优先，完整句子可小幅超过 28 秒。
+          7. 高光不是机械硬切：保留同步歌词 → [Chorus]/Hook/高潮定位 → 自然句尾裁剪。
+          8. 套餐：¥12.9 / 7 次创作；¥39.9 / 31 次创作。
+          9. 一次创作是一次请求，不按单首收费；A/B 两首属于同一次创作。
+          10. 分享优先级：微信好友/群 → 朋友圈 → 视频号/抖音等。
+          11. 分享落地页必须保留“我也录一个”回流入口。
+          12. 不做高成本 AI 视频；分享短片走封面/照片 + 高光音频 + 同步歌词 + 程序化渲染。
+          13. 微信支付、额度账本、鉴权、内容安全、AI 标识等后端逻辑不要因为 UI 重设而删除或绕过。
+
+          ## 后端与安全代码
+          以下目录/文件属于上线链路，Google 做 UI 时原则上不要改业务行为：
+          - server/**
+          - server.js
+          - miniprogram/utils/**
+          - 微信支付/Session/账本/Provider Router/Worker/内容安全
+
+          ## 当前验证
+          当前工作分支已有 GitHub Actions verify，并已通过最近一轮自动验证。
+          UI 重新设计后仍需再次执行：
+          - npm run lint
+          - npm run build
+          - node tools/test-length-anchor.mjs
+          - node tools/test-provider-router.mjs
+          - node tools/test-analysis-ticket.mjs
+          - node tools/test-wxpay.mjs
+          - node tools/test-session.mjs
+          - node tools/test-ledger.mjs
+
+          ## 不在本包中
+          - node_modules
+          - dist
+          - .env / API Keys / 微信支付私钥
+          - data 用户数据
+          - public/audio 生成音频
+          - UI smoke 临时截图/缓存
+          - 历史大包和旧交付文件
+
+          ## 重要
+          UI 重设计应以“保留当前主布局、提升工业设计完成度”为原则。
+          当前主界面不是待推翻原型，而是已经形成产品识别的复古实体 AI 音乐工作站。
+          EOF
+
+          # 6) 再做一次敏感/冗余清理
+          rm -rf             "$OUT/node_modules"             "$OUT/dist"             "$OUT/.ui-smoke"             "$OUT/data"             "$OUT/public/audio"             "$OUT/.env"             "$OUT/private.miniprogram.key" || true
+
+          # 打包
+          cd "$RUNNER_TEMP"
+          zip -qr "哼两句成歌_微信小程序_UI重设计交付包_2026-10-04.zip" "hum2song-ui-handoff"
+
+          echo "PACKAGE=$RUNNER_TEMP/哼两句成歌_微信小程序_UI重设计交付包_2026-10-04.zip" >> "$GITHUB_ENV"
+
+      - name: Upload delivery ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: hum2song-miniapp-ui-handoff-2026-10-04
+          path: ${{ env.PACKAGE }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
