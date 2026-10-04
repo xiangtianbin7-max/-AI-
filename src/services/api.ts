@@ -664,10 +664,15 @@ export interface ServerWork {
   id: string;
   userId: string;
   jobId: string;
+  songIndex: number;
   title: string;
   lyrics: string;
   style: string;
   durationSec: number;
+  shortDurationSec: number;
+  shortStartSec: number;
+  inputDescription: string;
+  moderationStatus: 'approved' | 'pending' | 'rejected';
   coverUrl: string;
   provider: string;
   assets: ServerWorkAsset[];
