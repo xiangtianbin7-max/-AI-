@@ -3,11 +3,10 @@
  *
  * 全部 admin 接口都挂在 `/api/v1/admin/*` 下（旧的无版本 `/api/v1/admin/*` 由后端别名重写过来），
  * 鉴权方式（见 server.js requireAdmin）：
- *   - 请求头 `X-Admin-Token` 携带令牌（优先）
- *   - 或 query `?token=`
+ *   - 仅请求头 `X-Admin-Token` 携带令牌；绝不放 URL query。
  * 未配置 ADMIN_TOKEN 时后端返回 503「管理接口已禁用」；令牌错误返回 401。
  *
- * ⚠️ 令牌只存在 localStorage，绝不写进任何源码/日志。本机内测用，上线前应换成
+ * ⚠️ 令牌只存在 sessionStorage，绝不写进 URL/源码/日志；关闭浏览器会话后自动失效。
  *    带时效的运维账号体系（当前 ADMIN_TOKEN 是单静态串，属 MVP 简化）。
  */
 
