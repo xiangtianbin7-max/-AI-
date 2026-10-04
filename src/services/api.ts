@@ -921,7 +921,6 @@ export interface WxpayH5OrderResult {
 }
 
 export async function createWxpayH5Order(params: {
-  deviceId: string;
   sku: string;
 }): Promise<WxpayH5OrderResult> {
   const t = withTimeout(15000);
