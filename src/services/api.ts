@@ -439,6 +439,42 @@ export async function probeBackend(
   }
 }
 
+export interface ShareVideoResult {
+  ok: boolean;
+  videoUrl: string;
+  durationSec: number;
+  lyricsBurned: boolean;
+  chargedCredits: number;
+}
+
+/** 程序化生成真实 9:16 MP4：不调用视频生成模型，也不扣音乐创作额度。 */
+export async function renderShareVideo(params: {
+  jobId: string;
+  index: number;
+  posterDataUrl: string;
+}): Promise<ShareVideoResult> {
+  await ensureSession();
+  const res = await fetch(
+    `${apiBase()}${API_VERSION_PREFIX}/video/${encodeURIComponent(params.jobId)}/${Math.max(0, params.index || 0)}`,
+    {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ posterDataUrl: params.posterDataUrl }),
+    }
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || `分享视频生成失败 HTTP ${res.status}`);
+  }
+  return {
+    ok: true,
+    videoUrl: resolveAudioUrl(data.videoUrl),
+    durationSec: Number(data.durationSec) || 0,
+    lyricsBurned: Boolean(data.lyricsBurned),
+    chargedCredits: Number(data.chargedCredits) || 0,
+  };
+}
+
 /** Blob → 纯 base64（不带 data URL 前缀） */
 export function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
