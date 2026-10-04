@@ -39,7 +39,7 @@
           <view class="cov__brand">♪ {{brand}}</view>
           <view class="cov__bottom">
             <view class="cov__title">{{title}}</view>
-            <view class="cov__producer">制作人 · @{{nickname}}</view>
+            <view class="cov__producer">创作者 · @{{nickname}}</view>
             <view class="cov__badge"><ai-badge short="{{true}}" /></view>
           </view>
         </view>
