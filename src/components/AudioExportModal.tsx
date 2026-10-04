@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { SongWork } from '../types';
 import { haptics } from '../services/haptics';
+import { buildDownloadUrl, downloadFile, wavAllowedFor } from '../services/api';
 
 interface AudioExportModalProps {
   isOpen: boolean;
@@ -36,10 +37,12 @@ export const AudioExportModal: React.FC<AudioExportModalProps> = ({
 
   if (!isOpen || !work) return null;
 
-  const chorusStart = work.chorusStartSec ?? 16;
-  const chorusEnd = work.chorusEndSec ?? (chorusStart + 25);
-  const chorusSec = Math.min(30, Math.max(15, chorusEnd - chorusStart));
-  const fullSec = Math.round(work.durationMs / 1000) || 68;
+  const chorusStart = work.shortStartSec ?? work.chorusStartSec ?? 0;
+  const chorusEnd = work.chorusEndSec ?? (chorusStart + 23);
+  const chorusSec = work.shortDurationMs
+    ? Math.max(1, Math.round(work.shortDurationMs / 1000))
+    : Math.min(32, Math.max(15, chorusEnd - chorusStart));
+  const fullSec = Math.round(work.durationMs / 1000) || 180;
 
   const formatSec = (s: number) => {
     const m = Math.floor(s / 60);
@@ -47,53 +50,58 @@ export const AudioExportModal: React.FC<AudioExportModalProps> = ({
     return `${m}:${sec < 10 ? '0' : ''}${sec}`;
   };
 
-  const currentDurationStr = clipMode === 'chorus' ? `0:${chorusSec}` : formatSec(fullSec);
-  const currentEstSize = selectedFormat === 'wav'
-    ? (clipMode === 'chorus' ? '6.8 MB' : '18.4 MB')
-    : (clipMode === 'chorus' ? '1.1 MB' : '2.9 MB');
+  const variant = clipMode === 'chorus' ? 'short' : 'full';
+  const effectiveFormat: 'wav' | 'mp3' = selectedFormat === 'wav' && !wavAllowedFor(variant) ? 'mp3' : selectedFormat;
+  const currentDurationStr = clipMode === 'chorus' ? formatSec(chorusSec) : formatSec(fullSec);
+  const currentEstSize = '以服务器实际文件为准';
 
-  // Trigger audio download
-  const handleDownload = () => {
-    haptics.buttonPress();
-    setIsDownloading(true);
-
-    setTimeout(() => {
-      setIsDownloading(false);
-      // Create a virtual download link
-      const ext = selectedFormat === 'wav' ? 'wav' : 'mp3';
-      const clipTag = clipMode === 'chorus' ? '高潮抓耳版' : '完整版';
-      const filename = `哼两句成歌-${work.title}-${work.styleName}-${clipTag}.${ext}`;
-      
-      const dummyAudioContent = new Blob(['// AI-GENERATED-AUDIO-STREAM'], {
-        type: selectedFormat === 'wav' ? 'audio/wav' : 'audio/mpeg',
-      });
-      const url = URL.createObjectURL(dummyAudioContent);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    }, 900);
+  const realDownloadUrl = () => {
+    if (!work.jobId && effectiveFormat === 'mp3') {
+      return clipMode === 'chorus'
+        ? (work.shortMp3Url || work.shortAudioUrl || '')
+        : (work.mp3Url || work.audioUrl || '');
+    }
+    if (!work.jobId) return '';
+    return buildDownloadUrl({
+      jobId: work.jobId,
+      index: work.songIndex || 0,
+      kind: 'audio',
+      variant,
+      format: effectiveFormat,
+    });
   };
 
-  const handleCopyLink = () => {
+  const handleDownload = async () => {
+    haptics.buttonPress();
+    const url = realDownloadUrl();
+    if (!url) return;
+    setIsDownloading(true);
+    try {
+      const clipTag = clipMode === 'chorus' ? '高光分享版' : '完整版';
+      const filename = `哼两句成歌-${work.title}-${clipTag}.${effectiveFormat}`;
+      await downloadFile(url, filename);
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
+  const handleCopyLink = async () => {
     haptics.lightTick();
-    const clipTag = clipMode === 'chorus' ? '副歌25s高潮版' : '全曲完整版';
-    const fakeUrl = `https://hum2song.ai/audio/${work.id}.${selectedFormat}?mode=${clipMode}`;
-    navigator.clipboard.writeText(`🎵 歌曲《${work.title}》${selectedFormat.toUpperCase()} (${clipTag}) 无损直链：${fakeUrl}`);
+    const url = realDownloadUrl();
+    if (!url) return;
+    await navigator.clipboard.writeText(url);
     setCopiedLink(true);
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
-  const handleSendToWeChat = () => {
-    haptics.success();
+  // Web 端不伪造“已发送文件助手”。真正文件转发在原生小程序用 wx.shareFileMessage 完成。
+  const handleSendToWeChat = async () => {
+    haptics.lightTick();
+    const url = realDownloadUrl();
+    if (!url) return;
+    await navigator.clipboard.writeText(url);
     setWechatSent(true);
-    setTimeout(() => {
-      setWechatSent(false);
-      onClose();
-    }, 1800);
+    setTimeout(() => setWechatSent(false), 2200);
   };
 
   return (
@@ -182,9 +190,9 @@ export const AudioExportModal: React.FC<AudioExportModalProps> = ({
                     </span>
                   </div>
                   <p className="text-[10px] text-[#636E72] leading-tight">
-                    48kHz · 24-bit PCM
+                    服务器生成 WAV 文件
                   </p>
-                  <p className="text-[9px] text-[#B2BEC3] mt-1">适合监听与视频剪辑原声</p>
+                  <p className="text-[9px] text-[#B2BEC3] mt-1">仅高光分享版开放，避免完整歌曲文件过大</p>
                 </button>
 
                 {/* MP3 Option */}
@@ -206,9 +214,9 @@ export const AudioExportModal: React.FC<AudioExportModalProps> = ({
                     </span>
                   </div>
                   <p className="text-[10px] text-[#636E72] leading-tight">
-                    320 kbps CBR
+                    高兼容 MP3
                   </p>
-                  <p className="text-[9px] text-[#B2BEC3] mt-1">文件轻便，秒速微信分享</p>
+                  <p className="text-[9px] text-[#B2BEC3] mt-1">完整版与高光版均可下载</p>
                 </button>
               </div>
             </div>
@@ -231,13 +239,14 @@ export const AudioExportModal: React.FC<AudioExportModalProps> = ({
                   }`}
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-[#FF2D55]" />
-                  <span>黄金副歌高潮 [0:{chorusSec}]</span>
+                  <span>高光分享版 [{formatSec(chorusSec)}]</span>
                 </button>
 
                 <button
                   onClick={() => {
                     haptics.lightTick();
                     setClipMode('full');
+                    if (selectedFormat === 'wav') setSelectedFormat('mp3');
                   }}
                   className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                     clipMode === 'full'
@@ -255,7 +264,7 @@ export const AudioExportModal: React.FC<AudioExportModalProps> = ({
             <div className="p-3 rounded-2xl bg-[#F0EFEC] text-[11px] text-[#636E72] border border-[#EEECE6] space-y-1">
               <div className="flex justify-between">
                 <span>导出格式：</span>
-                <span className="font-bold text-[#1A1A1A] uppercase">{selectedFormat} 音频</span>
+                <span className="font-bold text-[#1A1A1A] uppercase">{effectiveFormat} 音频</span>
               </div>
               <div className="flex justify-between">
                 <span>预计文件大小：</span>
@@ -263,7 +272,7 @@ export const AudioExportModal: React.FC<AudioExportModalProps> = ({
               </div>
               <div className="flex justify-between">
                 <span>版权与授权：</span>
-                <span className="text-[#00B894] font-medium">全平台自媒体自由使用</span>
+                <span className="text-[#00B894] font-medium">授权范围以生成模型与平台条款为准</span>
               </div>
             </div>
 
@@ -277,7 +286,7 @@ export const AudioExportModal: React.FC<AudioExportModalProps> = ({
               >
                 <Download className="w-4 h-4 text-[#00B894]" />
                 <span>
-                  {isDownloading ? '正在打包音频…' : `保存 ${selectedFormat.toUpperCase()} 到手机本地`}
+                  {isDownloading ? '正在打包音频…' : `保存 ${effectiveFormat.toUpperCase()} 到本地`}
                 </span>
               </button>
 
@@ -297,7 +306,7 @@ export const AudioExportModal: React.FC<AudioExportModalProps> = ({
                   className="py-2.5 px-3 rounded-xl bg-[#FDFCFB] hover:bg-[#F0EFEC] text-[#2D3436] font-medium text-xs border border-[#EEECE6] flex items-center justify-center gap-1.5 transition-transform active:scale-95 cursor-pointer"
                 >
                   <Send className="w-3.5 h-3.5 text-[#00B894]" />
-                  <span>发至文件助手</span>
+                  <span>复制微信发送链接</span>
                 </button>
               </div>
             </div>
@@ -308,7 +317,7 @@ export const AudioExportModal: React.FC<AudioExportModalProps> = ({
                 animate={{ opacity: 1, y: 0 }}
                 className="p-2.5 bg-[#ECFDF5] border border-[#A7F3D0] rounded-xl text-center text-xs font-medium text-[#065F46]"
               >
-                ✅ 已成功发送至微信文件传输助手！随时可在电脑端或手机端查收音频文件。
+                ✅ 已复制真实下载链接；原生微信小程序可直接调用文件转发。
               </motion.div>
             )}
           </div>
