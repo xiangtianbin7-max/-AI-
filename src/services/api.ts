@@ -808,6 +808,27 @@ export async function deleteWorkRemote(workId: string): Promise<boolean> {
   }
 }
 
+// ---------------- 微信支付（真实链路） ----------------
+
+export interface WxpayStatus {
+  configured: boolean;
+  mchid: string | null;
+  appid: string | null;
+}
+
+export interface WxpayOrderResult {
+  outTradeNo: string;
+  credits: number;
+  amountFen: number;
+  payParams: {
+    timeStamp: string;
+    nonceStr: string;
+    package: string;
+    signType: string;
+    paySign: string;
+  };
+}
+
 /** 查询微信支付是否已配置。未配置时前端必须禁用购买，不做模拟入账。 */
 export async function fetchWxpayStatus(): Promise<WxpayStatus> {
   const t = withTimeout(6000);
