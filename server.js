@@ -27,7 +27,7 @@ import {
   upsertWork,
   upsertWorks,
 } from './server/store/workStore.js';
-// R3：风控与限流 —— 上游按次计费（¥0.36/次），被刷即纯亏损。详见 server/security/rateLimit.js
+// R3：风控与限流 —— Suno 当前约 ¥0.40/请求（固定 A/B 两首），被刷即纯亏损。详见 server/security/rateLimit.js
 import {
   clientIp,
   getRiskInfo,
