@@ -22,7 +22,7 @@ const env = {
   WXPAY_APIV3_KEY: 'c'.repeat(32),
   WXPAY_MCH_SERIAL: 'SERIAL001',
   WXPAY_PRIVATE_KEY_PATH: '/secure/apiclient_key.pem',
-  WXPAY_NOTIFY_URL: 'https://api.example.cn/api/v1/wxpay/notify',
+  WXPAY_NOTIFY_URL: 'https://hum2.cn/api/v1/wxpay/notify',
   QWEN_API_KEY: 'sk-qwen-real-value',
   DEEPSEEK_API_KEY: 'sk-deepseek-real-value',
   SONG_PROVIDER: 'suno',
