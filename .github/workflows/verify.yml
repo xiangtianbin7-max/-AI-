@@ -63,6 +63,9 @@ jobs:
       - name: Session security
         run: node tools/test-session.mjs
 
+      - name: Release gate policy
+        run: node tools/test-release-gate.mjs
+
       - name: Ledger
         run: node tools/test-ledger.mjs
 
