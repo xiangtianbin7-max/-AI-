@@ -72,8 +72,8 @@ if [ ! -f .env ]; then
 fi
 chmod 600 .env
 
-log "校验生产配置（鉴权 / 微信支付 / 模型 / 成本熔断）"
-node tools/check-production-config.mjs
+log "执行 Release Gate（域名/备案/鉴权/支付/模型/FFmpeg/存储/成本熔断）"
+npm run release:check
 
 # ---------------- 8. 构建前端 ----------------
 log "构建前端（vite build）"
@@ -112,5 +112,5 @@ fi
 
 log "完成 ✅ 下一步："
 echo "  · 本地验证：  curl http://127.0.0.1:${PORT}/api/health"
-echo "  · 证书签发：  certbot --nginx -d hum2.cn -d www.hum2.cn   （⚠️ 需先完成 ICP 备案）"
-echo "  · 支付状态：  curl https://hum2.cn/api/wxpay/status"
+echo "  · 证书签发：  certbot --nginx -d hum2.cn -d www.hum2.cn   （备案已完成：苏ICP备2026073986号-3）"
+echo "  · 支付状态：  curl https://hum2.cn/api/v1/wxpay/status"
