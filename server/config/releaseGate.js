@@ -24,6 +24,9 @@ export function evaluateReleaseGate(env, facts = {}) {
   const warnings = [];
 
   // 0) 公开域名与备案
+  if (str(env, 'NODE_ENV') !== 'production') {
+    push(errors, 'NODE_ENV', '正式发布必须设置 NODE_ENV=production。');
+  }
   const siteDomain = str(env, 'SITE_DOMAIN');
   const webIcp = str(env, 'VITE_ICP_NO');
   const miniIcp = str(env, 'MINI_PROGRAM_ICP_NO');
@@ -96,6 +99,9 @@ export function evaluateReleaseGate(env, facts = {}) {
   }
   if (str(env, 'WXPAY_NOTIFY_URL') && !/^https:\/\//i.test(str(env, 'WXPAY_NOTIFY_URL'))) {
     push(errors, 'WXPAY_NOTIFY_HTTPS', 'WXPAY_NOTIFY_URL 必须是公网 HTTPS 地址。');
+  }
+  if (str(env, 'WXPAY_NOTIFY_URL') !== 'https://hum2.cn/api/v1/wxpay/notify') {
+    push(errors, 'WXPAY_NOTIFY_URL_EXACT', 'WXPAY_NOTIFY_URL 必须为 https://hum2.cn/api/v1/wxpay/notify。');
   }
   if (!facts.wxpayPrivateKeyExists) {
     push(errors, 'WXPAY_PRIVATE_KEY_FILE', 'WXPAY_PRIVATE_KEY_PATH 指向的商户私钥文件不存在。');
