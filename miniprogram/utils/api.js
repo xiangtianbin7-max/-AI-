@@ -17,31 +17,7 @@ const API_VERSION = '/api/v1';
  * 域名：必须用已备案 + 已在小程序后台配进 request 合法域名的 HTTPS 地址，
  * 开发者工具里可以勾「不校验合法域名」临时绕过，但真机与体验版会直接失败。
  */
-const HOSTS = {
-  develop: 'http://127.0.0.1:8787', // 本地后端（工具里勾「不校验合法域名」）
-  trial: 'https://hum2.cn',
-  release: 'https://hum2.cn',
-};
-
-function baseUrl() {
-  let env = 'release';
-  try {
-    env = (wx.getAccountInfoSync().miniProgram.envVersion || 'release');
-  } catch (e) { /* 老版本基础库没有这个 API，按正式环境走 */ }
-  return HOSTS[env] || HOSTS.release;
-}
-
-function envVersion() {
-  try {
-    return (wx.getAccountInfoSync().miniProgram.envVersion || 'release');
-  } catch (e) {
-    return 'release';
-  }
-}
-
-function allowAnonymousDeviceSession() {
-  return envVersion() === 'develop';
-}
+const { baseUrl, allowAnonymousDeviceSession } = require('./environment.js');
 
 const url = (p) => `${baseUrl()}${API_VERSION}${p}`;
 /** 音频等静态资源不走版本前缀（它们不是 API） */
@@ -102,7 +78,7 @@ function request(opts) {
 /**
  * 确保有一张有效票。
  * 正式/体验版：wx.login() → code → 后端换 openid → 签发 token，失败即失败。
- * 开发者工具 develop 环境可退回匿名 deviceId，便于本地联调。
+ * 仅开发者工具 develop 环境可退回匿名 deviceId，便于本地联调；真机开发版也必须微信登录。
  */
 function ensureSession() {
   if (refreshing) return refreshing;
@@ -331,3 +307,4 @@ module.exports = {
   lyricsSrc,
   getLedger,
 };
+

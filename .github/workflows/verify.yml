@@ -36,6 +36,12 @@ jobs:
       - name: Native mini-program bindings
         run: node tools/test-miniprogram-bindings.mjs
 
+      - name: Mini-program device environment
+        run: node tools/test-miniprogram-environment.mjs
+
+      - name: Deployment shell syntax
+        run: bash -n deploy/deploy.sh
+
       - name: TypeScript
         run: npm run lint
 
@@ -113,3 +119,4 @@ jobs:
 
       - name: Production configuration gate
         run: node tools/test-production-config.mjs
+
