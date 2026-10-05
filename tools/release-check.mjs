@@ -40,6 +40,9 @@ console.log(`  备用：${result.summary.fallbackProvider || '未设置'}`);
 console.log(`  存储：${result.summary.assetDriver}`);
 console.log(`  Worker：${result.summary.workerMode}`);
 console.log(`  project appid：${result.summary.projectAppId || '未读取'}`);
+console.log(`  正式域名：${result.summary.siteDomain || '未配置'}`);
+console.log(`  网站备案：${result.summary.webIcp || '未配置'}`);
+console.log(`  小程序备案：${result.summary.miniIcp || '未配置'}`);
 
 if (!result.ok) {
   console.error(`\nRELEASE BLOCKED：${result.errors.length} 个硬错误，${result.warnings.length} 个警告。\n`);
