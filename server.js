@@ -3,6 +3,7 @@
 import 'dotenv/config';
 import express from 'express';
 import { unlink } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { startPipeline, getJob, getTranscodeInfo, peekJob, getProviderInfo, getPersistenceInfo } from './server/pipeline.js';
 import { isFfmpegUsable, toWav16k } from './server/utils/transcode.js';
 import { ensureFormat, mimeForFormat, publicAudioToFs } from './server/utils/derive.js';
@@ -495,9 +496,10 @@ app.post('/api/v1/wx/login', async (req, res) => {
 //    （顺带解决身份被 Nginx 访问日志明文记录的问题）。
 app.post('/api/v1/session', cheapGuard('session'), async (req, res) => {
   try {
-    const { deviceId, code } = req.body || {};
+    const { deviceId, code, channel } = req.body || {};
     let userId = '';
     const did = String(deviceId || '').trim();
+    const ch = String(channel || '').trim().toLowerCase();
 
     // 小程序路径：code → openid → 已绑定的账号（没有就新建）
     if (code) {
@@ -527,6 +529,16 @@ app.post('/api/v1/session', cheapGuard('session'), async (req, res) => {
         }
       }
       userId = bound?.userId || '';
+    }
+
+    // 网页正式环境：允许服务端生成匿名账号，但绝不接受客户端指定 userId。
+    // 这是一个“新匿名用户”入口，不是 deviceId 恢复入口，因此不存在猜到别人的 deviceId 就接管账号的问题。
+    // 清缓存/丢失 token 后会成为新的匿名账号；跨设备恢复留给后续微信扫码/账号绑定。
+    if (!userId && ch === 'web') {
+      const anonKey = `web_${randomUUID()}`;
+      const fresh = await resolveUserId(anonKey);
+      if (!fresh.ok) return res.status(500).json({ error: fresh.error || '匿名账号创建失败' });
+      userId = fresh.userId;
     }
 
     // 开发/兼容期才允许 deviceId 匿名签票。required 生产模式默认必须来自真实微信 code。
