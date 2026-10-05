@@ -15,6 +15,7 @@ import { sweepAudio, statAudioDir } from './server/utils/audioCleanup.js';
 import {
   DEFAULT_RETENTION_DAYS,
   getUsageByUser,
+  getWork,
   getWorkStats,
   listWorks,
   removeWork,
@@ -109,6 +110,7 @@ import {
 import {
   getAssetStats,
   getUsageByUser as getAssetUsageByUser,
+  listByWork as listAssetsByWork,
   reconcile,
   register as registerAsset,
   unregister as unregisterAsset,
@@ -1319,9 +1321,46 @@ app.delete('/api/v1/works/:id', cheapGuard('works'), async (req, res) => {
   const owner = await workOwner(req, res);
   if (!owner) return;
   try {
-    const r = await removeWork(owner, req.params.id, { force: String(req.query.force) === '1' });
+    const workId = String(req.params.id || '');
+    const work = await getWork(owner, workId);
+    if (!work) return res.status(404).json({ ok: false, error: '作品不存在' });
+
+    // 用户主动“删除作品”应优先删除真实音频资产，而不是只把数据库行藏起来。
+    // 先查资产索引；兼容旧数据时再从 work.assets 的 publicPath 推导对象 key。
+    const indexed = (await listAssetsByWork(workId)).filter((a) => !a.userId || a.userId === owner);
+    const keys = new Set(indexed.map((a) => a.key).filter(Boolean));
+    for (const a of work.assets || []) {
+      const raw = String(a?.publicPath || '');
+      if (!raw) continue;
+      try {
+        const pathname = /^https?:\/\//i.test(raw) ? new URL(raw).pathname : raw;
+        const key = publicPathToKey(pathname);
+        if (key) keys.add(key);
+      } catch { /* 非标准旧地址跳过，索引仍会覆盖主流数据 */ }
+    }
+
+    const failed = [];
+    for (const key of keys) {
+      const d = await deleteObject(key);
+      if (!d.ok) {
+        failed.push({ key, error: d.error || '删除失败' });
+        continue;
+      }
+      await unregisterAsset(key);
+    }
+    if (failed.length) {
+      logWarn('[works/delete] 资产删除未完成', { owner, workId, failed });
+      return res.status(502).json({
+        ok: false,
+        error: '音频文件删除未完成，请稍后重试',
+        errorCode: 'ASSET_DELETE_FAILED',
+      });
+    }
+
+    // 音频确认删除后保留最小墓碑记录，防重复/便于审计；到期后由清理任务彻底抹除。
+    const r = await removeWork(owner, workId, { force: false });
     if (!r.ok) return res.status(404).json(r);
-    res.json({ ok: true });
+    res.json({ ok: true, deletedAssets: keys.size });
   } catch (e) {
     logError('[works/delete]', e);
     res.status(500).json({ error: String(e?.message || e) });
