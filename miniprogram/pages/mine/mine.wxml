@@ -69,8 +69,13 @@
     </view>
 
     <view wx:if="{{icp}}" class="legal__row" bindtap="copyIcp">
-      <text class="legal__k hl-dim">ICP 备案</text>
+      <text class="legal__k hl-dim">小程序备案</text>
       <text class="legal__v">{{icp}}</text>
+    </view>
+
+    <view class="legal__row">
+      <text class="legal__k hl-dim">官方网站</text>
+      <text class="legal__v">hum2.cn · 苏ICP备2026073986号-3</text>
     </view>
 
     <view class="legal__row" bindtap="goPrivacy">
