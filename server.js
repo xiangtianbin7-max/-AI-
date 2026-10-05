@@ -1583,6 +1583,21 @@ async function runWorkSweep({ dryRun = false } = {}) {
 
 const PORT = Number(process.env.PORT || 8787);
 
+// 生产环境的身份隔离是硬底线：宁可启动失败，也不能退回客户端自报 deviceId。
+if (IS_PROD) {
+  const sessionState = describeSession();
+  const critical = [];
+  if (!sessionState.configured) critical.push('SESSION_SECRET 未配置');
+  if (sessionState.mode !== 'required') critical.push(`AUTH_MODE=${sessionState.mode}（必须 required）`);
+  if (canIssueDeviceSession()) critical.push('ALLOW_DEVICE_SESSION 不得开启');
+  if (allowLegacyDeviceMigration()) critical.push('ALLOW_LEGACY_DEVICE_MIGRATION 不得开启');
+  if (String(process.env.ALLOW_INTERNAL_CREDIT || '0') === '1') critical.push('ALLOW_INTERNAL_CREDIT 不得开启');
+  if (String(process.env.ALLOW_INTERNAL_CONSUME || '0') === '1') critical.push('ALLOW_INTERNAL_CONSUME 不得开启');
+  if (critical.length) {
+    throw new Error('[production security gate] ' + critical.join('；'));
+  }
+}
+
 // ---------------------------------------------------------------
 // S3 · Worker 接入
 //
