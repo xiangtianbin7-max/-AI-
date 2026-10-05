@@ -793,8 +793,8 @@ export async function deleteWorkRemote(workId: string): Promise<boolean> {
   const t = withTimeout(8000);
   try {
     const res = await fetch(
-      `${apiBase()}${API_VERSION_PREFIX}/works/${encodeURIComponent(workId)}?deviceId=${encodeURIComponent(deviceId())}`,
-      { method: 'DELETE', signal: t.signal },
+      `${apiBase()}${API_VERSION_PREFIX}/works/${encodeURIComponent(workId)}`,
+      { method: 'DELETE', headers: authHeaders(), signal: t.signal },
     );
     return res.ok;
   } catch {
@@ -802,64 +802,6 @@ export async function deleteWorkRemote(workId: string): Promise<boolean> {
   } finally {
     t.done();
   }
-}
-
-/** P0 · 服务端付费入账（购买成功）。MVP 内测直通，⚠️ 上线前必须替换为微信支付回调验签。 */
-export async function creditAccount(deviceIdValue: string, sku: string): Promise<ServerAccount> {
-  const t = withTimeout(8000);
-  try {
-    const res = await fetch(`${apiBase()}${API_VERSION_PREFIX}/account/credit`, {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ deviceId: deviceIdValue || deviceId(), sku }),
-      signal: t.signal,
-    });
-    if (!res.ok) throw new Error(`入账失败 HTTP ${res.status}`);
-    return (await res.json()) as ServerAccount;
-  } finally {
-    t.done();
-  }
-}
-
-/** P0 · 服务端扣减 1 次（MV 消耗）。返回是否成功。 */
-export async function consumeServerCredit(deviceIdValue?: string): Promise<boolean> {
-  const t = withTimeout(8000);
-  try {
-    const res = await fetch(`${apiBase()}${API_VERSION_PREFIX}/account/consume`, {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ deviceId: deviceIdValue || deviceId() }),
-      signal: t.signal,
-    });
-    return res.ok;
-  } catch {
-    return false;
-  } finally {
-    t.done();
-  }
-}
-
-// ---------------- 微信支付（真实链路，替代 credit 内测直通） ----------------
-
-/** 微信支付配置状态 */
-export interface WxpayStatus {
-  configured: boolean;
-  mchid: string | null;
-  appid: string | null;
-}
-
-/** 微信支付 · 统一下单结果（payParams 直接喂给 wx.requestPayment） */
-export interface WxpayOrderResult {
-  outTradeNo: string;
-  credits: number;
-  amountFen: number;
-  payParams: {
-    timeStamp: string;
-    nonceStr: string;
-    package: string;
-    signType: string;
-    paySign: string;
-  };
 }
 
 /** 查询微信支付是否已配置。未配置时前端必须禁用购买，不做模拟入账。 */
