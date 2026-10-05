@@ -85,6 +85,14 @@ eq(S.resolveRequestIdentity({ headers: { authorization: 'Bearer x.y' }, body: { 
 
 section('六、模式与配置状态');
 
+const savedNodeEnv = process.env.NODE_ENV;
+const savedAuthMode = process.env.AUTH_MODE;
+delete process.env.AUTH_MODE;
+process.env.NODE_ENV = 'production';
+eq(S.authMode(), 'required', '生产环境未显式设置 AUTH_MODE 时默认 required');
+process.env.NODE_ENV = savedNodeEnv;
+process.env.AUTH_MODE = savedAuthMode;
+
 process.env.AUTH_MODE = 'required';
 delete process.env.ALLOW_DEVICE_SESSION;
 delete process.env.ALLOW_LEGACY_DEVICE_MIGRATION;
