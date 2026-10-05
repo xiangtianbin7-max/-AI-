@@ -4,7 +4,7 @@
  * 路由：用 hash 子路径表示，例如 `#/admin`、`#/admin/users`。
  * 不在主 App 的微信模拟器内渲染 —— 这是桌面运维工具，套手机框反而不便。
  *
- * 鉴权：首次进入需输入 ADMIN_TOKEN（存 localStorage）。令牌错/未配置时，
+ * 鉴权：首次进入需输入 ADMIN_TOKEN（仅存 sessionStorage）。令牌错/未配置时，
  * 各页面会显示对应错误并提示重新输入。
  */
 import React, { useEffect, useState } from 'react';

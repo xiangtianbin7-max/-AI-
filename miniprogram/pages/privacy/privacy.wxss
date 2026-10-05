@@ -56,3 +56,11 @@
   text-align: center;
   margin-top: 12rpx;
 }
+
+
+.privacy__manage {
+  margin-top: 16rpx;
+  background: #1d2224;
+  color: #d7ddda;
+  border: 2rpx solid #3b4440;
+}

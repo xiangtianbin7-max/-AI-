@@ -13,7 +13,8 @@
     "pull": "node tools/pull-task.mjs",
     "upload:mp": "node tools/upload-miniprogram.mjs",
     "clean": "rm -rf dist",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "release:check": "node tools/release-check.mjs"
   },
   "dependencies": {
     "@ffmpeg-installer/ffmpeg": "^1.1.0",

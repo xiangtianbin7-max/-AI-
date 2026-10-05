@@ -3,14 +3,13 @@
  * 站点页脚 · ICP 备案号
  *
  * ⚠️ 合规硬要求：网站底部必须展示 ICP 备案号并链接到工信部备案系统。
- *    备案号由环境注入（VITE_ICP_NO）—— 没拿到号之前**不渲染任何占位**，
- *    因为一个写着「备案号待补充」的页脚比没有页脚更像在规避，也没法通过检查。
- *
- * 拿到号之后：在 .env 里设 VITE_ICP_NO=粤ICP备2026xxxxxx号 重新构建即可。
+ *    hum2.cn 已完成备案：苏ICP备2026073986号-3。
+ *    默认直接展示真实备案号；如未来主体/备案发生变更，可用 VITE_ICP_NO 覆盖后重新构建。
  */
 import type { FC } from 'react';
 
-const ICP_NO = String(import.meta.env.VITE_ICP_NO || '').trim();
+const DEFAULT_ICP_NO = '苏ICP备2026073986号-3';
+const ICP_NO = String(import.meta.env.VITE_ICP_NO || DEFAULT_ICP_NO).trim();
 const BEIAN_URL = 'https://beian.miit.gov.cn';
 
 export const IcpFooter: FC = () => {

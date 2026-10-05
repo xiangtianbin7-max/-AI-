@@ -11,6 +11,7 @@
 //   startPipeline(...)  —— **立即返回 jobId**，流水线在后台推进（前端用这个，配 GET /api/task/:id 轮询）
 //   runPipeline(...)    —— 等待全流程结束后返回（测试脚本用）
 
+import { randomUUID } from 'node:crypto';
 import { analyzeAudio, guessGender } from './providers/audio.js';
 import { expandLyrics, splitLyricsTitle } from './providers/lyrics.js';
 // 出歌模型不再直连某个厂商：统一走 provider 注册层，由 SONG_PROVIDER 决定用 SUNO 还是 Mureka。
@@ -27,6 +28,7 @@ import {
   FULL_SONG_DEFAULT_SEC,
   SHORT_MIN_SEC,
   SHORT_MAX_SEC,
+  SHORT_NATURAL_MAX_SEC,
   SHORT_START_RATIO,
   clampFullDuration,
   pickShortDuration,
@@ -241,7 +243,7 @@ function persist(job) {
 // 时长策略（2026-09 调整，R9+R10 落地）
 //
 // 代理商**按次计费、与时长无关** —— 所以没有理由只生成一首短歌。
-// 一次生成就出一首**完整长度**的歌（2:30–3:30），再本地裁一段 60–90s 的短歌用于传播。
+// 一次生成就出一首**完整长度**的歌（2:30–3:30），再本地按同步歌词/副歌边界裁一段高光分享版（通常 15–28s；完整性优先时可小幅延长）。
 //
 // 两个关键控制点：
 //   R9  时长怎么控住  —— 歌词字数预算由 (BPM, 目标时长) 决定，见 utils/lengthModel.js
@@ -249,15 +251,122 @@ function persist(job) {
 // ---------------------------------------------------------------
 
 /**
- * 由完整歌时长推短歌窗口（**不含副歌信息时的兜底**）。
- * 时长按 42% 缩放并钳在 60–90s（180s → 约 76s），起点取 30% 处，且保证不越界。
- * 能拿到歌词时间戳时走 pickShortStart，落点精确到副歌。
+ * 由完整歌时长推高光分享窗口（**不含副歌信息时的兜底**）。
+ * 默认目标 15–28s（180s ≈ 23s），起点取 30% 处，且保证不越界。
+ * 能拿到歌词时间戳时仍优先走副歌/高潮自然边界。
  */
 export function pickShortWindow(fullSec) {
   const total = Number(fullSec) > 0 ? Number(fullSec) : FULL_SONG_DEFAULT_SEC;
   const durationSec = pickShortDuration(total);
   const startSec = Math.max(0, Math.min(Math.round(total * SHORT_START_RATIO), Math.round(total) - durationSec));
   return { startSec, durationSec };
+}
+
+/**
+ * 已经拿到同步歌词副歌起止时，优先按“完整副歌”生成自然窗口。
+ * 规则：
+ *   - 默认仍追求 15–28s；
+ *   - 副歌本身略长时，为避免硬切最后一句，允许自然延长到 32s；
+ *   - 前带最多 1.5s，后留约 0.8s 呼吸；
+ *   - 找不到能完整装下的副歌时返回 null，交回原 R10 起点算法。
+ */
+export function pickNaturalChorusWindow(fullSec, chorusSpans = [], chorusLineSpans = []) {
+  const total = Number(fullSec) > 0 ? Number(fullSec) : FULL_SONG_DEFAULT_SEC;
+  const spans = (Array.isArray(chorusSpans) ? chorusSpans : [])
+    .map((sp, index) => ({
+      index,
+      sectionIndex: Number.isFinite(Number(sp?.sectionIndex)) ? Number(sp.sectionIndex) : index,
+      start: Number(sp?.start),
+      end: Number(sp?.end),
+    }))
+    .filter((sp) => Number.isFinite(sp.start) && Number.isFinite(sp.end) && sp.end > sp.start && sp.start >= 0 && sp.start < total);
+
+  const normalizeWindow = ({ start, end, anchor, chorusIndex, lineRange = null }) => {
+    const leadIn = Math.min(1.5, Math.max(0, start));
+    const startSec = Math.max(0, start - leadIn);
+    let endSec = Math.min(total, end + 0.8);
+    let durationSec = Math.ceil(endSec - startSec);
+
+    // 自然段本身不足 15s 时只向后补齐，不会截掉已经识别出的完整歌词。
+    if (durationSec < SHORT_MIN_SEC) {
+      endSec = Math.min(total, startSec + SHORT_MIN_SEC);
+      durationSec = Math.ceil(endSec - startSec);
+    }
+    return {
+      // 起点只向下取到 0.1s，避免“数学四舍五入”反而跨进第一个字。
+      startSec: Math.floor(startSec * 10) / 10,
+      durationSec,
+      anchor,
+      chorusIndex,
+      lineRange,
+    };
+  };
+
+  // 1) 最优：完整副歌本身就能落在目标范围；略长时可放宽到 32s。
+  for (const sp of spans) {
+    const w = normalizeWindow({
+      start: sp.start,
+      end: sp.end,
+      anchor: 'chorus',
+      chorusIndex: sp.index,
+    });
+    if (w.durationSec <= SHORT_NATURAL_MAX_SEC) {
+      return {
+        ...w,
+        anchor: w.durationSec <= SHORT_MAX_SEC ? 'chorus' : 'chorus_complete',
+      };
+    }
+  }
+
+  // 2) 完整副歌太长：只在“完整歌词行”之间找 15–28s 的连续窗口。
+  //    这一步就是为了避免为了卡 28s 把一句歌词从中间砍断。
+  const lines = (Array.isArray(chorusLineSpans) ? chorusLineSpans : [])
+    .map((line, index) => ({
+      index,
+      sectionIndex: Number(line?.sectionIndex),
+      start: Number(line?.start),
+      end: Number(line?.end),
+    }))
+    .filter((line) =>
+      Number.isFinite(line.sectionIndex) &&
+      Number.isFinite(line.start) &&
+      Number.isFinite(line.end) &&
+      line.end > line.start &&
+      line.start >= 0 &&
+      line.start < total
+    );
+
+  const candidates = [];
+  const sectionIds = [...new Set(lines.map((line) => line.sectionIndex))];
+  for (const sectionIndex of sectionIds) {
+    const sectionLines = lines.filter((line) => line.sectionIndex === sectionIndex).sort((a, b) => a.start - b.start);
+    for (let i = 0; i < sectionLines.length; i++) {
+      for (let j = i; j < sectionLines.length; j++) {
+        const raw = normalizeWindow({
+          start: sectionLines[i].start,
+          end: sectionLines[j].end,
+          anchor: 'chorus_lines',
+          chorusIndex: spans.findIndex((sp) => sp.sectionIndex === sectionIndex),
+          lineRange: [i, j],
+        });
+        if (raw.durationSec >= SHORT_MIN_SEC && raw.durationSec <= SHORT_NATURAL_MAX_SEC) {
+          candidates.push(raw);
+        }
+      }
+    }
+  }
+
+  if (candidates.length) {
+    // 优先严格落在 15–28s；同档里取最接近约 22s 的完整行组合。
+    candidates.sort((a, b) => {
+      const aPenalty = a.durationSec > SHORT_MAX_SEC ? 100 : 0;
+      const bPenalty = b.durationSec > SHORT_MAX_SEC ? 100 : 0;
+      return (aPenalty + Math.abs(a.durationSec - 22)) - (bPenalty + Math.abs(b.durationSec - 22));
+    });
+    return candidates[0];
+  }
+
+  return null;
 }
 
 /**
@@ -271,13 +380,18 @@ export function pickShortWindow(fullSec) {
  *
  * @param {string} fullPublicPath 完整歌的公开路径
  * @param {number} fullSec 整曲时长
- * @param {{chorusStarts?:number[], chorusSpans?:Array, claimed?:number}} [anchor] 副歌信息
+ * @param {{chorusStarts?:number[], chorusSpans?:Array, chorusLineSpans?:Array, claimed?:number}} [anchor] 副歌信息
  */
 async function buildShortVariant(fullPublicPath, fullSec, anchor = {}) {
-  const durationSec = pickShortDuration(fullSec);
   const chorusStarts = Array.isArray(anchor.chorusStarts) ? anchor.chorusStarts : [];
+  const chorusSpans = Array.isArray(anchor.chorusSpans) ? anchor.chorusSpans : [];
+  const chorusLineSpans = Array.isArray(anchor.chorusLineSpans) ? anchor.chorusLineSpans : [];
 
-  const picked = pickShortStart(fullSec, durationSec, chorusStarts);
+  // R10 原理不变：有同步歌词就优先副歌；先尝试完整副歌，再按完整歌词行组合。
+  // 只有完全拿不到自然边界时，才回退到定长窗口。
+  const natural = pickNaturalChorusWindow(fullSec, chorusSpans, chorusLineSpans);
+  const durationSec = natural?.durationSec ?? pickShortDuration(fullSec);
+  const picked = natural ?? pickShortStart(fullSec, durationSec, chorusStarts);
   const startSec = picked ? picked.startSec : pickShortWindow(fullSec).startSec;
   const startAnchor = picked ? picked.anchor : 'ratio';
 
@@ -309,11 +423,12 @@ async function buildShortVariant(fullPublicPath, fullSec, anchor = {}) {
     ok: true,
     startSec: usedStart,
     durationSec,
-    /** 落点依据：chorus / climax / ratio / head —— 供前端展示与回归观测 */
+    /** 落点依据：chorus / chorus_complete / chorus_lines / climax / ratio / head —— 供前端展示与回归观测 */
     anchor: usedAnchor,
     anchorChorusIndex: picked?.chorusIndex ?? null,
     chorusStarts,
     chorusSpans: anchor.chorusSpans || [],
+    chorusLineSpans: anchor.chorusLineSpans || [],
     audioUrl: play.publicPath,
     mp3Url: mp3.ok ? mp3.publicPath : '',
     mp3Error: mp3.ok ? undefined : mp3.error,
@@ -323,14 +438,14 @@ async function buildShortVariant(fullPublicPath, fullSec, anchor = {}) {
 /**
  * 花 ¥0.01 拿歌词时间戳，定位副歌起点（R10）。
  * **任何失败都只是回退到比例启发式**，绝不拖垮出歌主流程。
- * @returns {Promise<{chorusStarts:number[], chorusSpans:Array, ok:boolean, note:string}>}
+ * @returns {Promise<{chorusStarts:number[], chorusSpans:Array, chorusLineSpans:Array, ok:boolean, note:string}>}
  */
 async function resolveChorusAnchor({ lyrics, customId, durationSec, provider, jobId, userId }) {
   if (String(process.env.SUNO_ALIGN_LYRICS || '1') === '0') {
-    return { ok: false, chorusStarts: [], chorusSpans: [], note: '已关闭（SUNO_ALIGN_LYRICS=0），走比例落点' };
+    return { ok: false, chorusStarts: [], chorusSpans: [], chorusLineSpans: [], note: '已关闭（SUNO_ALIGN_LYRICS=0），走比例落点' };
   }
   if (!lyrics || !customId) {
-    return { ok: false, chorusStarts: [], chorusSpans: [], note: `缺少${!lyrics ? '歌词' : 'custom_id'}，走比例落点` };
+    return { ok: false, chorusStarts: [], chorusSpans: [], chorusLineSpans: [], note: `缺少${!lyrics ? '歌词' : 'custom_id'}，走比例落点` };
   }
 
   // ⚠️ 发给代理商的必须是**去掉段落标签的纯歌词**：
@@ -339,7 +454,7 @@ async function resolveChorusAnchor({ lyrics, customId, durationSec, provider, jo
   //    Mureka 无此能力，会返回 ok:false，这里自然回退到比例落点。
   const al = await fetchAlignedLyrics({ lyrics: stripSectionTags(lyrics), sunoId: customId }, provider);
   if (!al.ok) {
-    return { ok: false, chorusStarts: [], chorusSpans: [], note: `时间戳获取失败（${al.error}），走比例落点` };
+    return { ok: false, chorusStarts: [], chorusSpans: [], chorusLineSpans: [], note: `时间戳获取失败（${al.error}），走比例落点` };
   }
 
   // 埋点：歌词时间戳（仅 SUNO 支持）每次成功对齐记一笔 ¥0.01
@@ -347,13 +462,14 @@ async function resolveChorusAnchor({ lyrics, customId, durationSec, provider, jo
 
   const located = locateChorus(lyrics, al.alignment);
   if (!located.ok) {
-    return { ok: false, chorusStarts: [], chorusSpans: [], note: `副歌定位失败（${located.error}），走比例落点` };
+    return { ok: false, chorusStarts: [], chorusSpans: [], chorusLineSpans: [], note: `副歌定位失败（${located.error}），走比例落点` };
   }
 
   return {
     ok: true,
     chorusStarts: located.chorusStarts,
     chorusSpans: located.chorusSpans,
+    chorusLineSpans: located.chorusLineSpans,
     note: `副歌 ${located.chorusStarts.length} 处（${located.matched ? '精确' : '比例'}对齐，${located.alignedChars}/${located.chars} 字）`,
   };
 }
@@ -492,6 +608,7 @@ function buildPayload(params) {
     audioBase64: params?.audioBase64 || '',
     mimeType: params?.mimeType || '',
     knobs: params?.knobs || {},
+    preAnalysis: params?.preAnalysis || null,
     userId: params?.userId || null,
     deviceId: params?.deviceId || null,
     creditUsed: params?.creditUsed || null,
@@ -558,7 +675,7 @@ export async function loadJobFromDisk(jobId) {
  *   这样「流水 → jobId → 作品」整条链路可追溯。
  */
 function createJob(presetId) {
-  const jobId = presetId || `job_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const jobId = presetId || `job_${randomUUID().replace(/-/g, '')}`;
   const job = {
     jobId,
     status: 'processing',
@@ -583,7 +700,7 @@ function createJob(presetId) {
 
 /**
  * 内容安全拦截：中断流水线（不再调用任何模型 / 代理商）。
- * **拦截发生在写词之前时，代理商那 ¥0.36 一次都没花** —— 这既合规也省钱。
+ * **拦截发生在写词之前时，代理商那次出歌成本一分钱都没花** —— 这既合规也省钱。
  */
 function rejectJob(job, { code, message, check }) {
   job.status = 'rejected';
@@ -624,7 +741,7 @@ function recordCheck(job, check) {
   if (check.action === 'review') job.moderation.status = 'pending';
 }
 
-async function executePipeline(job, { audioBase64, mimeType, knobs = {} }) {
+async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnalysis = null }) {
   try {
     // S1 · 日成本熔断（在「花钱」之前）：上游只重试查询、绝不重试提交，
     //    这里把"今日已花的上游钱"先盘一遍 —— 达上限就拒生成。
@@ -662,19 +779,27 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {} }) {
     job.progress = 20;
     job.updatedAt = Date.now();
 
-    // 1) 声音理解（Qwen-Omni 声音理解模型）
-    //    埋点：每次真实 LLM 调用记一笔（provider=qwen-omni），下游据此算真实毛利。
-    const tAnalyze = Date.now();
-    const analysis = await analyzeAudio({ base64: wav.toString('base64'), format });
-    recordCost({
-      provider: 'qwen-omni',
-      action: 'audio_understand',
-      amountFen: TEXT_MODEL_COST_FEN,
-      jobId: job.jobId,
-      userId: job.userId,
-      latencyMs: Date.now() - tAnalyze,
-      ok: true,
-    });
+    // 1) 声音理解（Qwen-Omni）。
+    //    录音结束后如果前端已经拿到“服务端签名的预分析票据”，generate 接口会校验音频哈希后
+    //    把可信 preAnalysis 传进来，这里直接复用，避免同一段声音再花一次 Qwen 调用。
+    let analysis = preAnalysis && typeof preAnalysis === 'object' ? preAnalysis : null;
+    if (analysis) {
+      job.analysisReused = true;
+      job.analysisSource = 'preflight';
+    } else {
+      const tAnalyze = Date.now();
+      analysis = await analyzeAudio({ base64: wav.toString('base64'), format });
+      recordCost({
+        provider: 'qwen-omni',
+        action: 'audio_understand',
+        amountFen: TEXT_MODEL_COST_FEN,
+        jobId: job.jobId,
+        userId: job.userId,
+        latencyMs: Date.now() - tAnalyze,
+        ok: true,
+      });
+      job.analysisSource = 'pipeline';
+    }
     job.analysis = analysis;
 
     // 1.5) 输入侧 · 文本检测
@@ -806,7 +931,7 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {} }) {
       sliders: knobs.sliders,
       makeInstrumental: Boolean(knobs.makeInstrumental),
     });
-    // 埋点：出歌是单次创作里最大的一笔上游开销（SUNO ¥0.36/次、Mureka ¥0.25×N/首），
+    // 埋点：出歌是单次创作里最大的一笔上游开销（SUNO 当前按约 ¥0.40/请求（2首）、Mureka 按配置的单首价×N），
     //    用厂商返回的 costFen（实际花费分），按 job 归集，是算真实毛利的主依据。
     recordCost({
       provider: songProvider,
@@ -923,7 +1048,7 @@ export async function getJob(jobId) {
 }
 
 /**
- * 推进一次上游：**查询任务 → 成功就转存落盘 → 裁短歌 → 输出侧安全检测**。
+ * 推进一次上游：**查询任务 → 成功就转存落盘 → 裁高光分享版 → 输出侧安全检测**。
  *
  * 这是 worker 轮询循环的主体，用 jobId 调用即可 —— 任务状态从权威来源读回，
  * 改完立即落盘，别的进程下一次读就能看到最新进展。
@@ -1039,9 +1164,9 @@ async function doAdvanceUpstream(jobId) {
               logWarn('asset_register_failed', { jobId, kind: 'full', message: e?.message || String(e) });
             }
 
-            // 短歌（传播版）：
+            // 高光分享版：
             //   ① R10 —— 花 ¥0.01 拿歌词时间戳，把落点从「猜 30%」改成「精确落在副歌」；
-            //   ② 本地 ffmpeg 裁 60–90s，**裁剪本身不产生任何额外消费**。
+            //   ② 本地 ffmpeg 按同步歌词/副歌边界裁 15–28s 高光（完整性优先可略长），**裁剪本身不产生任何额外消费**。
             // 时间戳拿不到（未配置/超时/解析失败）就回退比例落点，不影响出歌主流程。
             const fullSec = s.duration || job.targetDurationSec;
             const anchorInfo = await resolveChorusAnchor({
@@ -1102,7 +1227,7 @@ async function doAdvanceUpstream(jobId) {
 
   const songs = job.songs || [];
   const succeeded = songs.filter((s) => s.status === 'success');
-  // 上游说做好了、但本地还没加工完的（正在下载/裁短歌）不算数 ——
+  // 上游说做好了、但本地还没加工完的（正在下载/裁高光分享版）不算数 ——
   // 标记成功会让用户拿到一首「没有短歌、没有稳定音频地址」的半成品。
   const stillWorking = succeeded.filter((s) => !isLocallyDone(s));
   job.progress = Math.min(97, 72 + succeeded.filter((s) => isLocallyDone(s)).length * 12);
@@ -1120,7 +1245,7 @@ async function doAdvanceUpstream(jobId) {
   // 扁平化一份给前端直接用（前端不做嵌套判空）
   job.moderationStatus = job.moderation?.status || 'approved';
   job.updatedAt = Date.now();
-  // R2：一次轮询往往会推进「转存 + 裁短歌 + 输出检测」，落一次盘把这段进度固化下来
+  // R2：一次轮询往往会推进「转存 + 裁高光分享版 + 输出检测」，落一次盘把这段进度固化下来
   persist(job);
 
   const terminal = job.status === 'success' || job.status === 'failed' || job.status === 'rejected';

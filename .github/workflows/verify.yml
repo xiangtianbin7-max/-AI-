@@ -1,0 +1,133 @@
+name: verify
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  zero-network-verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        # 当前仓库 package-lock.json 在本 PR 之前已与 package.json 漂移；先用 npm install
+        # 继续验证真正的代码问题。下面单独把 lockfile 漂移作为 warning 暴露。
+        run: npm install --no-audit --no-fund
+
+      - name: Report lockfile drift
+        shell: bash
+        run: |
+          if ! git diff --quiet -- package-lock.json; then
+            echo "::warning::package-lock.json 与 package.json 不一致；功能验证完成后应单独刷新 lockfile。"
+            git diff --stat -- package-lock.json
+          fi
+
+      - name: Native mini-program bindings
+        run: node tools/test-miniprogram-bindings.mjs
+
+      - name: Mini-program device environment
+        run: node tools/test-miniprogram-environment.mjs
+
+      - name: Deployment shell syntax
+        run: bash -n deploy/deploy.sh
+
+      - name: TypeScript
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+      - name: Audio length and aligned-highlight rules
+        run: node tools/test-length-anchor.mjs
+
+      - name: Work-store A/B highlight persistence
+        run: node tools/test-work-store.mjs
+
+      - name: Provider routing and V6_WILD contract
+        run: node tools/test-provider-router.mjs
+
+      - name: Audio analysis ticket
+        run: node tools/test-analysis-ticket.mjs
+
+      - name: Read-only share token security
+        run: node tools/test-share-token.mjs
+
+      - name: WeChat Pay package accounting
+        run: node tools/test-wxpay.mjs
+
+      - name: Session security
+        run: node tools/test-session.mjs
+
+      - name: Release gate policy
+        run: node tools/test-release-gate.mjs
+
+      - name: Ledger
+        run: node tools/test-ledger.mjs
+
+      - name: Content safety
+        run: node tools/test-safety.mjs
+
+      - name: Idempotency
+        run: node tools/test-idempotency.mjs
+
+      - name: Two-phase upload
+        run: node tools/test-upload.mjs
+
+      - name: Risk rate limits
+        run: node tools/test-ratelimit.mjs
+
+      - name: Job persistence
+        run: node tools/test-persistence.mjs
+
+      - name: Job queue concurrency
+        run: node tools/test-jobqueue.mjs
+
+      - name: P1 ledger orders assets
+        run: node tools/test-p1-tables.mjs
+
+      - name: Object storage adapter
+        run: node tools/test-objectstore.mjs
+
+      - name: MP3 storage policy
+        run: node tools/test-mp3-store.mjs
+
+      - name: Cost accounting and circuit breaker
+        run: node tools/test-coststore.mjs
+
+      - name: User store merge idempotency
+        run: node tools/test-userstore.mjs
+
+      - name: API registry
+        run: node tools/test-api-registry.mjs
+
+      - name: Audio cleanup
+        run: node tools/test-audio-cleanup.mjs
+
+      - name: Full work-store lifecycle
+        run: node tools/test-workstore.mjs
+
+      - name: Production configuration gate
+        run: node tools/test-production-config.mjs
+
+
+      - name: Package reviewed source
+        run: git archive --format=tar.gz --output=hum2-release.tar.gz HEAD
+
+      - name: Upload reviewed source
+        uses: actions/upload-artifact@v4
+        with:
+          name: hum2-release-${{ github.sha }}
+          path: hum2-release.tar.gz
+          retention-days: 1
+          if-no-files-found: error

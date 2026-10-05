@@ -6,21 +6,23 @@
  *
  * 约定：
  *   - 默认走同源相对路径（开发/预览由 vite proxy 转发到 8787，详见 vite.config.ts）
- *   - 可用 window.__HUM2SONG_API_BASE__ 或 localStorage['hum2song_api_base'] 覆盖为绝对地址
- *   - 任何一步失败（含后端未启动）都由调用方回退到本地模拟，绝不白屏
+ *   - 正式构建固定同源；仅开发模式允许用 window.__HUM2SONG_API_BASE__ / localStorage 覆盖
+ *   - 正式构建任何真实生成失败都明确报错，不返回模拟作品
  */
 
 import { AudioAnalysis, StylePrompt } from '../types';
 
-/** 录音时长硬约束（秒），产品定义 5–15s */
+/** 录音时长：允许 5–30s；8–15s 是最佳采样区间。 */
 export const MIN_RECORD_SEC = 5;
-export const MAX_RECORD_SEC = 15;
+export const MAX_RECORD_SEC = 30;
+export const IDEAL_RECORD_MIN_SEC = 8;
+export const IDEAL_RECORD_MAX_SEC = 15;
 
 export interface BackendShortClip {
   ok?: boolean;
   /** 裁剪起点（秒，相对完整版） */
   startSec: number;
-  /** 裁剪时长（秒，60–90） */
+  /** 高光分享版裁剪时长（秒，默认 15–28；完整副歌边界优先） */
   durationSec: number;
   /** 短歌在线播放地址 */
   audioUrl?: string;
@@ -47,7 +49,7 @@ export interface BackendSong {
   stored?: boolean;
   remoteUrl?: string;
   error?: string;
-  /** 短歌（传播版）：本地从完整版裁出的 60–90s 片段，不额外消费 */
+  /** 高光分享版：本地从完整版按同步歌词/副歌定位裁出的短片段，不额外消费 */
   short?: BackendShortClip;
 }
 
@@ -177,7 +179,7 @@ export function deviceId(): string {
  * ⚠️ 为什么：deviceId 是客户端随便填的字符串，改一下就能读别人的作品、花别人的额度。
  * 令牌由服务端 HMAC 签名，客户端造不出来；且放在 Authorization 头里，不会被 Nginx 日志记录。
  *
- * 后端默认 AUTH_MODE=optional（无令牌时仍按 deviceId 降级），所以这里取不到令牌也不影响使用。
+ * 生产 AUTH_MODE=required 时不允许 deviceId 匿名签票；网页版正式创作需要另接可信登录身份。
  */
 const SESSION_TOKEN_KEY = 'hum2song_session_token';
 
@@ -205,7 +207,7 @@ export function authHeaders(init: Record<string, string> = {}): Record<string, s
 }
 
 /**
- * 确保拿到一张票（用 deviceId 换）。失败静默返回空串 —— 后端 optional 模式下仍可用。
+ * 开发/兼容模式可用 deviceId 换票；生产 required 会拒绝匿名换票。失败返回空串，由调用方显示真实不可用状态。
  * 调用时机：冷启动探测到后端可用之后。
  */
 export async function ensureSession(): Promise<string> {
@@ -216,7 +218,11 @@ export async function ensureSession(): Promise<string> {
     const res = await fetch(`${apiBase()}${API_VERSION_PREFIX}/session`, {
       method: 'POST',
       headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ deviceId: deviceId() }),
+      body: JSON.stringify(
+        import.meta.env.DEV
+          ? { deviceId: deviceId() }
+          : { channel: 'web' }
+      ),
       signal: t.signal,
     });
     t.done();
@@ -327,6 +333,8 @@ export interface GenerationKnobs {
 export const API_VERSION_PREFIX = '/api/v1';
 
 function apiBase(): string {
+  // 生产固定同源，避免 Session Token 被动态 API Base 带往非可信域名。
+  if (!import.meta.env.DEV) return '';
   try {
     const g = (globalThis as unknown as { __HUM2SONG_API_BASE__?: string }).__HUM2SONG_API_BASE__;
     if (typeof g === 'string' && g) return g.replace(/\/+$/, '');
@@ -353,8 +361,8 @@ export function resolveAudioUrl(url?: string): string {
 export const FULL_SONG_MIN_SEC = 150; // 2:30
 export const FULL_SONG_MAX_SEC = 210; // 3:30
 export const FULL_SONG_DEFAULT_SEC = 180; // 3:00
-export const SHORT_MIN_SEC = 60;
-export const SHORT_MAX_SEC = 90;
+export const SHORT_MIN_SEC = 15;
+export const SHORT_MAX_SEC = 28;
 
 export type AudioDownloadFormat = 'mp3' | 'wav' | 'm4a';
 export type AudioVariant = 'full' | 'short';
@@ -362,7 +370,7 @@ export type AudioVariant = 'full' | 'short';
 /**
  * R11：WAV 只对短歌版开放。
  * WAV 是未压缩 PCM —— 整曲 3 分钟约 30MB，移动端（尤其微信内）下载体验很差；
- * 短歌 60–90s 约 10–15MB，仍在可接受范围。完整版一律给 MP3。
+ * 高光分享版约 15–28s，WAV 体积显著下降；完整版一律给 MP3。
  * 后端 server.js 的 WAV_ALLOWED_VARIANTS 与此保持一致。
  */
 export const WAV_VARIANTS: AudioVariant[] = ['short'];
@@ -391,12 +399,12 @@ export function buildDownloadUrl(params: {
 }
 
 /**
- * 触发浏览器下载（fetch → blob → 隐式 a.click）。
- * 失败时回退为新标签页打开，保证用户仍能拿到文件。
+ * 触发受保护文件下载（fetch + Session → blob → a.click）。
+ * 不用 window.open 兜底：新标签页无法携带 Bearer Token。
  */
-export async function downloadFile(url: string, filename: string): Promise<{ ok: boolean; method: 'blob' | 'tab' }> {
+export async function downloadFile(url: string, filename: string): Promise<{ ok: boolean; method: 'blob' | 'failed' }> {
   try {
-    const res = await fetch(url);
+    const res = await fetch(url, { headers: authHeaders() });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const blob = await res.blob();
     const objectUrl = URL.createObjectURL(blob);
@@ -409,8 +417,7 @@ export async function downloadFile(url: string, filename: string): Promise<{ ok:
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 4000);
     return { ok: true, method: 'blob' };
   } catch {
-    window.open(url, '_blank');
-    return { ok: false, method: 'tab' };
+    return { ok: false, method: 'failed' };
   }
 }
 
@@ -420,21 +427,92 @@ function withTimeout(ms: number): { signal: AbortSignal; done: () => void } {
   return { signal: ctl.signal, done: () => clearTimeout(timer) };
 }
 
-/** 探测后端是否可用 + 三个 provider 是否就绪 */
-export async function probeBackend(
-  timeoutMs = 3000
-): Promise<{ ok: boolean; providers?: Record<string, boolean>; models?: Record<string, string> }> {
+export interface BackendHealth {
+  ok: boolean;
+  providers?: Record<string, boolean>;
+  models?: Record<string, string>;
+  songModel?: Record<string, unknown>;
+  safety?: Record<string, unknown>;
+  persistence?: Record<string, unknown>;
+  risk?: Record<string, unknown>;
+  ffmpeg?: { usable?: boolean; source?: string };
+  duration?: {
+    full?: number[];
+    fullDefault?: number;
+    short?: number[];
+    policy?: string;
+    shortAnchor?: Record<string, unknown>;
+    wavPolicy?: Record<string, unknown>;
+  };
+}
+
+/** 后端健康与真实运行配置。只返回服务端公开的状态，不包含任何密钥。 */
+export async function fetchBackendHealth(timeoutMs = 5000): Promise<BackendHealth> {
   const t = withTimeout(timeoutMs);
   try {
     const res = await fetch(`${apiBase()}${API_VERSION_PREFIX}/health`, { signal: t.signal });
     if (!res.ok) return { ok: false };
     const data = await res.json();
-    return { ok: Boolean(data?.ok), providers: data?.providers, models: data?.models };
+    return {
+      ok: Boolean(data?.ok),
+      providers: data?.providers,
+      models: data?.models,
+      songModel: data?.songModel,
+      safety: data?.safety,
+      persistence: data?.persistence,
+      risk: data?.risk,
+      ffmpeg: data?.ffmpeg,
+      duration: data?.duration,
+    };
   } catch {
     return { ok: false };
   } finally {
     t.done();
   }
+}
+
+/** 轻量探活，供普通页面判断是否接入真实后端。 */
+export async function probeBackend(
+  timeoutMs = 3000
+): Promise<{ ok: boolean; providers?: Record<string, boolean>; models?: Record<string, string> }> {
+  const health = await fetchBackendHealth(timeoutMs);
+  return { ok: health.ok, providers: health.providers, models: health.models };
+}
+
+export interface ShareVideoResult {
+  ok: boolean;
+  videoUrl: string;
+  durationSec: number;
+  lyricsBurned: boolean;
+  chargedCredits: number;
+}
+
+/** 程序化生成真实 9:16 MP4：不调用视频生成模型，也不扣音乐创作额度。 */
+export async function renderShareVideo(params: {
+  jobId: string;
+  index: number;
+  posterDataUrl: string;
+}): Promise<ShareVideoResult> {
+  await ensureSession();
+  const res = await fetch(
+    `${apiBase()}${API_VERSION_PREFIX}/video/${encodeURIComponent(params.jobId)}/${Math.max(0, params.index || 0)}`,
+    {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ posterDataUrl: params.posterDataUrl }),
+    }
+  );
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || `分享视频生成失败 HTTP ${res.status}`);
+  }
+  return {
+    ok: true,
+    videoUrl: resolveAudioUrl(data.videoUrl),
+    durationSec: Number(data.durationSec) || 0,
+    lyricsBurned: Boolean(data.lyricsBurned),
+    chargedCredits: Number(data.chargedCredits) || 0,
+  };
 }
 
 /** Blob → 纯 base64（不带 data URL 前缀） */
@@ -449,6 +527,47 @@ export function blobToBase64(blob: Blob): Promise<string> {
     reader.onerror = () => reject(reader.error || new Error('读取录音失败'));
     reader.readAsDataURL(blob);
   });
+}
+
+
+export interface AudioAnalysisPreview {
+  ok: boolean;
+  analysis: AudioAnalysis;
+  analysisTicket: string;
+  moderationStatus?: ModerationStatus;
+}
+
+/**
+ * 录音结束后的真实声音预分析。
+ * 返回服务端签名票据；正式生成时带回票据即可复用这次 Qwen 结果，不重复调用。
+ */
+export async function analyzeRecording(params: {
+  audioBlob: Blob;
+  mimeType?: string;
+  userId?: string;
+}): Promise<AudioAnalysisPreview> {
+  const audio = await blobToBase64(params.audioBlob);
+  const t = withTimeout(30000);
+  try {
+    const res = await fetch(`${apiBase()}${API_VERSION_PREFIX}/audio/analyze`, {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        audio,
+        mimeType: params.mimeType || params.audioBlob.type || 'audio/webm',
+        deviceId: deviceId(),
+        userId: params.userId,
+      }),
+      signal: t.signal,
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}) as Record<string, unknown>);
+      throw new Error(String((data as { error?: string })?.error || `声音分析失败 HTTP ${res.status}`));
+    }
+    return (await res.json()) as AudioAnalysisPreview;
+  } finally {
+    t.done();
+  }
 }
 
 /**
@@ -466,6 +585,8 @@ export async function startGeneration(params: {
    * ⚠️ 没有它，后端每次都生成新 jobId → 连点两下就扣两次额度。
    */
   idempotencyKey?: string;
+  /** 录音结束后的服务端签名分析票据；有效时后端复用声音理解结果 */
+  analysisTicket?: string;
 }): Promise<BackendJob> {
   const audio = await blobToBase64(params.audioBlob);
   const t = withTimeout(30000);
@@ -483,6 +604,7 @@ export async function startGeneration(params: {
         // R3：设备号 + 用户号一起上送；后端优先用设备号做滑动窗口计数
         deviceId: deviceId(),
         userId: params.userId,
+        analysisTicket: params.analysisTicket,
       }),
       signal: t.signal,
     });
@@ -547,10 +669,15 @@ export interface ServerWork {
   id: string;
   userId: string;
   jobId: string;
+  songIndex: number;
   title: string;
   lyrics: string;
   style: string;
   durationSec: number;
+  shortDurationSec: number;
+  shortStartSec: number;
+  inputDescription: string;
+  moderationStatus: 'approved' | 'pending' | 'rejected';
   coverUrl: string;
   provider: string;
   assets: ServerWorkAsset[];
@@ -670,8 +797,8 @@ export async function deleteWorkRemote(workId: string): Promise<boolean> {
   const t = withTimeout(8000);
   try {
     const res = await fetch(
-      `${apiBase()}${API_VERSION_PREFIX}/works/${encodeURIComponent(workId)}?deviceId=${encodeURIComponent(deviceId())}`,
-      { method: 'DELETE', signal: t.signal },
+      `${apiBase()}${API_VERSION_PREFIX}/works/${encodeURIComponent(workId)}`,
+      { method: 'DELETE', headers: authHeaders(), signal: t.signal },
     );
     return res.ok;
   } catch {
@@ -681,51 +808,14 @@ export async function deleteWorkRemote(workId: string): Promise<boolean> {
   }
 }
 
-/** P0 · 服务端付费入账（购买成功）。MVP 内测直通，⚠️ 上线前必须替换为微信支付回调验签。 */
-export async function creditAccount(deviceIdValue: string, sku: string): Promise<ServerAccount> {
-  const t = withTimeout(8000);
-  try {
-    const res = await fetch(`${apiBase()}${API_VERSION_PREFIX}/account/credit`, {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ deviceId: deviceIdValue || deviceId(), sku }),
-      signal: t.signal,
-    });
-    if (!res.ok) throw new Error(`入账失败 HTTP ${res.status}`);
-    return (await res.json()) as ServerAccount;
-  } finally {
-    t.done();
-  }
-}
+// ---------------- 微信支付（真实链路） ----------------
 
-/** P0 · 服务端扣减 1 次（MV 消耗）。返回是否成功。 */
-export async function consumeServerCredit(deviceIdValue?: string): Promise<boolean> {
-  const t = withTimeout(8000);
-  try {
-    const res = await fetch(`${apiBase()}${API_VERSION_PREFIX}/account/consume`, {
-      method: 'POST',
-      headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ deviceId: deviceIdValue || deviceId() }),
-      signal: t.signal,
-    });
-    return res.ok;
-  } catch {
-    return false;
-  } finally {
-    t.done();
-  }
-}
-
-// ---------------- 微信支付（真实链路，替代 credit 内测直通） ----------------
-
-/** 微信支付配置状态 */
 export interface WxpayStatus {
   configured: boolean;
   mchid: string | null;
   appid: string | null;
 }
 
-/** 微信支付 · 统一下单结果（payParams 直接喂给 wx.requestPayment） */
 export interface WxpayOrderResult {
   outTradeNo: string;
   credits: number;
@@ -739,7 +829,7 @@ export interface WxpayOrderResult {
   };
 }
 
-/** 查询微信支付是否已配置（未配置时前端走模拟支付演示） */
+/** 查询微信支付是否已配置。未配置时前端必须禁用购买，不做模拟入账。 */
 export async function fetchWxpayStatus(): Promise<WxpayStatus> {
   const t = withTimeout(6000);
   try {
@@ -755,9 +845,7 @@ export async function fetchWxpayStatus(): Promise<WxpayStatus> {
 
 /** 微信支付 · 统一下单 */
 export async function createWxpayOrder(params: {
-  deviceId: string;
   sku: string;
-  openid: string;
 }): Promise<WxpayOrderResult> {
   const t = withTimeout(15000);
   try {
@@ -806,7 +894,6 @@ export interface WxpayH5OrderResult {
 }
 
 export async function createWxpayH5Order(params: {
-  deviceId: string;
   sku: string;
 }): Promise<WxpayH5OrderResult> {
   const t = withTimeout(15000);
@@ -848,7 +935,10 @@ export async function queryWxpayOrder(outTradeNo: string): Promise<{ outTradeNo:
 export async function pollJob(jobId: string, timeoutMs = 15000): Promise<BackendJob> {
   const t = withTimeout(timeoutMs);
   try {
-    const res = await fetch(`${apiBase()}${API_VERSION_PREFIX}/task/${encodeURIComponent(jobId)}`, { signal: t.signal });
+    const res = await fetch(`${apiBase()}${API_VERSION_PREFIX}/task/${encodeURIComponent(jobId)}`, {
+      headers: authHeaders(),
+      signal: t.signal,
+    });
     if (!res.ok) throw new Error(`查询任务失败 HTTP ${res.status}`);
     return (await res.json()) as BackendJob;
   } finally {

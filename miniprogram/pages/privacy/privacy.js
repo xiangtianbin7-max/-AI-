@@ -1,10 +1,14 @@
 Page({
   data: {},
 
+  goWorks() {
+    wx.switchTab({ url: '/pages/works/works' });
+  },
+
   clearAll() {
     wx.showModal({
       title: '确认清空',
-      content: '将立即清空本机缓存、录音记录与个人作品（服务器上的分享链接不受影响）。此操作不可恢复。',
+      content: '将清空本机缓存、临时录音与登录状态。服务器作品不会在这里删除；如需删除，请到“我的作品”操作。',
       confirmText: '确认清空',
       confirmColor: '#FF6B6B',
       success: (r) => {

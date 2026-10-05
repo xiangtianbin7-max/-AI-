@@ -19,6 +19,7 @@ set -euo pipefail
 APP_DIR="/var/www/hum2song"     # 部署根目录（dist 与 app 都在其下）
 REPO_URL="${REPO_URL:-}"        # git 仓库地址；留空 = 跳过拉代码
 BRANCH="${BRANCH:-main}"
+DEPLOY_COMMIT="${DEPLOY_COMMIT:-}" # 可选：锁定本次验收提交，避免分支移动
 PORT="8787"
 NODE_MAJOR="22"
 
@@ -31,7 +32,7 @@ warn() { echo -e "\033[1;33m[warn]\033[0m $*"; }
 log "安装系统依赖（nginx / git / ffmpeg / rsync / build 工具）"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
-apt-get install -y curl git ca-certificates gnupg ffmpeg build-essential rsync
+apt-get install -y curl git ca-certificates gnupg ffmpeg build-essential rsync nginx certbot python3-certbot-nginx
 
 # ---------------- 2. Node.js ----------------
 if ! command -v node >/dev/null 2>&1 || [ "$(node -v | sed 's/v\([0-9]*\).*/\1/')" -lt "$NODE_MAJOR" ]; then
@@ -55,8 +56,23 @@ if [ ! -d "$APP_DIR/app/.git" ] && [ -n "$REPO_URL" ]; then
 fi
 if [ -d "$APP_DIR/app/.git" ]; then
   log "拉取最新代码"
-  git -C "$APP_DIR/app" fetch --all --prune
-  git -C "$APP_DIR/app" reset --hard "origin/$BRANCH"
+  if [ -n "$(git -C "$APP_DIR/app" status --porcelain --untracked-files=no)" ]; then
+    echo "[deploy] FAIL 存在本机代码修改，请先保存；部署不会覆盖本机修改。"
+    exit 1
+  fi
+  git -C "$APP_DIR/app" fetch origin "$BRANCH"
+  TARGET_COMMIT="$(git -C "$APP_DIR/app" rev-parse FETCH_HEAD)"
+  if [ -n "$DEPLOY_COMMIT" ]; then
+    [ "$TARGET_COMMIT" = "$DEPLOY_COMMIT" ] || {
+      echo "[deploy] FAIL 分支最新提交与 DEPLOY_COMMIT 不符，请重新核对验收版本。"
+      exit 1
+    }
+  fi
+  git -C "$APP_DIR/app" checkout --detach "$TARGET_COMMIT"
+  log "本次部署提交：$TARGET_COMMIT"
+elif [ -n "$DEPLOY_COMMIT" ]; then
+  echo "[deploy] FAIL 无 Git 元数据，无法核对 DEPLOY_COMMIT；请使用已授权的 Git 部署入口。"
+  exit 1
 fi
 
 cd "$APP_DIR/app"
@@ -65,12 +81,21 @@ cd "$APP_DIR/app"
 log "安装依赖（含 dev，构建 vite 需要）"
 npm ci || npm install
 
-# ---------------- 7. 环境变量 ----------------
+# ---------------- 7. 环境变量 + 生产硬 Gate ----------------
 if [ ! -f .env ]; then
-  warn ".env 不存在！请先配置密钥："
-  warn "  cp .env.example .env && vi .env && chmod 600 .env"
+  echo "[deploy] FAIL .env 不存在。先执行：cp .env.example .env && vi .env && chmod 600 .env"
+  exit 1
 fi
-[ -f .env ] && chmod 600 .env || true
+chmod 600 .env
+
+log "执行 Release Gate（域名/备案/鉴权/支付/模型/FFmpeg/存储/成本熔断）"
+npm run release:check
+
+# HTTPS 配置引用这两份证书，缺失时不得先替换静态产物/重启 API。
+if [ ! -s /etc/letsencrypt/live/hum2.cn/fullchain.pem ] || [ ! -s /etc/letsencrypt/live/hum2.cn/privkey.pem ]; then
+  echo "[deploy] FAIL HTTPS 证书缺失。先按 docs/部署与真机联调-20261005.md 的证书步骤签发，再部署。"
+  exit 1
+fi
 
 # ---------------- 8. 构建前端 ----------------
 log "构建前端（vite build）"
@@ -104,10 +129,12 @@ sleep 2
 if curl -fsS "http://127.0.0.1:${PORT}/api/health"; then
   echo
 else
-  warn "后端健康检查失败，请看：pm2 logs hum2song-api"
+  echo "[deploy] FAIL 后端健康检查失败，请看：pm2 logs hum2song-api"
+  exit 1
 fi
 
 log "完成 ✅ 下一步："
 echo "  · 本地验证：  curl http://127.0.0.1:${PORT}/api/health"
-echo "  · 证书签发：  certbot --nginx -d hum2.cn -d www.hum2.cn   （⚠️ 需先完成 ICP 备案）"
-echo "  · 支付状态：  curl https://hum2.cn/api/wxpay/status"
+echo "  · 证书签发：  certbot --nginx -d hum2.cn -d www.hum2.cn   （备案已完成：苏ICP备2026073986号-3）"
+echo "  · 支付状态：  curl https://hum2.cn/api/v1/wxpay/status"
+

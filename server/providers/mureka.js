@@ -13,10 +13,10 @@
 //
 // ⚠️ 与 SUNO 的三点关键差异（会直接影响产品表现，别忽略）：
 //   1) **没有歌词时间戳接口** → R10 的"副歌精确落点"会退化为比例启发式，
-//      短歌切片落点会回到 ~30% 位置（实测 SUNO 路径是 26s vs 启发式 56s）。
-//   2) 一次提交只返回 **1 个 task**（不代表只出 1 首，choices 里可能有多首）；
+//      高光切片会回退到约 30% 位置的比例启发式，因此只作为故障备用。
+//   2) 每个请求显式 `n:1`，因此 **1 个 task = 1 首歌**；
 //      需要 2 个独立任务时用 MUREKA_FANOUT=2 并发提交两次 —— ⚠️ 计费翻倍。
-//   3) 计费按**实际交付的歌曲数**计，V7.6 = ¥0.25/首。
+//   3) 计费按**实际交付的歌曲数**计，mureka-7.6 = ¥0.25/首。
 //
 // 主体资质：Mureka 由昆仑万维（境内主体）运营，可申请算法备案材料 —— 见
 //   docs/上线决策备忘-AI音乐生成与技术备案路径.md
@@ -41,13 +41,35 @@ function joinUrl(base, path) {
   return b + '/' + pSeg.slice(overlap).join('/');
 }
 
+function normalizeModelId(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return 'mureka-7.6';
+  const k = s.toLowerCase().replace(/\s+/g, '');
+  const aliases = {
+    'v7.6': 'mureka-7.6',
+    '7.6': 'mureka-7.6',
+    'mureka7.6': 'mureka-7.6',
+    'v8': 'mureka-8',
+    '8': 'mureka-8',
+    'mureka8': 'mureka-8',
+    'v9': 'mureka-9',
+    '9': 'mureka-9',
+    'mureka9': 'mureka-9',
+    'v9.5': 'mureka-9.5',
+    '9.5': 'mureka-9.5',
+    'mureka9.5': 'mureka-9.5',
+    'o2': 'mureka-o2',
+  };
+  return aliases[k] || k;
+}
+
 /** 是否已配置 Mureka（主链路可据此决定要不要走兜底） */
 export function isConfigured() {
   return Boolean(process.env.MUREKA_API_KEY);
 }
 
 function cfg() {
-  const base = process.env.MUREKA_BASE_URL || 'https://api.mureka.ai';
+  const base = process.env.MUREKA_BASE_URL || 'https://api.mureka.cn';
   const key = process.env.MUREKA_API_KEY;
   if (!key) {
     throw new Error('Mureka 未配置：请在 .env 设置 MUREKA_API_KEY（国内站为 platform.mureka.cn 申请的 key）');
@@ -76,13 +98,16 @@ export async function submitSong({
   const { base, headers } = cfg();
   const path = process.env.MUREKA_SUBMIT_PATH || '/v1/song/generate';
   const url = joinUrl(base, path);
-  const model = String(process.env.MUREKA_MODEL || 'V7.6').trim();
+  const model = normalizeModelId(process.env.MUREKA_MODEL || 'mureka-7.6');
 
   // Mureka 用 prompt/desc 描述风格；把我们的风格标签拼成一句短语最稳。
   const styleText = [styleTags, stylePrompt].filter(Boolean).join(', ').trim();
   const body = {
     lyrics: String(lyrics || ''),
     model,
+    // 官方默认 n=2。我们显式固定 n=1，让“一个 task = 一首歌”，
+    // 再由 fanout=2 精确构成 A/B 两首，避免请求数与歌曲数叠乘失控。
+    n: 1,
     prompt: styleText || 'pop, warm vocal',
   };
   if (title) body.title = String(title);
@@ -108,7 +133,7 @@ export async function submitSong({
   }
 
   // MUREKA_FANOUT>1 时并发多次提交，凑出与 SUNO 一致的"N 首歌"体验；⚠️ 计费 ×N
-  const fanout = Math.max(1, Math.min(3, Number(process.env.MUREKA_FANOUT) || 1));
+  const fanout = Math.max(1, Math.min(3, Number(process.env.MUREKA_FANOUT) || 2));
   const taskIds = [String(id)];
   for (let i = 1; i < fanout; i++) {
     try {
@@ -182,7 +207,7 @@ export async function fetchAlignedLyrics({ lyrics, sunoId } = {}) {
     return {
       ok: false,
       alignment: [],
-      error: 'Mureka 未提供歌词时间戳接口，短歌落点走比例启发式',
+      error: 'Mureka 未提供歌词时间戳接口，高光落点走比例启发式',
     };
   }
   try {
@@ -252,11 +277,11 @@ export function describe() {
   return {
     name: 'mureka',
     vendor: '昆仑万维（境内主体，可申请算法备案材料）',
-    base: process.env.MUREKA_BASE_URL || 'https://api.mureka.ai',
-    model: process.env.MUREKA_MODEL || 'V7.6',
+    base: process.env.MUREKA_BASE_URL || 'https://api.mureka.cn',
+    model: normalizeModelId(process.env.MUREKA_MODEL || 'mureka-7.6'),
     pricePerSongCNY: 0.25,
     supportsAlignedLyrics: false,
     configured: isConfigured(),
-    fanout: Math.max(1, Math.min(3, Number(process.env.MUREKA_FANOUT) || 1)),
+    fanout: Math.max(1, Math.min(3, Number(process.env.MUREKA_FANOUT) || 2)),
   };
 }

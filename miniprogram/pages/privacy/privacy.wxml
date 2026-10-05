@@ -24,10 +24,12 @@
   </view>
 
   <view class="hl-panel hl-panel--metal card">
-    <view class="card__title">🗑️ 彻底清理本地与缓存数据</view>
-    <view class="card__p hl-dim">您拥有完整的数据删除权。点击下方按钮将立即清空本地缓存、录音记录与个人作品（不影响已分享给他人的链接）。</view>
-    <view class="hl-btn hl-btn--danger" bindtap="clearAll">一键清空本地缓存与作品</view>
+    <view class="card__title">🗑️ 本地数据与服务器作品管理</view>
+    <view class="card__p hl-dim">“清空本地”只删除本机缓存、临时录音和登录状态；服务器上的已生成作品不会被这个按钮假装删除。若要删除服务器作品，请到“我的作品”逐首删除，系统会同时删除对应音频资产，原分享音频也将失效。</view>
+    <view class="hl-btn hl-btn--danger" bindtap="clearAll">清空本机缓存与临时数据</view>
+    <view class="hl-btn privacy__manage" bindtap="goWorks">管理并删除服务器作品</view>
   </view>
 
   <view class="foot hl-dim">本应用歌曲与歌词均由 AI 生成，已按法规显著标识。</view>
+  <view class="foot hl-dim">小程序备案：苏ICP备2026073986号-1X</view>
 </view>

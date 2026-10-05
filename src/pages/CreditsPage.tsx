@@ -81,9 +81,6 @@ export const CreditsPage: React.FC<CreditsPageProps> = ({
           {ORDER_PACKAGES.map((pkg) => {
             const isSpotlight = pkg.isRecommended;
             const amountYuan = (pkg.amountFen / 100).toFixed(1);
-            const originalYuan = pkg.originalAmountFen
-              ? (pkg.originalAmountFen / 100).toFixed(1)
-              : undefined;
 
             return (
               <motion.div
@@ -121,11 +118,6 @@ export const CreditsPage: React.FC<CreditsPageProps> = ({
                     <div className="flex items-baseline gap-0.5 text-[#1A1A1A]">
                       <span className="text-xs font-semibold">¥</span>
                       <span className="text-2xl font-bold tracking-tight">{amountYuan}</span>
-                      {originalYuan && (
-                        <span className="text-[10px] text-[#B2BEC3] line-through ml-1">
-                          ¥{originalYuan}
-                        </span>
-                      )}
                     </div>
 
                     <button

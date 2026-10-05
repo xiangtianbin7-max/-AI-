@@ -6,7 +6,6 @@ import {
   Check,
   Disc3,
   Sparkles,
-  QrCode,
   Music2,
   Share2,
   Palette,
@@ -57,7 +56,101 @@ export const ShareExportPage: React.FC<ShareExportPageProps> = ({ onNavigate }) 
     }, 2600);
   };
 
-  const handleSaveToAlbum = () => {
+  const handleSaveToAlbum = async () => {
+    // 网页无法直接写系统相册；这里真实生成 1080×1920 PNG 并触发下载。
+    // 不使用装饰性假二维码，也不依赖跨域封面图片，确保浏览器实际可导出。
+    const canvas = document.createElement('canvas');
+    canvas.width = 1080;
+    canvas.height = 1920;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const gradients = {
+      warm: ['#5b3a12', '#1c1917', '#000000'],
+      dark: ['#1c1917', '#0c0a09', '#000000'],
+      emerald: ['#04352a', '#042f2e', '#0a0f0d'],
+    } as const;
+    const [top, mid, bottom] = gradients[selectedTheme];
+    const bg = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    bg.addColorStop(0, top);
+    bg.addColorStop(0.52, mid);
+    bg.addColorStop(1, bottom);
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.font = '600 42px sans-serif';
+    ctx.fillText('♪ ' + BRAND, 90, 120);
+
+    ctx.fillStyle = 'rgba(255,255,255,0.18)';
+    ctx.beginPath();
+    ctx.arc(540, 650, 230, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 96px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('♪', 540, 685);
+    ctx.textAlign = 'left';
+
+    const wrap = (text: string, maxWidth: number) => {
+      const lines: string[] = [];
+      let line = '';
+      for (const ch of text) {
+        if (line && ctx.measureText(line + ch).width > maxWidth) {
+          lines.push(line);
+          line = ch;
+        } else line += ch;
+      }
+      if (line) lines.push(line);
+      return lines;
+    };
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 74px sans-serif';
+    let y = 1030;
+    for (const line of wrap('《' + currentWork.title + '》', 900).slice(0, 2)) {
+      ctx.fillText(line, 90, y);
+      y += 92;
+    }
+
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
+    ctx.font = '500 34px sans-serif';
+    ctx.fillText('原声采样：' + String(currentWork.inputDescription || '一段真实声音').slice(0, 24), 90, y + 30);
+
+    const quoteY = y + 105;
+    ctx.fillStyle = 'rgba(255,255,255,0.10)';
+    ctx.beginPath();
+    ctx.roundRect(90, quoteY, 900, 245, 30);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '600 38px sans-serif';
+    let qy = quoteY + 72;
+    for (const line of wrap('“' + highlightLyric + '”', 820).slice(0, 3)) {
+      ctx.fillText(line, 130, qy);
+      qy += 55;
+    }
+
+    ctx.fillStyle = 'rgba(255,255,255,0.78)';
+    ctx.font = '600 30px sans-serif';
+    ctx.fillText('微信内分享作品卡片 · 打开即可听歌', 90, 1770);
+    ctx.fillStyle = 'rgba(255,255,255,0.52)';
+    ctx.font = '500 26px sans-serif';
+    ctx.fillText('随便录点什么，AI 还你一首歌', 90, 1820);
+
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `哼两句成歌-${currentWork.title || '我的歌'}-分享海报.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+
     setSavedSuccess(true);
     setTimeout(() => setSavedSuccess(false), 2500);
   };
@@ -134,15 +227,10 @@ export const ShareExportPage: React.FC<ShareExportPageProps> = ({ onNavigate }) 
           </div>
         </div>
 
-        {/* Bottom QR & Subtle Watermark */}
-        <div className="relative z-10 pt-2 border-t border-white/15 flex items-center justify-between">
-          <div>
-            <p className="text-[10px] font-semibold text-white">长按扫码 听完整歌曲</p>
-            <p className="text-[8px] text-white/60">随便录点什么，AI还你一首歌</p>
-          </div>
-          <div className="w-9 h-9 rounded-lg bg-white p-1 shadow-xs flex items-center justify-center">
-            <QrCode className="w-7 h-7 text-[#1A1A1A]" />
-          </div>
+        {/* 不展示装饰性假二维码。真实微信分享通过小程序卡片完成。 */}
+        <div className="relative z-10 pt-2 border-t border-white/15">
+          <p className="text-[10px] font-semibold text-white">微信内转发作品卡片 · 打开即可听歌</p>
+          <p className="text-[8px] text-white/60">随便录点什么，AI 还你一首歌</p>
         </div>
       </div>
 
@@ -177,7 +265,7 @@ export const ShareExportPage: React.FC<ShareExportPageProps> = ({ onNavigate }) 
           className="w-full py-3.5 px-4 rounded-2xl bg-[#1A1A1A] hover:bg-black active:scale-95 text-white font-medium text-xs shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
         >
           {savedSuccess ? <Check className="w-4 h-4 text-[#00B894]" /> : <Download className="w-4 h-4" />}
-          <span>{savedSuccess ? '已模拟保存至手机相册！' : '保存高清海报到相册'}</span>
+          <span>{savedSuccess ? '已生成并下载 PNG' : '下载高清分享海报 PNG'}</span>
         </button>
 
         <button
@@ -207,8 +295,8 @@ export const ShareExportPage: React.FC<ShareExportPageProps> = ({ onNavigate }) 
       {/* Posting Guide Note */}
       <div className="mt-4 p-3 rounded-2xl bg-[#FDFCFB] border border-[#EEECE6] text-[11px] text-[#636E72] space-y-1">
         <p className="font-semibold text-[#2D3436]">💡 发布小指引：</p>
-        <p>1. 点击上方保存海报至手机相册</p>
-        <p>2. 打开微信朋友圈、小红书或视频号，选取刚保存的海报</p>
+        <p>1. 点击上方生成并下载分享海报</p>
+        <p>2. 打开微信朋友圈、小红书或视频号，选取刚下载的海报</p>
         <p>3. 粘贴已复制的文案即可发布分享</p>
       </div>
     </div>

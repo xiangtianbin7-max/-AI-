@@ -17,19 +17,7 @@ const API_VERSION = '/api/v1';
  * 域名：必须用已备案 + 已在小程序后台配进 request 合法域名的 HTTPS 地址，
  * 开发者工具里可以勾「不校验合法域名」临时绕过，但真机与体验版会直接失败。
  */
-const HOSTS = {
-  develop: 'http://127.0.0.1:8787', // 本地后端（工具里勾「不校验合法域名」）
-  trial: 'https://hum2.cn',
-  release: 'https://hum2.cn',
-};
-
-function baseUrl() {
-  let env = 'release';
-  try {
-    env = (wx.getAccountInfoSync().miniProgram.envVersion || 'release');
-  } catch (e) { /* 老版本基础库没有这个 API，按正式环境走 */ }
-  return HOSTS[env] || HOSTS.release;
-}
+const { baseUrl, allowAnonymousDeviceSession } = require('./environment.js');
 
 const url = (p) => `${baseUrl()}${API_VERSION}${p}`;
 /** 音频等静态资源不走版本前缀（它们不是 API） */
@@ -89,8 +77,8 @@ function request(opts) {
 
 /**
  * 确保有一张有效票。
- * 小程序路径：wx.login() → code → 后端换 openid → 签发 token。
- * 后端未配置 appid/secret 时返回 503，此时按匿名 deviceId 继续（后端 AUTH_MODE=optional）。
+ * 正式/体验版：wx.login() → code → 后端换 openid → 签发 token，失败即失败。
+ * 仅开发者工具 develop 环境可退回匿名 deviceId，便于本地联调；真机开发版也必须微信登录。
  */
 function ensureSession() {
   if (refreshing) return refreshing;
@@ -102,7 +90,16 @@ function ensureSession() {
     wx.login({
       success: (lr) => {
         if (!lr || !lr.code) {
-          // 拿不到 code（模拟器常见）→ 退化成匿名会话，功能仍可用
+          if (!allowAnonymousDeviceSession()) {
+            finish({
+              ok: false,
+              status: 401,
+              errorCode: 'WECHAT_LOGIN_REQUIRED',
+              error: '微信登录失败，请重新进入小程序后重试',
+            });
+            return;
+          }
+          // 仅 develop：开发者工具可用 deviceId 匿名联调。
           request({
             method: 'POST',
             path: '/session',
@@ -120,8 +117,8 @@ function ensureSession() {
         }).then((r) => {
           if (r.ok && r.data && r.data.token) {
             session.setSession(r.data.token, r.data.userId);
-          } else if (r.status === 503 || r.errorCode === 'WX_LOGIN_NOT_CONFIGURED') {
-            // appid/secret 未配置：回退匿名，不阻塞使用（内测阶段可接受）
+          } else if ((r.status === 503 || r.errorCode === 'WX_LOGIN_NOT_CONFIGURED') && allowAnonymousDeviceSession()) {
+            // 仅 develop：后端微信配置未就绪时允许匿名联调。
             request({
               method: 'POST',
               path: '/session',
@@ -166,11 +163,30 @@ function uploadAudio(arrayBuffer, mimeType) {
 }
 
 /**
+ * 录音结束后的真实声音预分析。
+ * 小程序已经先二进制上传拿到 audioId，这里直接让后端读取同一份上传，避免再传一遍 base64。
+ * 返回 analysisTicket；正式生成时带回即可复用 Qwen 结果。
+ */
+function analyzeAudio({ audioId, mimeType }) {
+  return authRequest({
+    method: 'POST',
+    path: '/audio/analyze',
+    data: {
+      audioId,
+      mimeType: mimeType || 'audio/mpeg',
+      deviceId: session.getDeviceId(),
+      userId: session.getUserId(),
+    },
+    timeout: 60000,
+  });
+}
+
+/**
  * 发起生成。
  * ⚠️ idemKey 必须由调用方在**这一次创作**内保持不变：
  *    连点两下、断网重试都复用同一个键，后端才认得出是同一笔，不会扣两次额度。
  */
-function generate({ audioId, mimeType, knobs, idemKey }) {
+function generate({ audioId, mimeType, knobs, idemKey, analysisTicket }) {
   return authRequest({
     method: 'POST',
     path: '/generate',
@@ -181,17 +197,49 @@ function generate({ audioId, mimeType, knobs, idemKey }) {
       knobs: knobs || {},
       deviceId: session.getDeviceId(),
       userId: session.getUserId(),
+      analysisTicket: analysisTicket || '',
     },
     timeout: 60000,
   });
 }
 
-function getTask(jobId) {
-  return authRequest({ path: `/task/${encodeURIComponent(jobId)}` });
+function getTask(jobId, shareToken) {
+  const q = shareToken ? `?shareToken=${encodeURIComponent(shareToken)}` : '';
+  return authRequest({ path: `/task/${encodeURIComponent(jobId)}${q}` });
+}
+
+
+/** 真实 9:16 分享视频：服务器 FFmpeg 合成，高光音频 + 竖版画面，不扣创作次数。 */
+function renderShareVideo(jobId, index, posterDataUrl) {
+  return authRequest({
+    method: 'POST',
+    path: `/video/${encodeURIComponent(jobId)}/${encodeURIComponent(index || 0)}`,
+    data: { posterDataUrl: String(posterDataUrl || '') },
+    timeout: 180000,
+  });
 }
 
 function getAccount() {
   return authRequest({ path: `/account?deviceId=${encodeURIComponent(session.getDeviceId())}` });
+}
+
+
+/** 微信支付 JSAPI 下单：后端从当前登录会话读取 openid，客户端只传 SKU。 */
+function createWxpayOrder(sku) {
+  return authRequest({
+    method: 'POST',
+    path: '/wxpay/order',
+    data: { sku: String(sku || '') },
+    timeout: 30000,
+  });
+}
+
+/** 主动查单：支付面板成功后作为回调延迟的兜底。 */
+function queryWxpayOrder(outTradeNo) {
+  return authRequest({
+    path: `/wxpay/query/${encodeURIComponent(outTradeNo || '')}`,
+    timeout: 30000,
+  });
 }
 
 function listWorks() {
@@ -215,32 +263,25 @@ function renameWork(id, title) {
 }
 
 /** 音频播放地址（小程序 innerAudioContext 直连 HTTPS，不需要先下载） */
-function audioSrc(jobId, index, variant, format) {
+function audioSrc(jobId, index, variant, format, shareToken) {
+  const token = shareToken ? `&shareToken=${encodeURIComponent(shareToken)}` : '';
   return assetUrl(
     `/api/v1/download/${encodeURIComponent(jobId)}/${encodeURIComponent(index || 0)}` +
-      `?kind=audio&variant=${variant || 'full'}&format=${format || 'mp3'}`,
+      `?kind=audio&variant=${variant || 'full'}&format=${format || 'mp3'}${token}`,
   );
 }
 
 /** 歌词下载地址（.txt） */
-function lyricsSrc(jobId, index) {
+function lyricsSrc(jobId, index, shareToken) {
+  const token = shareToken ? `&shareToken=${encodeURIComponent(shareToken)}` : '';
   return assetUrl(
-    `/api/v1/download/${encodeURIComponent(jobId)}/${encodeURIComponent(index || 0)}?kind=lyrics`,
+    `/api/v1/download/${encodeURIComponent(jobId)}/${encodeURIComponent(index || 0)}?kind=lyrics${token}`,
   );
 }
 
 /** 额度变动明细（账单）：每一笔额度变动可追溯，对齐网页 CreditsPage 的 getLedger */
 function getLedger(limit) {
   return authRequest({ path: `/account/entries?limit=${encodeURIComponent(limit || 100)}` });
-}
-
-/** 消耗 1 次创作机会（MV 制作等场景，对齐网页端 appStore.consumeOneCredit） */
-function consumeCredit(ref) {
-  return authRequest({
-    method: 'POST',
-    path: '/account/consume',
-    data: { ref: ref || 'mv' },
-  });
 }
 
 module.exports = {
@@ -251,9 +292,13 @@ module.exports = {
   authRequest,
   ensureSession,
   uploadAudio,
+  analyzeAudio,
   generate,
   getTask,
+  renderShareVideo,
   getAccount,
+  createWxpayOrder,
+  queryWxpayOrder,
   listWorks,
   starWork,
   deleteWork,
@@ -261,5 +306,5 @@ module.exports = {
   audioSrc,
   lyricsSrc,
   getLedger,
-  consumeCredit,
 };
+

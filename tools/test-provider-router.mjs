@@ -86,11 +86,12 @@ const sub = await mureka.submitSong({ lyrics: '[Verse]\n夜里三点', styleTags
 eq('取出 taskIds', sub.taskIds.length, 1);
 eq('taskId 值正确', sub.taskIds[0], '1436211');
 eq('provider 标记 mureka', sub.provider, 'mureka');
-eq('命中 /v1/song/generate', calls[0].url, 'https://api.mureka.ai/v1/song/generate');
+eq('命中 /v1/song/generate', calls[0].url, 'https://api.mureka.cn/v1/song/generate');
 eq('用 POST', calls[0].method, 'POST');
 eq('带上 Bearer 鉴权', calls[0].headers.Authorization, 'Bearer mk-test');
 eq('歌词原样透传', calls[0].body.lyrics, '[Verse]\n夜里三点');
-eq('模型为 V7.6', calls[0].body.model, 'V7.6');
+eq('每个 Mureka task 固定只出 1 首，避免与 fanout 叠乘', calls[0].body.n, 1);
+eq('旧 V7.6 配置归一化为官方 mureka-7.6', calls[0].body.model, 'mureka-7.6');
 
 setEnv({ MUREKA_BASE_URL: 'https://platform.mureka.cn/api' });
 calls = stubFetch(() => ({ status: 200, body: { id: '9' } }));
@@ -107,7 +108,7 @@ eq('取出音频地址', q.audioUrl, 'https://cdn.mureka/final.mp3');
 eq('尾随候选进入备选', q.audioAlternates.length, 1);
 eq('时长解析', q.duration, 172.5);
 eq('稳定歌曲 ID 解析', q.customId, 'song_abc');
-eq('命中查询路径', calls[0].url, 'https://api.mureka.ai/v1/song/query/t1');
+eq('命中查询路径', calls[0].url, 'https://api.mureka.cn/v1/song/query/t1');
 
 stubFetch(() => ({ status: 200, body: { id: 't2', status: 'preparing' } }));
 eq('preparing → pending', (await mureka.querySong('t2')).status, 'pending');
@@ -141,7 +142,7 @@ eq('注册层返回 provider=mureka', rs.provider, 'mureka');
 eq('未使用兜底', rs.usedFallback, false);
 calls = stubFetch(() => ({ status: 200, body: { id: '77', status: 'completed', choices: [{ url: 'u.mp3', duration: 100 }] } }));
 await querySong('77', 'mureka');
-eq('轮询打到 mureka 域名', calls[0].url, 'https://api.mureka.ai/v1/song/query/77');
+eq('轮询打到 mureka 域名', calls[0].url, 'https://api.mureka.cn/v1/song/query/77');
 calls = stubFetch(() => ({ status: 200, body: { data: { status: 'completed', result: { fileInfo: { mp3Url: 's.mp3', duration: 120 } } } } }));
 setEnv({ SUNO_AGENT_BASE_URL: 'https://open.suno.cn', SUNO_AGENT_API_KEY: 'sk-test' });
 const qs = await querySong('s-1', 'suno');
@@ -157,7 +158,7 @@ ok('两家 provider 都在快照里', Object.keys(snap.providers).sort().join(',
 eq('suno 声明支持歌词时间戳', snap.providers.suno.supportsAlignedLyrics, true);
 eq('mureka 声明不支持歌词时间戳', snap.providers.mureka.supportsAlignedLyrics, false);
 eq('mureka 单价 ¥0.25', snap.providers.mureka.pricePerSongCNY, 0.25);
-eq('suno 单价 ¥0.36', snap.providers.suno.pricePerSongCNY, 0.36);
+eq('suno 单首摊销 ¥0.20（¥0.40/请求固定 A/B 两首）', snap.providers.suno.pricePerSongCNY, 0.20);
 
 console.log(`\n===== RESULT  pass=${pass}  fail=${fail} =====`);
 if (failures.length) { console.log('失败项：'); for (const f of failures) console.log('  - ' + f); }
