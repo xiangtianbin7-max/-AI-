@@ -47,7 +47,7 @@ Page({
     // 额度变动明细（账单），对齐网页 CreditsPage 的 getLedger
     ledger: [],
     // 合规信息（提审与备案要求：页脚必须可查）
-    icp: '',
+    icp: '苏ICP备2026073986号-1X',
     aiProviders: [
       '音乐生成：Suno V6-Wild（主线路）/ Mureka（备用线路）',
       '声音理解：Qwen Omni',
