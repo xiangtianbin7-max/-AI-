@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { evaluateReleaseGate } from '../server/config/releaseGate.js';
 
 const env = {
+  SITE_DOMAIN: 'hum2.cn',
+  VITE_ICP_NO: '苏ICP备2026073986号-3',
+  MINI_PROGRAM_ICP_NO: '苏ICP备2026073986号-1X',
   AUTH_MODE: 'required',
   SESSION_SECRET: 'a'.repeat(64),
   ALLOW_DEVICE_SESSION: '0',
@@ -50,9 +53,10 @@ const bad = evaluateReleaseGate({
   CONTENT_SAFETY_EXPOSE_AUDIT: '1',
   ALLOW_INTERNAL_CREDIT: '1',
   CORS_ORIGINS: '*',
+  VITE_ICP_NO: '错误备案号',
 }, { ...facts, ffmpegOk: false });
 assert.equal(bad.ok, false);
-for (const code of ['AUTH_MODE', 'AUDIT_EXPOSURE', 'ALLOW_INTERNAL_CREDIT', 'CORS_WILDCARD', 'FFMPEG']) {
+for (const code of ['WEB_ICP', 'AUTH_MODE', 'AUDIT_EXPOSURE', 'ALLOW_INTERNAL_CREDIT', 'CORS_WILDCARD', 'FFMPEG']) {
   assert.ok(bad.errors.some((x) => x.code === code), 'missing gate: ' + code);
 }
 
