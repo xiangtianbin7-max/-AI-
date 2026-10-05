@@ -46,13 +46,14 @@ export function isConfigured() {
 
 /**
  * 鉴权模式：
- *   optional —— 有令牌按令牌，无令牌降级到 deviceId（兼容现有前端，默认）
- *   required —— 无令牌直接 401（前端全部升级后切换）
+ *   optional —— 有令牌按令牌，无令牌降级到 deviceId（仅开发兼容）
+ *   required —— 无令牌直接 401（生产默认）
  *   off      —— 完全不做令牌（纯内调试用）
  */
 export function authMode() {
-  const m = String(process.env.AUTH_MODE || 'optional').trim().toLowerCase();
-  return ['optional', 'required', 'off'].includes(m) ? m : 'optional';
+  const prodDefault = String(process.env.NODE_ENV || '').toLowerCase() === 'production' ? 'required' : 'optional';
+  const m = String(process.env.AUTH_MODE || prodDefault).trim().toLowerCase();
+  return ['optional', 'required', 'off'].includes(m) ? m : prodDefault;
 }
 
 /**
