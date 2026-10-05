@@ -23,6 +23,20 @@ export function evaluateReleaseGate(env, facts = {}) {
   const errors = [];
   const warnings = [];
 
+  // 0) 公开域名与备案
+  const siteDomain = str(env, 'SITE_DOMAIN');
+  const webIcp = str(env, 'VITE_ICP_NO');
+  const miniIcp = str(env, 'MINI_PROGRAM_ICP_NO');
+  if (siteDomain !== 'hum2.cn') {
+    push(errors, 'SITE_DOMAIN', '正式域名必须为 hum2.cn。');
+  }
+  if (webIcp !== '苏ICP备2026073986号-3') {
+    push(errors, 'WEB_ICP', '网站备案号必须为 苏ICP备2026073986号-3。');
+  }
+  if (miniIcp !== '苏ICP备2026073986号-1X') {
+    push(errors, 'MINI_ICP', '小程序备案号必须为 苏ICP备2026073986号-1X。');
+  }
+
   // 1) 身份与后门
   if (str(env, 'AUTH_MODE') !== 'required') {
     push(errors, 'AUTH_MODE', 'AUTH_MODE 必须为 required，生产不能回退到客户端自报 deviceId。');
@@ -149,6 +163,9 @@ export function evaluateReleaseGate(env, facts = {}) {
       assetDriver,
       workerMode,
       projectAppId: facts.projectAppId || null,
+      siteDomain,
+      webIcp,
+      miniIcp,
     },
   };
 }
