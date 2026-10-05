@@ -218,7 +218,11 @@ export async function ensureSession(): Promise<string> {
     const res = await fetch(`${apiBase()}${API_VERSION_PREFIX}/session`, {
       method: 'POST',
       headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ deviceId: deviceId() }),
+      body: JSON.stringify(
+        import.meta.env.DEV
+          ? { deviceId: deviceId() }
+          : { channel: 'web' }
+      ),
       signal: t.signal,
     });
     t.done();
