@@ -162,12 +162,30 @@ app.use(
   }),
 );
 
-// 开发期跨域（前端可能跑在 3000/4173）。生产建议由 vite 代理或同源部署，可删掉此段。
+// CORS：开发环境允许任意来源；生产默认只允许同源。
+// 如确实有独立 Web 前端域名，显式设置 CORS_ORIGINS=https://a.example.com,https://b.example.com。
+// 微信小程序的 wx.request 不依赖浏览器 CORS，因此生产无需为了小程序开放 "*"。
+const IS_PROD = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+const CORS_ORIGINS = new Set(
+  String(process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+);
 app.use((req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  const origin = String(req.get('Origin') || '');
+  if (!IS_PROD) {
+    res.header('Access-Control-Allow-Origin', '*');
+  } else if (origin && CORS_ORIGINS.has(origin)) {
+    res.header('Access-Control-Allow-Origin', origin);
+    res.header('Vary', 'Origin');
+  }
+  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Admin-Token');
   res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  if (req.method === 'OPTIONS') {
+    if (IS_PROD && origin && !CORS_ORIGINS.has(origin)) return res.sendStatus(403);
+    return res.sendStatus(204);
+  }
   next();
 });
 
@@ -371,7 +389,7 @@ app.post('/api/v1/report', (req, res) => {
 // 内容安全 · 审计与举报留痕（排查/监管备查用）
 // 生产可通过 CONTENT_SAFETY_EXPOSE_AUDIT=0 关闭，避免把运营数据暴露给公网
 app.get('/api/v1/safety/audit', (req, res) => {
-  if (String(process.env.CONTENT_SAFETY_EXPOSE_AUDIT || '1') === '0') {
+  if (String(process.env.CONTENT_SAFETY_EXPOSE_AUDIT ?? (IS_PROD ? '0' : '1')) === '0') {
     return res.status(404).json({ error: 'not found' });
   }
   const limit = Number(req.query.limit) || 50;
@@ -380,7 +398,7 @@ app.get('/api/v1/safety/audit', (req, res) => {
 
 // R3 · 风控留痕（谁在什么时候被限流/判定异常，排查刷量用）
 app.get('/api/v1/risk/log', async (req, res) => {
-  if (String(process.env.CONTENT_SAFETY_EXPOSE_AUDIT || '1') === '0') {
+  if (String(process.env.CONTENT_SAFETY_EXPOSE_AUDIT ?? (IS_PROD ? '0' : '1')) === '0') {
     return res.status(404).json({ error: 'not found' });
   }
   const limit = Number(req.query.limit) || 100;
