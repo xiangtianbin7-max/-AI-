@@ -35,16 +35,15 @@ import { MUSIC_STYLES, MOOD_PRESETS, TRACK_PRESETS, PRESET_SAMPLES } from '../se
 import { SongWork, PageRoute } from '../types';
 import { RetroTapeWaveformVisualizer } from './RetroTapeWaveformVisualizer';
 import { WorkstationHardware } from './WorkstationHardware';
+import { AudioExportModal } from './AudioExportModal';
 
 interface WebFrontendStudioProps {
   onSwitchToWeChat: () => void;
-  onSwitchToAdmin: () => void;
-  onOpenPayModal?: () => void;
+  onOpenPayModal?: (sku?: string) => void;
 }
 
 export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
   onSwitchToWeChat,
-  onSwitchToAdmin,
   onOpenPayModal,
 }) => {
   const [activeNav, setActiveNav] = useState<'studio' | 'gallery' | 'pricing' | 'developer'>('studio');
@@ -58,23 +57,8 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
   const [playProgress, setPlayProgress] = useState(0);
   const [songDuration, setSongDuration] = useState(45);
   const [showQrModal, setShowQrModal] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
-
-  // Studio Stem Mixer Sliders (0 to 100)
-  const [stemVolumes, setStemVolumes] = useState({
-    vocal: 85,
-    synth: 80,
-    bass: 90,
-    drums: 88,
-    reverb: 40,
-  });
-  const [stemMutes, setStemMutes] = useState({
-    vocal: false,
-    synth: false,
-    bass: false,
-    drums: false,
-    reverb: false,
-  });
+  const [showExport, setShowExport] = useState(false);
+  const [codeFailed, setCodeFailed] = useState(false);
 
   useEffect(() => {
     const unsub = appStore.subscribe(() => {
@@ -88,7 +72,7 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
   }, []);
 
   const handleTogglePlayCurrentWork = () => {
-    if (!currentWork) return;
+    if (!currentWork?.audioUrl) return;
     haptics.buttonPress();
     if (isPlaying) {
       audioEngine.stopPlayback();
@@ -96,7 +80,7 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
     } else {
       setIsPlaying(true);
       audioEngine.playSong(
-        currentWork.styleKey,
+        { audioUrl: currentWork.audioUrl, styleKey: currentWork.styleKey },
         Math.round((currentWork.durationMs || 45000) / 1000),
         (cur, dur) => {
           setPlayProgress(cur);
@@ -109,13 +93,6 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
         playProgress
       );
     }
-  };
-
-  const handleCopyShareLink = () => {
-    haptics.lightTick();
-    navigator.clipboard?.writeText?.('https://hum2.cn/song/' + (currentWork?.id || 'demo'));
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2000);
   };
 
   const { count: remainingCount, isTrialAvailable } = appStore.getRemainingGenerations();
@@ -185,7 +162,7 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
               }`}
             >
               <Globe className="w-3.5 h-3.5" />
-              <span>API与部署</span>
+              <span>使用说明</span>
             </button>
           </nav>
         </div>
@@ -194,36 +171,27 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
         <div className="flex items-center gap-3">
           {/* Generation Quota Badge */}
           <div
-            onClick={onOpenPayModal}
+            onClick={() => onOpenPayModal?.('credits_7_tier1')}
             className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#202428] border border-[#32383F] text-xs cursor-pointer hover:border-[#00FF88]/50 transition-colors"
             title="点击查看创作额度"
           >
             <span className="w-2 h-2 rounded-full bg-[#00FF66] animate-pulse" />
             <span className="text-[#A4ACB8] text-[11px]">创作额度:</span>
             <span className="font-mono font-bold text-[#00FF66]">
-              {isTrialAvailable ? '首次免费' : `${remainingCount} 首`}
+              {`${remainingCount} 次`}
             </span>
           </div>
 
           {/* Sync to WeChat Mini Program QR Button */}
           <button
-            onClick={() => setShowQrModal(true)}
+            onClick={() => { setCodeFailed(false); setShowQrModal(true); }}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#242A30] hover:bg-[#2E353D] text-[#D2D8E0] text-xs font-medium border border-[#353D46] transition-colors cursor-pointer"
-            title="在微信小程序中打开并同步作品"
+            title="打开微信小程序"
           >
             <QrCode className="w-3.5 h-3.5 text-[#00FF88]" />
-            <span className="hidden sm:inline">手机小程序同步</span>
+            <span className="hidden sm:inline">打开小程序</span>
           </button>
 
-          {/* Switch to Admin Console */}
-          <button
-            onClick={onSwitchToAdmin}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2E3339] hover:bg-[#383E46] text-[#A8B2C0] hover:text-white text-xs font-mono transition-colors cursor-pointer border border-[#3C444E]"
-            title="进入 hum2.cn 运营后台"
-          >
-            <span>后台管理</span>
-            <ChevronRight className="w-3 h-3" />
-          </button>
         </div>
       </header>
 
@@ -242,7 +210,7 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
                   </h2>
                 </div>
                 <span className="text-[11px] font-mono text-[#8C939E]">
-                  ENGINE: GEMINI 2.5 PRO · 48kHz STEREO
+                  AI 成歌 · 每次生成 A/B 两个版本
                 </span>
               </div>
 
@@ -296,7 +264,7 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
                     </span>
                   </div>
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#00FF88]/15 text-[#00FF88] font-mono font-bold">
-                    {isPlaying ? 'PLAYING · 48kHz' : 'STANDBY'}
+                    {isPlaying ? 'PLAYING' : 'STANDBY'}
                   </span>
                 </div>
 
@@ -324,13 +292,7 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
                   </div>
                   <div className="flex items-center gap-2">
                     <button
-                      onClick={handleCopyShareLink}
-                      className="p-2 rounded-lg bg-[#252A30] hover:bg-[#30373F] text-[#C5CCD6] hover:text-white transition-colors cursor-pointer border border-[#38414B]"
-                      title="复制分享链接"
-                    >
-                      {copiedLink ? <Check className="w-4 h-4 text-[#00FF88]" /> : <Copy className="w-4 h-4" />}
-                    </button>
-                    <button
+                      disabled={!currentWork?.audioUrl}
                       onClick={handleTogglePlayCurrentWork}
                       className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#00B894] to-[#00FF88] hover:brightness-110 text-[#0A0D0F] font-bold text-xs flex items-center gap-1.5 shadow-[0_0_15px_rgba(0,184,148,0.4)] cursor-pointer transition-all active:scale-95"
                     >
@@ -341,111 +303,13 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
                 </div>
               </div>
 
-              {/* 5-Stem Multi-Track Mixer Console */}
-              <div className="p-5 rounded-2xl bg-[#181B1E] border border-[#2E3339] shadow-lg flex flex-col gap-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Sliders className="w-4 h-4 text-[#FFA028]" />
-                    <span className="text-xs font-bold text-white tracking-wider font-mono">
-                      5-STEM MIXER · 分轨调音台
-                    </span>
-                  </div>
-                  <button
-                    onClick={() => {
-                      haptics.lightTick();
-                      setStemVolumes({ vocal: 85, synth: 80, bass: 90, drums: 88, reverb: 40 });
-                      setStemMutes({ vocal: false, synth: false, bass: false, drums: false, reverb: false });
-                    }}
-                    className="text-[10px] text-[#8C939E] hover:text-white font-mono cursor-pointer flex items-center gap-1"
-                  >
-                    <RotateCcw className="w-3 h-3" />
-                    <span>重置推子</span>
-                  </button>
-                </div>
-
-                {/* Stems Sliders */}
-                <div className="flex flex-col gap-3">
-                  {[
-                    { key: 'vocal', label: '主旋律人声', en: 'LEAD VOCAL', color: '#00FF88' },
-                    { key: 'synth', label: '和弦与合成器', en: 'SYNTH & CHORDS', color: '#00F0FF' },
-                    { key: 'bass', label: '低音与808贝斯', en: 'SUB & 808 BASS', color: '#FF3366' },
-                    { key: 'drums', label: '鼓组律动节奏', en: 'DRUM KIT & BEAT', color: '#FFA028' },
-                    { key: 'reverb', label: '母带声场混响', en: 'SPACE REVERB', color: '#A55EEA' },
-                  ].map((stem) => {
-                    const k = stem.key as keyof typeof stemVolumes;
-                    const isMuted = stemMutes[k];
-                    return (
-                      <div key={stem.key} className="flex items-center gap-3 p-2 rounded-xl bg-[#202428] border border-[#2E3339]">
-                        <button
-                          onClick={() => {
-                            haptics.lightTick();
-                            setStemMutes((prev) => ({ ...prev, [k]: !prev[k] }));
-                          }}
-                          className={`w-7 h-7 rounded-lg text-[10px] font-mono font-bold transition-all cursor-pointer flex items-center justify-center border ${
-                            isMuted
-                              ? 'bg-[#FF3344] text-white border-[#FF3344]'
-                              : 'bg-[#2B3036] text-[#A0A8B4] border-[#384048] hover:text-white'
-                          }`}
-                          title={isMuted ? '取消静音' : '静音该分轨'}
-                        >
-                          M
-                        </button>
-                        <div className="w-24 shrink-0">
-                          <p className="text-xs font-bold text-white truncate leading-tight">{stem.label}</p>
-                          <p className="text-[8px] font-mono text-[#7D8592] uppercase">{stem.en}</p>
-                        </div>
-                        {/* Range Slider */}
-                        <div className="flex-1 flex items-center gap-2">
-                          <input
-                            type="range"
-                            min="0"
-                            max="100"
-                            disabled={isMuted}
-                            value={isMuted ? 0 : stemVolumes[k]}
-                            onChange={(e) => {
-                              const val = parseInt(e.target.value, 10);
-                              setStemVolumes((prev) => ({ ...prev, [k]: val }));
-                            }}
-                            className="w-full h-1.5 bg-[#121416] rounded-lg appearance-none cursor-pointer accent-[#00B894]"
-                          />
-                          <span className="w-8 text-right font-mono text-xs text-[#00FF88] font-bold">
-                            {isMuted ? '0%' : `${stemVolumes[k]}%`}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Lossless Export & Stems Package Hub */}
-              <div className="p-4 rounded-xl bg-[#181B1E] border border-[#2E3339] flex items-center justify-between">
-                <div>
-                  <h4 className="text-xs font-bold text-white">母带级音质打包导出</h4>
-                  <p className="text-[10px] text-[#8C939E] font-mono">48kHz / 24-bit 无损 WAV · 独立分轨工程包</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => {
-                      haptics.buttonPress();
-                      alert('已打包下载 48kHz 无损 WAV 音频文件！');
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-[#252A30] hover:bg-[#2F363F] text-xs font-semibold text-white border border-[#38414B] transition-colors cursor-pointer flex items-center gap-1.5"
-                  >
-                    <Download className="w-3.5 h-3.5 text-[#00FF88]" />
-                    <span>下载 WAV</span>
-                  </button>
-                  <button
-                    onClick={() => {
-                      haptics.buttonPress();
-                      alert('已打包下载 5 轨独立音频 Stem 工程包！');
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-[#252A30] hover:bg-[#2F363F] text-xs font-semibold text-[#FFA028] border border-[#FFA028]/40 transition-colors cursor-pointer flex items-center gap-1.5"
-                  >
-                    <Layers className="w-3.5 h-3.5" />
-                    <span>分轨包</span>
-                  </button>
-                </div>
+              <div className="p-5 rounded-2xl bg-[#181B1E] border border-[#2E3339] flex flex-col gap-4">
+                <h4 className="text-sm font-bold text-white">作品音频</h4>
+                <p className="text-xs text-[#8C939E]">下载完整版或高光片段，格式以实际生成文件为准。</p>
+                <button disabled={!currentWork?.audioUrl} onClick={() => setShowExport(true)}
+                  className="px-4 py-2 rounded-xl bg-[#00B894] text-black text-xs font-bold disabled:opacity-40">
+                  下载音频
+                </button>
               </div>
             </div>
           </div>
@@ -489,7 +353,9 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
                         haptics.buttonPress();
                         setCurrentWork(work);
                         setActiveNav('studio');
-                        audioEngine.playSong(work.styleKey, 45);
+                        audioEngine.stopPlayback();
+                        setIsPlaying(false);
+                        setPlayProgress(0);
                       }}
                       className="w-10 h-10 rounded-full bg-[#242A30] hover:bg-[#00FF88] hover:text-[#0A0D0F] text-white flex items-center justify-center transition-all cursor-pointer shadow-sm group-hover:scale-105 shrink-0"
                     >
@@ -512,7 +378,7 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
             <div className="text-center">
               <h2 className="text-2xl font-extrabold text-white">创作者算力方案 · 极速成歌</h2>
               <p className="text-xs text-[#8C939E] mt-1 font-mono">
-                透明定价 · 无隐藏费用 · 首次免费体验 · 支持微信支付与商户结算
+                透明定价 · 无隐藏费用 · 首次免费体验请使用微信小程序
               </p>
             </div>
 
@@ -525,7 +391,6 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
                   <h3 className="text-lg font-bold text-white mt-2">7次灵感包</h3>
                   <div className="flex items-baseline gap-1 mt-3">
                     <span className="text-2xl font-extrabold text-white">¥12.9</span>
-                    <span className="text-xs text-[#6C7582] line-through font-mono">¥28.0</span>
                   </div>
                   <ul className="flex flex-col gap-2 mt-4 text-xs text-[#A4ACB8]">
                     <li className="flex items-center gap-2">
@@ -534,16 +399,16 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
                     </li>
                     <li className="flex items-center gap-2">
                       <Check className="w-4 h-4 text-[#00FF88]" />
-                      <span>48kHz 高保真 MP3 下载</span>
+                      <span>完整版与高光 MP3 下载</span>
                     </li>
                     <li className="flex items-center gap-2">
                       <Check className="w-4 h-4 text-[#00FF88]" />
-                      <span>手机小程序与 hum2.cn 网页端云同步</span>
+                      <span>同一浏览器中保存和查看作品</span>
                     </li>
                   </ul>
                 </div>
                 <button
-                  onClick={onOpenPayModal}
+                  onClick={() => onOpenPayModal?.('credits_7_tier1')}
                   className="w-full py-2.5 rounded-xl bg-[#282E35] hover:bg-[#323A42] text-white font-bold text-xs transition-colors cursor-pointer border border-[#3A434D]"
                 >
                   立即充值
@@ -561,7 +426,6 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
                   <h3 className="text-lg font-bold text-white mt-2">31次灵感畅玩包</h3>
                   <div className="flex items-baseline gap-1 mt-3">
                     <span className="text-2xl font-extrabold text-[#00FF88]">¥39.9</span>
-                    <span className="text-xs text-[#6C7582] line-through font-mono">¥88.0</span>
                   </div>
                   <ul className="flex flex-col gap-2 mt-4 text-xs text-[#D2D8E0]">
                     <li className="flex items-center gap-2">
@@ -570,11 +434,11 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
                     </li>
                     <li className="flex items-center gap-2">
                       <Check className="w-4 h-4 text-[#00FF88]" />
-                      <span>24-bit 无损 WAV 母带下载权限</span>
+                      <span>完整版与高光 MP3 下载</span>
                     </li>
                     <li className="flex items-center gap-2">
                       <Check className="w-4 h-4 text-[#00FF88]" />
-                      <span>5 轨独立分轨包（Vocal/Synth/Bass/Drums/Reverb）</span>
+                      <span>高光片段可按需导出 WAV</span>
                     </li>
                     <li className="flex items-center gap-2">
                       <Check className="w-4 h-4 text-[#00FF88]" />
@@ -583,7 +447,7 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
                   </ul>
                 </div>
                 <button
-                  onClick={onOpenPayModal}
+                  onClick={() => onOpenPayModal?.('credits_31_tier2')}
                   className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#00B894] to-[#00FF88] hover:brightness-110 text-[#0A0D0F] font-extrabold text-xs transition-all shadow-md cursor-pointer active:scale-98"
                 >
                   微信支付开通 · ¥39.9
@@ -593,40 +457,11 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
           </div>
         )}
 
-        {/* SUB-VIEW 4: DEVELOPER & DOMAIN CONFIG */}
         {activeNav === 'developer' && (
-          <div className="max-w-3xl mx-auto w-full p-6 rounded-2xl bg-[#181B1E] border border-[#2E3339] flex flex-col gap-5">
-            <div>
-              <h2 className="text-base font-bold text-white">hum2.cn 域名与开放 API</h2>
-              <p className="text-xs text-[#8C939E] font-mono mt-0.5">
-                DOMAIN: hum2.cn · HTTPS / SSL ENABLED · NODE.JS + REACT SPA
-              </p>
-            </div>
-
-            <div className="p-4 rounded-xl bg-[#202428] border border-[#2D333A] font-mono text-xs text-[#A4ACB8] flex flex-col gap-2">
-              <div className="flex items-center justify-between text-[11px] text-[#00FF88]">
-                <span>POST https://api.hum2.cn/v1/generate-song</span>
-                <span>STATUS: 200 OK</span>
-              </div>
-              <pre className="text-[11px] text-[#E2E6EC] overflow-x-auto p-2 bg-[#141618] rounded-md">
-{`curl -X POST https://api.hum2.cn/v1/generate-song \\
-  -H "Authorization: Bearer HUM2_LIVE_KEY" \\
-  -F "audio=@vocal_motif.webm" \\
-  -F "style=rock" \\
-  -F "mood=energetic"`}
-              </pre>
-            </div>
-
-            <div className="flex items-center justify-between pt-2 border-t border-[#262B30]">
-              <span className="text-xs text-[#8C939E]">了解更多后台管理权限</span>
-              <button
-                onClick={onSwitchToAdmin}
-                className="px-4 py-2 rounded-xl bg-[#00B894] text-[#0A0D0F] text-xs font-bold flex items-center gap-1.5 cursor-pointer hover:bg-[#00FF88]"
-              >
-                <span>进入运营管理后台</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
+          <div className="p-6 rounded-2xl bg-[#181B1E] text-sm text-[#A4ACB8]">
+            <h2 className="text-base font-bold text-white mb-3">关于哼两句成歌</h2>
+            <p>录下你的灵感，生成 A/B 两个歌曲版本，并下载或分享高光片段。</p>
+            <p className="mt-3">网页版与小程序的账号、作品和额度暂未互通。免费首次体验请在微信小程序中使用。</p>
           </div>
         )}
       </main>
@@ -635,22 +470,22 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
       {showQrModal && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="w-full max-w-sm rounded-2xl bg-[#1A1D20] border border-[#2D3339] p-6 flex flex-col items-center gap-4 text-center">
-            <h3 className="text-base font-bold text-white">手机微信扫码使用</h3>
+            <h3 className="text-base font-bold text-white">微信小程序：哼两句成歌</h3>
             <p className="text-xs text-[#8C939E]">
-              随时随地哼两句，自动同步到 hum2.cn 网页端工程库
+              用微信扫一扫打开小程序。网页版与小程序的账号、作品和额度暂未互通。
             </p>
-            <div className="w-48 h-48 rounded-xl bg-white p-3 flex flex-col items-center justify-center shadow-lg">
-              <QrCode className="w-36 h-36 text-black" />
-              <span className="text-[9px] font-mono text-[#666] mt-1 font-bold">微信小程序：哼两句成歌</span>
+            <div className="w-48 min-h-48 rounded-xl bg-white p-3 flex items-center justify-center">
+              {codeFailed ? <p className="text-xs text-gray-700">小程序码暂不可用，请在微信中搜索“哼两句成歌”。</p>
+                : <img src="/api/v1/miniprogram/code" alt="哼两句成歌官方小程序码" className="w-full" onError={() => setCodeFailed(true)} />}
             </div>
             <div className="w-full flex items-center justify-between text-xs text-[#A4ACB8] px-2 pt-2 border-t border-[#262A2E]">
               <span>域名：hum2.cn</span>
-              <button
+              {import.meta.env.DEV && <button
                 onClick={onSwitchToWeChat}
                 className="text-[#00FF88] font-bold hover:underline cursor-pointer"
               >
                 立即切换为小程序预览 &gt;
-              </button>
+              </button>}
             </div>
             <button
               onClick={() => setShowQrModal(false)}
@@ -661,6 +496,7 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
           </div>
         </div>
       )}
+      <AudioExportModal isOpen={showExport} work={currentWork} onClose={() => setShowExport(false)} />
     </div>
   );
 };

@@ -82,5 +82,11 @@ ok('NaN 充值被忽略', getAccount('dev_N1').paidBalance === 0);
 creditPaid('dev_N1', 2.9);
 ok('小数充值向下取整', getAccount('dev_N1').paidBalance === 2);
 
+// 11. 支付回调重试/主动查单并发时，同一业务订单只入账一次
+resetAccount('dev_I1');
+creditPaid('dev_I1', 7, '七次灵感包', { ref: 'VP_IDEMPOTENT_001' });
+creditPaid('dev_I1', 7, '七次灵感包', { ref: 'VP_IDEMPOTENT_001' });
+ok('同一支付订单幂等入账', getAccount('dev_I1').paidBalance === 7, JSON.stringify(getAccount('dev_I1')));
+
 console.log(`\nRESULT ${passed} passed / ${failed} failed`);
 process.exit(failed ? 1 : 0);

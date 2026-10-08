@@ -42,49 +42,60 @@ export const SongDetailPage: React.FC<SongDetailPageProps> = ({
   onOpenAudioExport,
 }) => {
   const currentWork = appStore.getCurrentPlayingWork() || appStore.getWorks()[0];
-  const [activePlayMode, setActivePlayMode] = useState<'chorus' | 'full'>('chorus'); // Default to Chorus Highlight (25s) on song reveal
+  const pairWorks = currentWork
+    ? appStore.getWorks().filter((w) => w.taskId === currentWork.taskId).slice(0, 2)
+    : [];
+  const activeSideIndex = currentWork ? Math.max(0, pairWorks.findIndex((w) => w.id === currentWork.id)) : 0;
+  const [activePlayMode, setActivePlayMode] = useState<'chorus' | 'full'>('chorus'); // 新版 UX：首次优先听高光
   const [stageVisualMode, setStageVisualMode] = useState<'tape' | 'vinyl'>('tape'); // Retro tape canvas visualizer vs classic vinyl
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(25);
+  const [duration, setDuration] = useState(23);
   const [activeTab, setActiveTab] = useState<'lyrics' | 'story'>('lyrics');
   const [showRegenerateConfirm, setShowRegenerateConfirm] = useState(false);
 
   const { count: remainingCount, isTrialAvailable } = appStore.getRemainingGenerations();
 
-  const fullSec = currentWork ? Math.round(currentWork.durationMs / 1000) || 68 : 68;
-  const chorusStart = currentWork?.chorusStartSec ?? 16;
-  const chorusEnd = currentWork?.chorusEndSec ?? (chorusStart + 25);
-  const chorusSec = Math.min(30, Math.max(15, chorusEnd - chorusStart));
+  const fullSec = currentWork ? Math.round(currentWork.durationMs / 1000) || 180 : 180;
+  const chorusStart = currentWork?.shortStartSec ?? currentWork?.chorusStartSec ?? 0;
+  const chorusEnd = currentWork?.chorusEndSec ?? (chorusStart + 23);
+  const chorusSec = currentWork?.shortDurationMs
+    ? Math.max(1, Math.round(currentWork.shortDurationMs / 1000))
+    : Math.min(32, Math.max(15, chorusEnd - chorusStart));
 
   useEffect(() => {
-    if (currentWork) {
-      // Default: auto play chorus highlight demo (25s) to instantly grab user attention
-      const initialDur = activePlayMode === 'chorus' ? chorusSec : fullSec;
-      setDuration(initialDur);
-      setCurrentTime(0);
-      setIsPlaying(true);
-      
-      const seekOffset = activePlayMode === 'chorus' ? chorusStart : 0;
-      audioEngine.playSong(
-        currentWork.styleKey,
-        initialDur,
-        (curr, dur) => {
-          setCurrentTime(curr);
-          setDuration(dur);
-        },
-        () => {
-          setIsPlaying(false);
-          setCurrentTime(0);
-        },
-        seekOffset
-      );
-    }
+    if (!currentWork) return;
 
-    return () => {
-      audioEngine.stopPlayback();
+    const isHighlight = activePlayMode === 'chorus';
+    const targetDuration = isHighlight ? chorusSec : fullSec;
+    const target = {
+      audioUrl: isHighlight
+        ? (currentWork.shortAudioUrl || currentWork.audioUrl || undefined)
+        : (currentWork.audioUrl || undefined),
+      styleKey: currentWork.styleKey,
     };
-  }, [currentWork, activePlayMode]);
+    const seekOffset = isHighlight && !currentWork.shortAudioUrl ? chorusStart : 0;
+
+    setDuration(targetDuration);
+    setCurrentTime(0);
+    setIsPlaying(true);
+
+    audioEngine.playSong(
+      target,
+      targetDuration,
+      (curr, dur) => {
+        setCurrentTime(curr);
+        if (dur > 0) setDuration(dur);
+      },
+      () => {
+        setIsPlaying(false);
+        setCurrentTime(0);
+      },
+      seekOffset
+    );
+
+    return () => audioEngine.stopPlayback();
+  }, [currentWork?.id, activePlayMode]);
 
   if (!currentWork) {
     return (
@@ -101,46 +112,61 @@ export const SongDetailPage: React.FC<SongDetailPageProps> = ({
     );
   }
 
+  const playCurrent = (fromRelativeSec = 0) => {
+    const isHighlight = activePlayMode === 'chorus';
+    const total = isHighlight ? chorusSec : fullSec;
+    const target = {
+      audioUrl: isHighlight
+        ? (currentWork.shortAudioUrl || currentWork.audioUrl || undefined)
+        : (currentWork.audioUrl || undefined),
+      styleKey: currentWork.styleKey,
+    };
+    const baseSeek = isHighlight && !currentWork.shortAudioUrl ? chorusStart : 0;
+    const remaining = Math.max(1, total - fromRelativeSec);
+
+    setIsPlaying(true);
+    audioEngine.playSong(
+      target,
+      remaining,
+      (curr) => setCurrentTime(Math.min(total, fromRelativeSec + curr)),
+      () => {
+        setIsPlaying(false);
+        setCurrentTime(0);
+      },
+      baseSeek + fromRelativeSec
+    );
+  };
+
   const handleTogglePlay = () => {
     if (isPlaying) {
-      audioEngine.stopPlayback();
+      audioEngine.pausePlayback();
       setIsPlaying(false);
-    } else {
-      setIsPlaying(true);
-      audioEngine.playSong(
-        currentWork.styleKey,
-        duration,
-        (curr, dur) => {
-          setCurrentTime(curr);
-          setDuration(dur);
-        },
-        () => {
-          setIsPlaying(false);
-          setCurrentTime(0);
-        },
-        currentTime
-      );
+      return;
     }
+    if (audioEngine.hasPausedPlayback()) {
+      audioEngine.resumePlayback();
+      setIsPlaying(true);
+      return;
+    }
+    playCurrent(currentTime);
   };
 
   const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newTime = parseFloat(e.target.value);
     setCurrentTime(newTime);
     if (isPlaying) {
-      audioEngine.playSong(
-        currentWork.styleKey,
-        duration,
-        (curr, dur) => {
-          setCurrentTime(curr);
-          setDuration(dur);
-        },
-        () => {
-          setIsPlaying(false);
-          setCurrentTime(0);
-        },
-        newTime
-      );
+      audioEngine.stopPlayback();
+      playCurrent(newTime);
     }
+  };
+
+  const handleSelectSide = (work: SongWork) => {
+    if (work.id === currentWork.id) return;
+    audioEngine.stopPlayback();
+    setIsPlaying(false);
+    setCurrentTime(0);
+    appStore.setCurrentPlayingWork(work);
+    haptics.knobTick();
   };
 
   const handleConfirmRegenerate = () => {
@@ -170,6 +196,40 @@ export const SongDetailPage: React.FC<SongDetailPageProps> = ({
     <div className="flex-1 flex flex-col justify-between p-5 pb-6">
       {/* Visualizer & Stage Container */}
       <div className="flex flex-col items-center pt-1">
+        {pairWorks.length > 1 && (
+          <div className="w-full mb-3 rounded-3xl bg-white border border-[#EEECE6] p-2 shadow-[0_12px_30px_rgba(0,0,0,0.04)]">
+            <div className="px-2 pb-2 flex items-center justify-between">
+              <div>
+                <p className="text-xs font-bold text-[#1A1A1A]">同一个声音，两种音乐答案</p>
+                <p className="text-[10px] text-[#A0A7AD] mt-0.5">一次创作同时交付 A / B 两首</p>
+              </div>
+              <span className="text-[9px] font-mono text-[#00B894]">V6-WILD · DUAL</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {pairWorks.map((work, index) => (
+                <button
+                  key={work.id}
+                  onClick={() => handleSelectSide(work)}
+                  className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                    activeSideIndex === index
+                      ? 'bg-[#1A1A1A] border-[#1A1A1A] text-white shadow-sm'
+                      : 'bg-[#F7F6F2] border-[#E8E5DE] text-[#2D3436]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className={`text-[10px] font-mono font-bold ${activeSideIndex === index ? 'text-[#55EFC4]' : 'text-[#636E72]'}`}>
+                      {index === 0 ? 'A SIDE' : 'B SIDE'}
+                    </span>
+                    <span className="text-[9px] opacity-60">{formatTime(Math.round(work.durationMs / 1000) || 180)}</span>
+                  </div>
+                  <p className="mt-1 text-xs font-bold truncate">{work.title || (index === 0 ? 'A 面' : 'B 面')}</p>
+                  <p className="mt-0.5 text-[9px] opacity-60">点击切换这一面</p>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Stage View Switcher */}
         <div className="flex items-center gap-1 mb-2 bg-[#F0EFEC] p-1 rounded-2xl border border-[#EEECE6] shadow-2xs">
           <button
@@ -275,7 +335,7 @@ export const SongDetailPage: React.FC<SongDetailPageProps> = ({
             }`}
           >
             <span className="w-1.5 h-1.5 rounded-full bg-[#FF2D55]" />
-            <span>高潮片段 [0:{chorusSec}]</span>
+            <span>高光分享版 [{formatTime(chorusSec)}]</span>
           </button>
 
           <button
@@ -296,9 +356,9 @@ export const SongDetailPage: React.FC<SongDetailPageProps> = ({
           <span>{formatTime(currentTime)}</span>
           <span className="flex items-center gap-1">
             {activePlayMode === 'chorus' ? (
-              <span className="text-[10px] text-[#FF2D55] font-sans font-bold">副歌高潮</span>
+              <span className="text-[10px] text-[#FF2D55] font-sans font-bold">高光分享版</span>
             ) : (
-              <span className="text-[10px] text-[#00B894] font-sans font-bold">全曲完整</span>
+              <span className="text-[10px] text-[#00B894] font-sans font-bold">完整歌曲</span>
             )}
             {formatTime(duration)}
           </span>
@@ -421,10 +481,10 @@ export const SongDetailPage: React.FC<SongDetailPageProps> = ({
               </div>
               <div className="text-left">
                 <div className="font-bold text-xs flex items-center gap-1.5">
-                  <span>制作专属 9:16 歌词短视频 MV</span>
-                  <span className="px-1.5 py-0.2 bg-[#FF2D55] text-white text-[9px] rounded-full">高潮Demo</span>
+                  <span>制作专属 9:16 歌词短视频</span>
+                  <span className="px-1.5 py-0.2 bg-[#FF2D55] text-white text-[9px] rounded-full">高光版</span>
                 </div>
-                <div className="text-[10px] text-[#A0AEC0]">用个人相册照片 · 署名微信昵称 · 毫秒合成</div>
+                <div className="text-[10px] text-[#A0AEC0]">用个人相册照片 · 高光音频 · 同步歌词 · 程序化生成</div>
               </div>
             </div>
             <span className="text-[10px] text-[#00B894] font-semibold">去制作 →</span>

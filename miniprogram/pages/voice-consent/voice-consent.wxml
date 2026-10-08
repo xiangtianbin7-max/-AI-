@@ -1,0 +1,63 @@
+<view class="page">
+  <view class="hero">
+    <view class="hero__eyebrow">麦克风授权</view>
+    <view class="hero__title">使用麦克风</view>
+    <view class="hero__sub">录一小段声音，生成属于你的歌曲</view>
+  </view>
+
+  <view class="notice">
+    录音只用于本次歌曲创作。麦克风仅在你主动录音时启用，不会后台录音；你可以拒绝或随时撤回授权。
+  </view>
+
+  <view class="detail-toggle" bindtap="toggleDetails">
+    {{showDetails ? '收起完整说明' : '查看完整说明'}}
+  </view>
+
+  <view wx:if="{{showDetails}}" class="details">
+    <view class="details__title">声纹信息单独授权协议</view>
+    <view class="details__version">版本 {{version}}</view>
+
+    <view class="card">
+      <view class="card__title">1. 收集的信息与方式</view>
+      <view class="card__text">当你主动按住“录音”按钮时，小程序调用微信麦克风能力，录制 5–30 秒的声音，并通过 HTTPS 加密上传至无锡毛毛雨科技有限公司的服务器。</view>
+      <view class="card__text">处理内容包括录音本身，以及从中分析出的语音内容、音色描述、音高、节奏和情绪特征。我们不会在后台静默录音。</view>
+    </view>
+
+    <view class="card">
+      <view class="card__title">2. 使用目的与范围</view>
+      <view class="card__text">上述信息仅用于理解你本次提供的声音、推荐曲风与配器、扩写歌词并生成 A/B 两首歌曲。</view>
+      <view class="card__text strong">本产品不使用声音识别你的真实身份，不进行声纹身份认证，不建立可复用的声纹模板或声纹身份库，也不将录音用于广告画像或未经授权的模型训练。</view>
+    </view>
+
+    <view class="card">
+      <view class="card__title">3. 委托处理与共享边界</view>
+      <view class="card__text">为完成本次歌曲创作，原始录音会由经授权的云端 AI 服务商按我们的指令处理；其他服务商不会收到你的原始录音。</view>
+      <view class="card__text">除完成本次服务、依法配合监管或取得你的另行同意外，我们不会向其他第三方提供录音或声音特征。</view>
+    </view>
+
+    <view class="card">
+      <view class="card__title">4. 保存期限与删除</view>
+      <view class="card__text">已提交创作的原始录音在服务器读取处理后立即删除；只上传但未提交创作的临时录音最迟在 6 小时内自动删除。</view>
+      <view class="card__text">生成的歌曲、歌词及作品信息会保存至你的作品库，直至你在“我的作品”中主动删除。生成作品不包含原始录音或用于身份识别的声纹模板。</view>
+    </view>
+
+    <view class="card">
+      <view class="card__title">5. 你的选择与撤回权利</view>
+      <view class="card__text">你可以拒绝本协议，此时录音和声音生成不会启动。授权后也可随时回到本页撤回；撤回不影响撤回前已经完成的合法处理。</view>
+      <view class="card__text">如需查询、更正或删除相关信息，可通过隐私保护指引中的联系方式与我们联系。</view>
+    </view>
+
+    <view class="foot">协议主体：无锡毛毛雨科技有限公司</view>
+  </view>
+
+  <checkbox-group wx:if="{{!alreadyAgreed}}" class="consent" bindchange="onCheck">
+    <label class="consent__label">
+      <checkbox value="agree" checked="{{checked}}" color="#00A884" />
+      <text>我已了解并同意上述说明</text>
+    </label>
+  </checkbox-group>
+
+  <button wx:if="{{!alreadyAgreed}}" class="primary {{checked ? '' : 'primary--disabled'}}" bindtap="agree">同意并继续</button>
+  <button wx:if="{{!alreadyAgreed}}" class="secondary" bindtap="disagree">暂不使用</button>
+  <button wx:else class="danger" bindtap="revoke">撤回声音授权</button>
+</view>

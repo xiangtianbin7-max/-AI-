@@ -45,10 +45,15 @@ const MIGRATE = (d) => {
     userId      TEXT NOT NULL,
     id          TEXT NOT NULL,
     jobId       TEXT NOT NULL DEFAULT '',
+    songIndex   INTEGER NOT NULL DEFAULT 0,
     title       TEXT NOT NULL DEFAULT '',
     lyrics      TEXT NOT NULL DEFAULT '',
     style       TEXT NOT NULL DEFAULT '',
     durationSec REAL NOT NULL DEFAULT 0,
+    shortDurationSec REAL NOT NULL DEFAULT 0,
+    shortStartSec REAL NOT NULL DEFAULT 0,
+    inputDescription TEXT NOT NULL DEFAULT '',
+    moderationStatus TEXT NOT NULL DEFAULT 'approved',
     coverUrl    TEXT NOT NULL DEFAULT '',
     provider    TEXT NOT NULL DEFAULT '',
     status      TEXT NOT NULL DEFAULT 'ready',
@@ -61,6 +66,17 @@ const MIGRATE = (d) => {
     assetsJson  TEXT NOT NULL DEFAULT '[]',
     PRIMARY KEY (userId, id)
   )`);
+
+  // Existing databases need explicit forward migration; CREATE TABLE IF NOT EXISTS does not add columns.
+  const cols = new Set(d.prepare('PRAGMA table_info(works)').all().map((row) => String(row.name)));
+  const add = (name, ddl) => {
+    if (!cols.has(name)) d.exec(`ALTER TABLE works ADD COLUMN ${name} ${ddl}`);
+  };
+  add('songIndex', "INTEGER NOT NULL DEFAULT 0");
+  add('shortDurationSec', "REAL NOT NULL DEFAULT 0");
+  add('shortStartSec', "REAL NOT NULL DEFAULT 0");
+  add('inputDescription', "TEXT NOT NULL DEFAULT ''");
+  add('moderationStatus', "TEXT NOT NULL DEFAULT 'approved'");
 };
 
 function parseWork(row) {
@@ -69,10 +85,15 @@ function parseWork(row) {
     id: row.id,
     userId: row.userId,
     jobId: row.jobId,
+    songIndex: Number(row.songIndex) || 0,
     title: row.title,
     lyrics: row.lyrics,
     style: row.style,
     durationSec: Number(row.durationSec) || 0,
+    shortDurationSec: Number(row.shortDurationSec) || 0,
+    shortStartSec: Number(row.shortStartSec) || 0,
+    inputDescription: row.inputDescription || '',
+    moderationStatus: row.moderationStatus || 'approved',
     coverUrl: row.coverUrl,
     provider: row.provider,
     assets: safeParseJson(row.assetsJson) || [],
@@ -92,10 +113,15 @@ function workRowParams(w) {
     userId: w.userId,
     id: w.id,
     jobId: w.jobId || '',
+    songIndex: Number(w.songIndex) || 0,
     title: w.title || '',
     lyrics: w.lyrics || '',
     style: w.style || '',
     durationSec: Number(w.durationSec) || 0,
+    shortDurationSec: Number(w.shortDurationSec) || 0,
+    shortStartSec: Number(w.shortStartSec) || 0,
+    inputDescription: w.inputDescription || '',
+    moderationStatus: ['approved', 'pending', 'rejected'].includes(w.moderationStatus) ? w.moderationStatus : 'approved',
     coverUrl: w.coverUrl || '',
     provider: w.provider || '',
     status: w.status || 'ready',
@@ -109,9 +135,10 @@ function workRowParams(w) {
   };
 }
 
-const WORK_COLS = 'userId,id,jobId,title,lyrics,style,durationSec,coverUrl,provider,status,starred,createdAt,updatedAt,lastAccessAt,deletedAt,archivedAt,assetsJson';
-const WORK_QS = '?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?';
-const WORK_SET = `jobId=excluded.jobId,title=excluded.title,lyrics=excluded.lyrics,style=excluded.style,durationSec=excluded.durationSec,
+const WORK_COLS = 'userId,id,jobId,songIndex,title,lyrics,style,durationSec,shortDurationSec,shortStartSec,inputDescription,moderationStatus,coverUrl,provider,status,starred,createdAt,updatedAt,lastAccessAt,deletedAt,archivedAt,assetsJson';
+const WORK_QS = '?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?';
+const WORK_SET = `jobId=excluded.jobId,songIndex=excluded.songIndex,title=excluded.title,lyrics=excluded.lyrics,style=excluded.style,durationSec=excluded.durationSec,
+  shortDurationSec=excluded.shortDurationSec,shortStartSec=excluded.shortStartSec,inputDescription=excluded.inputDescription,moderationStatus=excluded.moderationStatus,
   coverUrl=excluded.coverUrl,provider=excluded.provider,status=excluded.status,starred=excluded.starred,createdAt=excluded.createdAt,
   updatedAt=excluded.updatedAt,lastAccessAt=excluded.lastAccessAt,deletedAt=excluded.deletedAt,archivedAt=excluded.archivedAt,assetsJson=excluded.assetsJson`;
 
@@ -169,7 +196,8 @@ export async function upsertWork(userId, work, opts = {}) {
         `INSERT INTO works(${WORK_COLS}) VALUES(${WORK_QS})
          ON CONFLICT(userId,id) DO UPDATE SET ${WORK_SET}`
       ).run(
-        p.userId, p.id, p.jobId, p.title, p.lyrics, p.style, p.durationSec, p.coverUrl,
+        p.userId, p.id, p.jobId, p.songIndex, p.title, p.lyrics, p.style, p.durationSec,
+        p.shortDurationSec, p.shortStartSec, p.inputDescription, p.moderationStatus, p.coverUrl,
         p.provider, p.status, p.starred, p.createdAt, p.updatedAt, p.lastAccessAt,
         p.deletedAt, p.archivedAt, p.assetsJson
       );
@@ -196,7 +224,8 @@ export async function upsertWorks(userId, works, opts = {}) {
           `INSERT INTO works(${WORK_COLS}) VALUES(${WORK_QS})
            ON CONFLICT(userId,id) DO UPDATE SET ${WORK_SET}`
         ).run(
-          p.userId, p.id, p.jobId, p.title, p.lyrics, p.style, p.durationSec, p.coverUrl,
+          p.userId, p.id, p.jobId, p.songIndex, p.title, p.lyrics, p.style, p.durationSec,
+          p.shortDurationSec, p.shortStartSec, p.inputDescription, p.moderationStatus, p.coverUrl,
           p.provider, p.status, p.starred, p.createdAt, p.updatedAt, p.lastAccessAt,
           p.deletedAt, p.archivedAt, p.assetsJson
         );
@@ -417,10 +446,17 @@ function normalizeWork(input, userId, existing, nowIso) {
     id: String(input.id),
     userId: String(userId),
     jobId: input.jobId || existing?.jobId || '',
+    songIndex: Number(input.songIndex ?? existing?.songIndex ?? 0) || 0,
     title: String(input.title || existing?.title || '未命名作品').slice(0, 120),
     lyrics: String(input.lyrics || existing?.lyrics || '').slice(0, 8000),
     style: input.style || existing?.style || '',
     durationSec: Number(input.durationSec ?? existing?.durationSec ?? 0) || 0,
+    shortDurationSec: Number(input.shortDurationSec ?? existing?.shortDurationSec ?? 0) || 0,
+    shortStartSec: Number(input.shortStartSec ?? existing?.shortStartSec ?? 0) || 0,
+    inputDescription: String(input.inputDescription ?? existing?.inputDescription ?? '').slice(0, 500),
+    moderationStatus: ['approved', 'pending', 'rejected'].includes(input.moderationStatus)
+      ? input.moderationStatus
+      : (existing?.moderationStatus || 'approved'),
     coverUrl: input.coverUrl || existing?.coverUrl || '',
     provider: input.provider || existing?.provider || '',
     // 资产只存元数据 + 路径，音频本体在 public/audio（未来在对象存储桶）

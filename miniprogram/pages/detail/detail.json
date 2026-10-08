@@ -1,5 +1,5 @@
 {
-  "navigationBarTitleText": "作品",
+  "navigationBarTitleText": "专属歌曲",
   "usingComponents": {
     "ai-badge": "/components/ai-badge/ai-badge"
   }

@@ -4,7 +4,7 @@
  * 路由：用 hash 子路径表示，例如 `#/admin`、`#/admin/users`。
  * 不在主 App 的微信模拟器内渲染 —— 这是桌面运维工具，套手机框反而不便。
  *
- * 鉴权：首次进入需输入 ADMIN_TOKEN（存 localStorage）。令牌错/未配置时，
+ * 鉴权：首次进入需输入 ADMIN_TOKEN（仅存 sessionStorage）。令牌错/未配置时，
  * 各页面会显示对应错误并提示重新输入。
  */
 import React, { useEffect, useState } from 'react';
@@ -18,7 +18,7 @@ import {
   Smartphone,
   ShieldAlert,
 } from 'lucide-react';
-import { getAdminToken, setAdminToken } from './adminApi';
+import { getAdminToken, setAdminToken, validateAdminToken } from './adminApi';
 import { Button, Input, Panel } from './ui';
 import { OverviewPage } from './pages/Overview';
 import { UsersPage } from './pages/Users';
@@ -62,9 +62,25 @@ function backToApp() {
 }
 
 export const AdminApp: React.FC = () => {
-  const [token, setToken] = useState<string>(() => getAdminToken());
+  const [authorized, setAuthorized] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [loginError, setLoginError] = useState('');
   const [input, setInput] = useState('');
   const [route, setRoute] = useState<AdminRoute>(() => currentSubRoute());
+
+  useEffect(() => {
+    let active = true;
+    const saved = getAdminToken();
+    if (saved) {
+      setChecking(true);
+      validateAdminToken(saved).then(() => {
+        if (active) setAuthorized(true);
+      }).catch(() => {
+        if (active) { setAdminToken(''); setLoginError('登录已失效，请重新输入管理令牌。'); }
+      }).finally(() => { if (active) setChecking(false); });
+    }
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     const onHash = () => setRoute(currentSubRoute());
@@ -73,12 +89,20 @@ export const AdminApp: React.FC = () => {
   }, []);
 
   // 令牌未设置 → 登录闸
-  if (!token) {
-    const submit = () => {
+  if (!authorized) {
+    const submit = async () => {
       const t = input.trim();
-      if (!t) return;
-      setAdminToken(t);
-      setToken(t);
+      if (!t || checking) return;
+      setChecking(true);
+      setLoginError('');
+      try {
+        await validateAdminToken(t);
+        setAdminToken(t);
+        setAuthorized(true);
+        setInput('');
+      } catch (e) {
+        setLoginError(e instanceof Error ? e.message : '后台暂时无法连接。');
+      } finally { setChecking(false); }
     };
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-900 p-4">
@@ -95,8 +119,9 @@ export const AdminApp: React.FC = () => {
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && submit()}
           />
-          <Button tone="dark" className="w-full mt-3" onClick={submit}>
-            进入后台
+          {loginError && <p role="alert" className="text-xs text-red-600 mt-3">{loginError}</p>}
+          <Button tone="dark" className="w-full mt-3" onClick={submit} disabled={checking || !input.trim()}>
+            {checking ? '正在验证…' : '进入后台'}
           </Button>
           <button
             onClick={() => (backToApp())}
@@ -155,7 +180,7 @@ export const AdminApp: React.FC = () => {
           <button
             onClick={() => {
               setAdminToken('');
-              setToken('');
+              setAuthorized(false);
             }}
             className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-slate-400 hover:bg-slate-800/60 cursor-pointer"
           >

@@ -115,11 +115,12 @@ function updateAcc(d, acc) {
  * 用 INSERT OR IGNORE + changes 判定「本连接是否真的创建了账号」，保证试用流水只发一次，
  * 杜绝并发建档导致试用额度被算两遍（这个 bug 真的出现过）。
  */
-function ensureAccount(d, deviceId) {
+function ensureAccount(d, deviceId, { trialGrant = TRIAL_GRANT } = {}) {
   const id = String(deviceId || 'anonymous').trim() || 'anonymous';
   let row = d.prepare('SELECT * FROM accounts WHERE deviceId=?').get(id);
   if (row) return row;
   const acc = newAccount(id);
+  acc.trialRemaining = Math.max(0, Math.trunc(Number(trialGrant) || 0));
   const res = d.prepare(
     'INSERT OR IGNORE INTO accounts(deviceId,trialRemaining,paidBalance,totalGenerated,createdAt,updatedAt,seeded) VALUES(?,?,?,?,?,?,1)'
   ).run(id, acc.trialRemaining, acc.paidBalance, acc.totalGenerated, acc.createdAt, acc.updatedAt);
@@ -127,9 +128,9 @@ function ensureAccount(d, deviceId) {
   if (res.changes > 0 && row) {
     appendEntry(id, {
       type: ENTRY_TYPE.TRIAL_GRANT,
-      delta: TRIAL_GRANT,
+      delta: acc.trialRemaining,
       bucket: 'trial',
-      balanceAfter: TRIAL_GRANT,
+      balanceAfter: acc.trialRemaining,
       reason: '新人试用额度',
     });
   }
@@ -206,9 +207,9 @@ export function auditBalance(userId) {
 }
 
 /** 读余额（不存在则创建并发放试用） */
-export function getAccount(deviceId) {
+export function getAccount(deviceId, options = {}) {
   const d = db();
-  const acc = fromRow(ensureAccount(d, deviceId));
+  const acc = fromRow(ensureAccount(d, deviceId, options));
   return view(acc);
 }
 
@@ -292,18 +293,30 @@ export function creditPaid(deviceId, amount, reason = '', opts = {}) {
   const d = db();
   const id = String(deviceId || 'anonymous').trim() || 'anonymous';
   const n = Math.max(0, Math.floor(Number(amount) || 0));
+  const ref = String(opts.ref || opts.outTradeNo || '').slice(0, 120);
   const at = new Date().toISOString();
   const lastRecharge = JSON.stringify({ amount: n, reason: String(reason || '').slice(0, 200), at });
   d.exec('BEGIN IMMEDIATE');
   try {
     const acc = fromRow(ensureAccount(d, id));
+    // 支付回调与主动查单可能并发/重试。只要提供了业务订单号，同一用户、
+    // 同一订单的充值就只能入账一次；BEGIN IMMEDIATE 让检查与入账原子化。
+    if (ref) {
+      const duplicate = d.prepare(
+        'SELECT id FROM ledger_entries WHERE userId=? AND type=? AND ref=? LIMIT 1'
+      ).get(id, ENTRY_TYPE.RECHARGE, ref);
+      if (duplicate) {
+        d.exec('COMMIT');
+        return view(acc);
+      }
+    }
     acc.paidBalance += n;
     d.prepare('UPDATE accounts SET paidBalance=?, lastRecharge=?, updatedAt=? WHERE deviceId=?')
       .run(acc.paidBalance, lastRecharge, at, id);
     appendEntry(id, {
       type: ENTRY_TYPE.RECHARGE, delta: n, bucket: 'paid',
       balanceAfter: acc.paidBalance,
-      ref: String(opts.ref || opts.outTradeNo || '').slice(0, 120),
+      ref,
       reason: String(reason || '付费入账').slice(0, 200),
     });
     d.exec('COMMIT');

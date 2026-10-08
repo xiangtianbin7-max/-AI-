@@ -1,6 +1,0 @@
-{
-  "name": "哼两句成歌",
-  "description": "微信小程序：随便录点什么，AI 还你一首完整的歌。包含极简沉浸体验、录音成歌、播放与分享、次数额度与微信支付全流程。",
-  "requestFramePermissions": ["microphone"],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

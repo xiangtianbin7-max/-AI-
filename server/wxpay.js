@@ -21,7 +21,7 @@
 //   2. 金额必须校验（防「付 1 分买 20 次」）；
 //   3. 幂等（同一 out_trade_no 只入账一次，微信会重试回调）。
 
-import { readFileSync, existsSync, mkdirSync, writeFileSync, renameSync } from 'node:fs';
+import { readFileSync, existsSync, mkdirSync, writeFileSync, renameSync, readdirSync } from 'node:fs';
 import { createSign, createVerify, createDecipheriv, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { creditPaid } from './account/ledger.js';
@@ -33,14 +33,18 @@ const CFG = {
   apiv3Key: process.env.WXPAY_APIV3_KEY || '',
   mchSerial: process.env.WXPAY_MCH_SERIAL || '',
   privateKeyPath: process.env.WXPAY_PRIVATE_KEY_PATH || '',
+  // 2024 年后新商户默认使用“微信支付公钥”验签，/v3/certificates 可能返回
+  // RESOURCE_NOT_EXISTS。公钥本身不是商户私钥，但仍由服务器文件统一管理。
+  publicKeyId: process.env.WXPAY_PUBLIC_KEY_ID || '',
+  publicKeyPath: process.env.WXPAY_PUBLIC_KEY_PATH || '',
   notifyUrl: process.env.WXPAY_NOTIFY_URL || '',
 };
 
 const API_BASE = 'https://api.mch.weixin.qq.com';
 
 /** 套餐白名单（与前端 src/services/store.ts 的 ORDER_PACKAGES 一致 —— 后端唯一事实来源） */
-export const PACK_CREDITS = { credits_5_tier1: 5, credits_30_tier2: 30 };
-export const PACK_AMOUNT_FEN = { credits_5_tier1: 1290, credits_30_tier2: 3990 };
+export const PACK_CREDITS = { credits_7_tier1: 7, credits_31_tier2: 31 };
+export const PACK_AMOUNT_FEN = { credits_7_tier1: 1290, credits_31_tier2: 3990 };
 
 /** 是否已配置好密钥（未配置时 /api/wxpay/* 优雅降级，不假装可用） */
 export function isConfigured() {
@@ -51,7 +55,15 @@ export function isConfigured() {
 }
 
 export function getConfig() {
-  return { configured: isConfigured(), mchid: CFG.mchid || null, appid: CFG.appid || null };
+  return {
+    configured: isConfigured(),
+    callbackVerifierConfigured: Boolean(
+      CFG.publicKeyId && CFG.publicKeyPath && existsSync(CFG.publicKeyPath),
+    ),
+    verifierMode: CFG.publicKeyId && CFG.publicKeyPath ? 'public_key' : 'legacy_certificate',
+    mchid: CFG.mchid || null,
+    appid: CFG.appid || null,
+  };
 }
 
 // ---------------------------------------------------------------
@@ -74,7 +86,11 @@ export function decryptAes256Gcm(ciphertextB64, nonce, associatedData = '') {
 
 /** 用微信平台证书公钥验证回调签名。导出供单测。 */
 export function verifyNotifySignature(serialNo, timestamp, nonce, signature, rawBody) {
-  const cert = platformCerts.get(serialNo);
+  let cert = platformCerts.get(serialNo);
+  if (!cert && CFG.publicKeyId && serialNo === CFG.publicKeyId && CFG.publicKeyPath && existsSync(CFG.publicKeyPath)) {
+    cert = { pem: readFileSync(CFG.publicKeyPath, 'utf8'), expireAt: Number.POSITIVE_INFINITY };
+    platformCerts.set(serialNo, cert);
+  }
   if (!cert) return false;
   const message = `${timestamp}\n${nonce}\n${rawBody}\n`;   // 验签的明文串
   const verify = createVerify('RSA-SHA256');
@@ -105,7 +121,15 @@ async function merchantRequest(method, apiPath, body = '') {
 
   const res = await fetch(url, {
     method,
-    headers: { Authorization: auth, 'Content-Type': 'application/json', Accept: 'application/json' },
+    headers: {
+      Authorization: auth,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      // Node 22/undici 默认会发送 `Accept-Language: *`，微信支付 APIv3
+      // 会直接返回 406 PARAM_ERROR（“传入了不支持的Accept-Language”）。
+      // 显式使用微信支持的标准语言标签，统一下单、查单与平台证书下载共用。
+      'Accept-Language': 'zh-CN',
+    },
     body: method === 'POST' && body ? body : undefined,
   });
   const text = await res.text();
@@ -116,6 +140,16 @@ async function merchantRequest(method, apiPath, body = '') {
 /** 下载并缓存微信平台证书（验签回调前需要；证书快到期时自动重取） */
 export async function refreshPlatformCertificates(force = false) {
   if (!isConfigured()) return [];
+  if (CFG.publicKeyId || CFG.publicKeyPath) {
+    if (!CFG.publicKeyId || !CFG.publicKeyPath || !existsSync(CFG.publicKeyPath)) {
+      throw new Error('微信支付公钥配置不完整：需要 WXPAY_PUBLIC_KEY_ID 与有效的 WXPAY_PUBLIC_KEY_PATH');
+    }
+    platformCerts.set(CFG.publicKeyId, {
+      pem: readFileSync(CFG.publicKeyPath, 'utf8'),
+      expireAt: Number.POSITIVE_INFINITY,
+    });
+    return [...platformCerts.values()];
+  }
   const now = Date.now();
   const fresh = platformCerts.size > 0 && [...platformCerts.values()].every((c) => c.expireAt > now + 3600_000);
   if (!force && fresh) return [...platformCerts.values()];
@@ -162,6 +196,52 @@ function findOrder(outTradeNo) {
     }
   }
   return null;
+}
+
+/**
+ * 当前用户的真实微信支付订单。
+ *
+ * 支付订单的权威数据源是 WXPAY_ORDER_DIR 下的原子 JSON 文件；这里按服务端会话
+ * userId（历史字段名 deviceId）过滤，并且只返回订单中心展示所需字段，绝不把
+ * openid、支付签名或微信 transaction_id 暴露给客户端。
+ */
+export function listUserOrders(deviceId, { limit = 100 } = {}) {
+  const owner = String(deviceId || '').trim();
+  if (!owner) return [];
+
+  const dir = path.resolve(process.cwd(), ORDER_DIR);
+  const found = new Map();
+  if (existsSync(dir)) {
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith('.json')) continue;
+      try {
+        const order = JSON.parse(readFileSync(path.join(dir, name), 'utf8'));
+        if (String(order?.deviceId || '') === owner && order?.outTradeNo) {
+          found.set(String(order.outTradeNo), order);
+        }
+      } catch {
+        // 单个历史文件损坏不能拖垮整个订单中心；运维仍可从日志/磁盘单独修复。
+      }
+    }
+  }
+  for (const order of orders.values()) {
+    if (String(order?.deviceId || '') === owner && order?.outTradeNo) {
+      found.set(String(order.outTradeNo), order);
+    }
+  }
+
+  return [...found.values()]
+    .sort((a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0))
+    .slice(0, Math.max(1, Math.min(200, Number(limit) || 100)))
+    .map((order) => ({
+      outTradeNo: String(order.outTradeNo),
+      sku: String(order.sku || ''),
+      credits: Math.max(0, Number(order.credits) || 0),
+      amountFen: Math.max(0, Number(order.amountFen) || 0),
+      status: order.status === 'paid' ? 'credited' : 'pending',
+      createdAt: String(order.createdAt || ''),
+      paidAt: order.paidAt ? String(order.paidAt) : '',
+    }));
 }
 
 // ---------------------------------------------------------------
@@ -364,7 +444,7 @@ export async function handleNotify(headers, rawBody) {
   }
 
   // ★ 真正入账：回调验签通过后，才把额度写进服务端账本（替代内测直通）
-  creditPaid(order.deviceId, order.credits, order.sku);
+  creditPaid(order.deviceId, order.credits, order.sku, { ref: order.outTradeNo });
   order.status = 'paid';
   order.transactionId = plain.transaction_id || '';
   order.paidAt = new Date().toISOString();
@@ -377,6 +457,53 @@ export async function handleNotify(headers, rawBody) {
 export async function queryOrderByOutTradeNo(outTradeNo) {
   const data = await merchantRequest('GET', `/v3/pay/transactions/out-trade-no/${outTradeNo}?mchid=${CFG.mchid}`);
   return data;
+}
+
+/**
+ * 支付面板返回成功后的主动查单入账兜底。
+ * 只有当前登录用户自己的本地订单、微信侧明确 SUCCESS 且金额/商户/应用均一致时才入账。
+ * 与异步回调共用 order.status 幂等门，谁先确认成功谁入账，另一条链路只返回已到账。
+ */
+export async function settleOrderByQuery(outTradeNo, expectedDeviceId, queryFn = queryOrderByOutTradeNo) {
+  const orderNo = String(outTradeNo || '').trim();
+  const owner = String(expectedDeviceId || '').trim();
+  const order = findOrder(orderNo);
+  if (!order) return { ok: false, error: '订单不存在', errorCode: 'ORDER_NOT_FOUND' };
+  if (!owner || order.deviceId !== owner) {
+    return { ok: false, error: '无权查询该订单', errorCode: 'FORBIDDEN' };
+  }
+  if (order.status === 'paid') {
+    return { ok: true, paid: true, credited: false, alreadyCredited: true, credits: order.credits };
+  }
+
+  const data = await queryFn(orderNo);
+  if (data.trade_state !== 'SUCCESS') {
+    return { ok: true, paid: false, credited: false, tradeState: data.trade_state || '' };
+  }
+  if (String(data.out_trade_no || '') !== orderNo) {
+    return { ok: false, error: '微信返回的订单号不一致', errorCode: 'ORDER_MISMATCH' };
+  }
+  if (data.mchid && data.mchid !== CFG.mchid) {
+    return { ok: false, error: '商户号不一致', errorCode: 'MERCHANT_MISMATCH' };
+  }
+  if (data.appid && data.appid !== CFG.appid) {
+    return { ok: false, error: '应用标识不一致', errorCode: 'APPID_MISMATCH' };
+  }
+  if (Number(data.amount?.total) !== Number(order.amountFen)) {
+    return { ok: false, error: '实付金额与订单不符', errorCode: 'AMOUNT_MISMATCH' };
+  }
+
+  // query 请求期间回调可能已经完成，入账前再检查一次幂等状态。
+  const latest = findOrder(orderNo);
+  if (latest?.status === 'paid') {
+    return { ok: true, paid: true, credited: false, alreadyCredited: true, credits: latest.credits };
+  }
+  creditPaid(order.deviceId, order.credits, order.sku, { ref: order.outTradeNo });
+  order.status = 'paid';
+  order.transactionId = data.transaction_id || '';
+  order.paidAt = data.success_time || new Date().toISOString();
+  saveOrder(order);
+  return { ok: true, paid: true, credited: true, credits: order.credits };
 }
 
 // ---------------------------------------------------------------
@@ -397,7 +524,7 @@ export async function exchangeJsCode(code) {
   const res = await fetch(url);
   const data = await res.json();
   if (!data?.openid) throw new Error(`jscode2session 失败：${JSON.stringify(data).slice(0, 200)}`);
-  return { openid: data.openid };
+  return { openid: data.openid, sessionKey: String(data.session_key || '') };
 }
 
 // ---------------------------------------------------------------
@@ -415,4 +542,3 @@ export function _clearForTest() {
 export function _createOrderForTest(order) {
   return saveOrder(order);
 }
-

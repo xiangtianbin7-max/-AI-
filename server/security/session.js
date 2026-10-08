@@ -46,13 +46,28 @@ export function isConfigured() {
 
 /**
  * 鉴权模式：
- *   optional —— 有令牌按令牌，无令牌降级到 deviceId（兼容现有前端，默认）
- *   required —— 无令牌直接 401（前端全部升级后切换）
+ *   optional —— 有令牌按令牌，无令牌降级到 deviceId（仅开发兼容）
+ *   required —— 无令牌直接 401（生产默认）
  *   off      —— 完全不做令牌（纯内调试用）
  */
 export function authMode() {
-  const m = String(process.env.AUTH_MODE || 'optional').trim().toLowerCase();
-  return ['optional', 'required', 'off'].includes(m) ? m : 'optional';
+  const prodDefault = String(process.env.NODE_ENV || '').toLowerCase() === 'production' ? 'required' : 'optional';
+  const m = String(process.env.AUTH_MODE || prodDefault).trim().toLowerCase();
+  return ['optional', 'required', 'off'].includes(m) ? m : prodDefault;
+}
+
+/**
+ * 是否允许“只凭客户端 deviceId”签发会话。
+ * required 模式默认禁止；仅本地/兼容期显式 ALLOW_DEVICE_SESSION=1 才开放。
+ */
+export function canIssueDeviceSession() {
+  if (String(process.env.ALLOW_DEVICE_SESSION || '0') === '1') return true;
+  return authMode() !== 'required';
+}
+
+/** 旧匿名 deviceId 账号是否允许在首次微信登录时并入 openid 账号。生产默认关闭。 */
+export function allowLegacyDeviceMigration() {
+  return String(process.env.ALLOW_LEGACY_DEVICE_MIGRATION || '0') === '1';
 }
 
 function b64url(buf) {
@@ -173,6 +188,8 @@ export function describe() {
     configured: isConfigured(),
     defaultTtlSec: DEFAULT_TTL_SEC,
     version: TOKEN_VERSION,
+    deviceSessionAllowed: canIssueDeviceSession(),
+    legacyDeviceMigrationAllowed: allowLegacyDeviceMigration(),
   };
 }
 

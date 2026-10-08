@@ -2,10 +2,14 @@
 // 启动：node server.js   （先 cp .env.example .env 并填好密钥）
 import 'dotenv/config';
 import express from 'express';
+import { createMiniProgramCodeService } from './server/miniprogramCode.js';
+import { wechatAccessToken } from './server/safety/moderation.js';
 import { unlink } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { startPipeline, getJob, getTranscodeInfo, peekJob, getProviderInfo, getPersistenceInfo } from './server/pipeline.js';
-import { isFfmpegUsable } from './server/utils/transcode.js';
+import { isFfmpegUsable, toWav16k } from './server/utils/transcode.js';
 import { ensureFormat, mimeForFormat, publicAudioToFs } from './server/utils/derive.js';
+import { renderShareVideo } from './server/utils/shareVideo.js';
 // 音频清理：WAV 是「点下载时按需生成」的无压缩产物（短歌一份 11.5MB），
 // 用完就该清。作品的 m4a/mp3 属于用户资产，本模块永不触碰。详见 server/utils/audioCleanup.js
 import { sweepAudio, statAudioDir } from './server/utils/audioCleanup.js';
@@ -14,6 +18,7 @@ import { sweepAudio, statAudioDir } from './server/utils/audioCleanup.js';
 import {
   DEFAULT_RETENTION_DAYS,
   getUsageByUser,
+  getWork,
   getWorkStats,
   listWorks,
   removeWork,
@@ -24,7 +29,9 @@ import {
   upsertWork,
   upsertWorks,
 } from './server/store/workStore.js';
-// R3：风控与限流 —— 上游按次计费（¥0.36/次），被刷即纯亏损。详见 server/security/rateLimit.js
+import { loadJobs } from './server/store/jobStore.js';
+import { missingWorksFromJobs } from './server/store/jobWorkBackfill.js';
+// R3：风控与限流 —— Suno 当前约 ¥0.40/请求（固定 A/B 两首），被刷即纯亏损。详见 server/security/rateLimit.js
 import {
   clientIp,
   getRiskInfo,
@@ -40,7 +47,15 @@ import {
   issueToken,
   resolveRequestIdentity,
   verifyToken,
+  canIssueDeviceSession,
+  allowLegacyDeviceMigration,
 } from './server/security/session.js';
+import { issueAnalysisTicket, verifyAnalysisTicket } from './server/security/analysisTicket.js';
+import {
+  issueShareToken,
+  verifyShareToken,
+  shareTokenFromRequest,
+} from './server/security/shareToken.js';
 // S0 · 幂等键：连点两次 / 超时重试不该扣两次钱（详见 server/store/idempotencyStore.js）
 import { abandon as abandonIdem, claim as claimIdem, finish as finishIdem, stats as idemStats } from './server/store/idempotencyStore.js';
 // S0 · 两阶段上传：音频先上传拿 audioId，生成请求体从几 MB 降到几十字节
@@ -54,6 +69,7 @@ import {
 // 内容安全：深度合成类目硬要求「输入 + 输出双向检测」与「违法不良信息处置机制」
 import {
   REPORT_REASONS,
+  checkMedia,
   checkText,
   getSafetyInfo,
   readAudit,
@@ -69,10 +85,23 @@ import {
   handleNotify,
   isConfigured as isWxpayConfigured,
   getConfig as getWxpayConfig,
-  queryOrderByOutTradeNo,
+  settleOrderByQuery,
+  listUserOrders as listWxpayUserOrders,
   exchangeJsCode,
   isLoginConfigured,
 } from './server/wxpay.js';
+import {
+  VIRTUAL_PACKS,
+  createVirtualPayParams,
+  getVirtualPayConfig,
+  isVirtualPayConfigured,
+  notifyVirtualGoodsProvided,
+  parseVirtualPayCallback,
+  queryVirtualPayOrder,
+  verifyVirtualPayCallbackSignature,
+  virtualCallbackResponse,
+  virtualProductIdForSku,
+} from './server/virtualpay.js';
 // 对象存储适配层：音频从本地盘迁到 COS 桶，业务代码零改动（详见 server/store/objectStore.js）
 import { deleteObject, describe as describeStorage, publicPathToKey } from './server/store/objectStore.js';
 // P1 · 用户体系：设备 → 账号收敛 + 换设备合并（详见 server/store/userStore.js）
@@ -90,8 +119,10 @@ import {
 // P1 · 订单 / 资产 / 流水：财务对账与容量统计的地基
 import {
   createOrder,
+  getOrder,
   getOrderStats,
   listOrders,
+  makeOutTradeNo,
   markCredited,
   markPaid,
   sweepStaleOrders,
@@ -99,13 +130,15 @@ import {
 import {
   getAssetStats,
   getUsageByUser as getAssetUsageByUser,
+  listByWork as listAssetsByWork,
   reconcile,
   register as registerAsset,
   unregister as unregisterAsset,
 } from './server/store/assetStore.js';
 import { appendEntry, auditBalance, listEntries, transferAll } from './server/account/ledger.js';
 // S1 · 上游成本埋点 + 日成本熔断（让"真实毛利"可计算，且上游失控不纯亏损）
-import { isOverDailyLimit, getDailyLimitFen } from './server/store/costStore.js';
+import { isOverDailyLimit, getDailyLimitFen, recordCost, TEXT_MODEL_COST_FEN } from './server/store/costStore.js';
+import { analyzeAudio } from './server/providers/audio.js';
 // S1 · 结构化日志（替代散落的 console.error / console.warn）
 import { error as logError, warn as logWarn, info as logInfo } from './server/utils/logger.js';
 // 后台 API 注册表：可增删改查、可一键启停接口
@@ -124,26 +157,68 @@ import {
 import { versionAlias } from './server/apiVersion.js';
 
 const app = express();
+// 虚拟支付发货推送可能使用 XML。必须在 express.json 之前保留原始报文，
+// 且只对 XML Content-Type 生效，不影响上传、JSON API 或静态资源。
+app.use(
+  express.raw({
+    type: ['text/xml', 'application/xml'],
+    limit: '256kb',
+    verify: (req, _res, buf) => {
+      req.rawBody = buf;
+    },
+  }),
+);
 // 微信支付回调验签需要「原始报文」：用 verify 把原始字节存到 req.rawBody，
 // 既能正常解析 JSON，又不丢失验签用的原始串（签名是对原始字节算的）。
 app.use(
   express.json({
-    limit: '25mb', // 5–15s 音频转 base64 也远小于此
+    limit: '25mb', // 5–30s 音频转 base64 也远小于此
     verify: (req, _res, buf) => {
       req.rawBody = buf;
     },
   }),
 );
 
-// 转存下来的音频对外提供（前端 <audio> 直接播 /audio/xxx.mp3）
-app.use(express.static('public', { maxAge: '1h' }));
+// 转存资产保持旧链接兼容，但明确作为“不可枚举的只读能力 URL”：
+ // 不提供目录列表、不允许搜索引擎索引/归档；新 jobId 使用 crypto.randomUUID。
+app.use(
+  express.static('public', {
+    maxAge: '1h',
+    dotfiles: 'deny',
+    index: false,
+    setHeaders: (res, filePath) => {
+      if (/[/\\]audio[/\\]/i.test(String(filePath || ''))) {
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+      }
+    },
+  }),
+);
 
-// 开发期跨域（前端可能跑在 3000/4173）。生产建议由 vite 代理或同源部署，可删掉此段。
+// CORS：开发环境允许任意来源；生产默认只允许同源。
+// 如确实有独立 Web 前端域名，显式设置 CORS_ORIGINS=https://a.example.com,https://b.example.com。
+// 微信小程序的 wx.request 不依赖浏览器 CORS，因此生产无需为了小程序开放 "*"。
+const IS_PROD = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+const CORS_ORIGINS = new Set(
+  String(process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+);
 app.use((req, res, next) => {
-  res.header('Access-Control-Allow-Origin', '*');
-  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  const origin = String(req.get('Origin') || '');
+  if (!IS_PROD) {
+    res.header('Access-Control-Allow-Origin', '*');
+  } else if (origin && CORS_ORIGINS.has(origin)) {
+    res.header('Access-Control-Allow-Origin', origin);
+    res.header('Vary', 'Origin');
+  }
+  res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Admin-Token');
   res.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  if (req.method === 'OPTIONS') {
+    if (IS_PROD && origin && !CORS_ORIGINS.has(origin)) return res.sendStatus(403);
+    return res.sendStatus(204);
+  }
   next();
 });
 
@@ -208,7 +283,7 @@ async function userIdOf(req, res) {
 
 // 下载允许的音频格式。⚠️ R11：WAV 只对短歌版开放
 //   WAV 是未压缩 PCM，3 分钟约 30MB，移动端（尤其微信内）下载体验极差；
-//   短歌 60–90s 约 10–15MB，仍在可接受范围。完整版一律给 MP3。
+//   高光分享版通常 15–28s，WAV 体积明显更小。完整版一律给 MP3。
 const AUDIO_FORMATS = ['mp3', 'wav', 'm4a'];
 /** 允许下载 WAV 的版本 */
 const WAV_ALLOWED_VARIANTS = ['short'];
@@ -226,22 +301,41 @@ app.get('/api/v1/health', async (req, res) => {
     models: {
       lyrics: process.env.DEEPSEEK_MODEL || 'deepseek-v4.1-flash',
       audio: process.env.QWEN_OMNI_MODEL || 'qwen3.8-omni-flash',
-      suno: process.env.SUNO_MODEL || 'chirp-hawk',
-      mureka: process.env.MUREKA_MODEL || 'V7.6',
+      suno: process.env.SUNO_MODEL || 'chirp-hawk-wild',
+      mureka: process.env.MUREKA_MODEL || 'mureka-7.6',
     },
     // 出歌模型路由：SONG_PROVIDER 决定主模型，SONG_PROVIDER_FALLBACK 决定兜底
     songModel: getProviderInfo(),
-    // 内容安全策略：完成检测的输入/输出双向覆盖 + 能力缺口如实暴露
-    safety: getSafetyInfo(),
-    // R2：任务持久化状态（落盘目录 / 活跃任务数 / 重启恢复结果）
-    persistence: getPersistenceInfo(),
-    // R3：风控限流参数（阈值可运维调，勿把业务配额混进来）
-    risk: getRiskInfo(),
-    ffmpeg: { usable: ffmpegOk, source: getTranscodeInfo().source },
+    payment: {
+      wechat: { configured: isWxpayConfigured() },
+    },
+    storage: (() => {
+      const s = describeStorage();
+      return { driver: s.driver, configured: s.configured };
+    })(),
+    // 公共 health 只暴露能力状态；详细规则/目录/阈值只在 Admin 接口查看。
+    safety: (() => {
+      const s = getSafetyInfo();
+      return {
+        enabled: Boolean(s.enabled),
+        provider: s.provider,
+        wechatConfigured: Boolean(s.remote?.wechat?.configured),
+      };
+    })(),
+    persistence: (() => {
+      const p = getPersistenceInfo();
+      return {
+        enabled: Boolean(p.enabled),
+        workerMode: p.worker?.mode || 'inline',
+        runsJobs: Boolean(p.worker?.runsJobs),
+      };
+    })(),
+    risk: { enabled: Boolean(getRiskInfo().enabled) },
+    ffmpeg: { usable: ffmpegOk },
     duration: {
       full: [150, 210],
       fullDefault: 180,
-      short: [60, 90],
+      short: [15, 28],
       policy: 'per-call billing → always render a full-length song, then trim a short cut locally',
       // R9：时长靠「BPM → 歌词字数预算」控住（见 server/utils/lengthModel.js）
       lyricLengthModel: {
@@ -260,7 +354,7 @@ app.get('/api/v1/health', async (req, res) => {
       // R11：WAV 只给短歌版（整曲约 30MB，移动端体验差）
       wavPolicy: {
         allowedVariants: WAV_ALLOWED_VARIANTS,
-        reason: '整曲 WAV 约 30MB；短歌 60–90s 约 10–15MB',
+        reason: '整曲 WAV 约 30MB；高光分享版通常 15–28s，体积明显更小',
       },
     },
   });
@@ -328,7 +422,7 @@ app.post('/api/v1/report', (req, res) => {
 // 内容安全 · 审计与举报留痕（排查/监管备查用）
 // 生产可通过 CONTENT_SAFETY_EXPOSE_AUDIT=0 关闭，避免把运营数据暴露给公网
 app.get('/api/v1/safety/audit', (req, res) => {
-  if (String(process.env.CONTENT_SAFETY_EXPOSE_AUDIT || '1') === '0') {
+  if (String(process.env.CONTENT_SAFETY_EXPOSE_AUDIT ?? (IS_PROD ? '0' : '1')) === '0') {
     return res.status(404).json({ error: 'not found' });
   }
   const limit = Number(req.query.limit) || 50;
@@ -337,7 +431,7 @@ app.get('/api/v1/safety/audit', (req, res) => {
 
 // R3 · 风控留痕（谁在什么时候被限流/判定异常，排查刷量用）
 app.get('/api/v1/risk/log', async (req, res) => {
-  if (String(process.env.CONTENT_SAFETY_EXPOSE_AUDIT || '1') === '0') {
+  if (String(process.env.CONTENT_SAFETY_EXPOSE_AUDIT ?? (IS_PROD ? '0' : '1')) === '0') {
     return res.status(404).json({ error: 'not found' });
   }
   const limit = Number(req.query.limit) || 100;
@@ -351,6 +445,29 @@ app.get('/api/v1/account', async (req, res) => {
   res.json({ ...getAccount(owner), userId: owner });
 });
 
+// MV 署名资料。微信出于隐私规则不再允许后台静默读取昵称，用户需在小程序
+// nickname 输入框点选一次；随后服务端保存，后续生成封面/MV自动沿用且无需重新登录。
+app.get('/api/v1/profile', async (req, res) => {
+  const owner = await userIdOf(req, res);
+  if (!owner) return;
+  const user = await getUser(owner);
+  res.json({ ok: true, nickname: String(user?.nickname || ''), avatarUrl: String(user?.avatarUrl || '') });
+});
+
+app.patch('/api/v1/profile', async (req, res) => {
+  const owner = await userIdOf(req, res);
+  if (!owner) return;
+  const nickname = String(req.body?.nickname || '')
+    .replace(/^@+/, '')
+    .replace(/[\r\n\t]/g, ' ')
+    .trim()
+    .slice(0, 24);
+  if (!nickname) return res.status(400).json({ error: '昵称不能为空', errorCode: 'BAD_NICKNAME' });
+  const result = await updateUser(owner, { nickname });
+  if (!result.ok) return res.status(500).json({ error: result.error || '昵称保存失败' });
+  res.json({ ok: true, nickname: result.user.nickname });
+});
+
 /**
  * 用户消费清单（账单）：每一笔额度变动都可追溯，ref 能跳回对应作品。
  * 这是投诉举证时最需要的一条链 —— 用户说"我明明还有次数"，得能拿出流水。
@@ -362,31 +479,45 @@ app.get('/api/v1/account/entries', async (req, res) => {
   res.json({ ok: true, entries: listEntries(owner, { limit }), audit: auditBalance(owner) });
 });
 
-// P0 · 付费入账（MVP 内测直通，仅接受白名单 SKU）。
-// ⚠️⚠️ 上线前必须替换为「微信支付回调 + 验签」，由服务端在支付成功后入账；
-//        否则任何客户端都能伪造「我付了钱」给自己充值，扣减服务端化也挡不住入账被刷。
+// 内测人工入账通道：正式环境默认关闭，避免客户端伪造充值。
+// 只有显式设置 ALLOW_INTERNAL_CREDIT=1 时才开放，且套餐与真实支付保持同一白名单。
 app.post('/api/v1/account/credit', async (req, res) => {
+  if (String(process.env.ALLOW_INTERNAL_CREDIT || '0') !== '1') {
+    return res.status(404).json({ error: '接口未开放', errorCode: 'NOT_AVAILABLE' });
+  }
   const owner = await userIdOf(req, res);
   if (!owner) return;
   const { sku } = req.body || {};
-  const PACK_CREDITS = { credits_5_tier1: 5, credits_30_tier2: 30 };
-  const credits = PACK_CREDITS[sku];
-  if (!credits) return res.status(400).json({ error: '未知套餐', errorCode: 'BAD_SKU' });
+  const PACKS = {
+    credits_7_tier1: { credits: 7, amountFen: 1290 },
+    credits_31_tier2: { credits: 31, amountFen: 3990 },
+  };
+  const pack = PACKS[sku];
+  if (!pack) return res.status(400).json({ error: '未知套餐', errorCode: 'BAD_SKU' });
 
-  // 内测直通也走订单：留下收款侧的痕迹，将来真支付只需换入账来源，账单格式不变
-  const order = await createOrder({ userId: owner, sku, amountFen: sku === 'credits_30_tier2' ? 3990 : 1290, credits, channel: 'internal' });
+  const order = await createOrder({
+    userId: owner,
+    sku,
+    amountFen: pack.amountFen,
+    credits: pack.credits,
+    channel: 'internal',
+  });
   if (order.ok) {
     await markPaid(order.order.outTradeNo, { amountFen: order.order.amountFen });
     await markCredited(order.order.outTradeNo);
   }
-  res.json(creditPaid(owner, credits, sku, { ref: order.order?.outTradeNo || '' }));
+  res.json(creditPaid(owner, pack.credits, sku, { ref: order.order?.outTradeNo || '' }));
 });
 
-// P0 · MV 消耗 1 次创作额度（服务端原子扣减，堵白拿）
+// 历史兼容：旧版曾让 MV 额外扣 1 次。新版已明确“分享视频不扣创作次数”，
+ // 因此生产环境默认关闭。只有自动化测试/数据修复场景显式 ALLOW_INTERNAL_CONSUME=1 才开放。
 app.post('/api/v1/account/consume', async (req, res) => {
+  if (String(process.env.ALLOW_INTERNAL_CONSUME || '0') !== '1') {
+    return res.status(404).json({ error: '接口未开放', errorCode: 'NOT_AVAILABLE' });
+  }
   const owner = await userIdOf(req, res);
   if (!owner) return;
-  const r = reserveGeneration(owner, { ref: String(req.body?.ref || 'mv') });
+  const r = reserveGeneration(owner, { ref: String(req.body?.ref || 'internal') });
   if (!r.ok) {
     return res.status(402).json({ error: '创作额度不足', errorCode: 'INSUFFICIENT_CREDITS', remaining: r.account.remaining });
   }
@@ -416,11 +547,24 @@ app.post('/api/v1/wx/login', async (req, res) => {
 //    —— 改一下就能读别人的作品、花别人的额度。令牌由服务端 HMAC 签名，客户端造不出来。
 // 换到票之后，前端一律用 `Authorization: Bearer <token>`，身份不再出现在 URL 里
 //    （顺带解决身份被 Nginx 访问日志明文记录的问题）。
+const getMiniProgramCode = createMiniProgramCodeService({ getToken: wechatAccessToken });
+app.get('/api/v1/miniprogram/code', async (_req, res) => {
+  try {
+    const code = await getMiniProgramCode();
+    res.set('Cache-Control', 'public, max-age=86400');
+    res.type(code.contentType).send(code.bytes);
+  } catch {
+    res.set('Cache-Control', 'no-store');
+    res.status(503).json({ error: '小程序码暂不可用，请在微信中搜索哼两句成歌', errorCode: 'MINIPROGRAM_CODE_UNAVAILABLE' });
+  }
+});
+
 app.post('/api/v1/session', cheapGuard('session'), async (req, res) => {
   try {
-    const { deviceId, code } = req.body || {};
+    const { deviceId, code, channel } = req.body || {};
     let userId = '';
     const did = String(deviceId || '').trim();
+    const ch = String(channel || '').trim().toLowerCase();
 
     // 小程序路径：code → openid → 已绑定的账号（没有就新建）
     if (code) {
@@ -432,24 +576,50 @@ app.post('/api/v1/session', cheapGuard('session'), async (req, res) => {
 
       let bound = await findByIdentity('openid', openid);
       if (!bound) {
-        // 首次登录：若带了 deviceId，把匿名期的作品与额度并入这个账号（合并幂等）
-        const seed = did ? await resolveUserId(did) : { ok: false };
-        if (seed.ok) {
-          await bindIdentity(seed.userId, { kind: 'openid', value: openid });
-          bound = await findByIdentity('openid', openid);
-        } else {
+        // 生产默认不信任客户端 deviceId 来认领历史账号。
+        // 只有一次性迁移窗口显式开启时，才允许把旧匿名账号并入微信身份。
+        if (did && allowLegacyDeviceMigration()) {
+          const seed = await resolveUserId(did);
+          if (seed.ok) {
+            await bindIdentity(seed.userId, { openid });
+            bound = await findByIdentity('openid', openid);
+          }
+        }
+        if (!bound) {
           const fresh = await resolveUserId(`wx_${openid}`);
           if (fresh.ok) {
-            await bindIdentity(fresh.userId, { kind: 'openid', value: openid });
+            await bindIdentity(fresh.userId, { openid });
             bound = await findByIdentity('openid', openid);
           }
         }
       }
-      userId = bound?.userId || '';
+      // findByIdentity() 的契约返回 userId 字符串，不是用户对象。
+      // 旧写法读取 bound.userId 会把已经成功绑定的微信身份再次判成“未登录”，
+      // 导致 /session 在 required 模式下错误返回 WECHAT_LOGIN_REQUIRED。
+      userId = typeof bound === 'string' ? bound.trim() : String(bound?.userId || '').trim();
     }
 
-    // H5 / 降级路径：deviceId → 账号
+    // 网页正式环境：允许服务端生成匿名账号，但绝不接受客户端指定 userId。
+    // 这是一个“新匿名用户”入口，不是 deviceId 恢复入口，因此不存在猜到别人的 deviceId 就接管账号的问题。
+    // 清缓存/丢失 token 后会成为新的匿名账号；跨设备恢复留给后续微信扫码/账号绑定。
+    if (!userId && ch === 'web') {
+      const anonKey = `web_${randomUUID()}`;
+      const fresh = await resolveUserId(anonKey);
+      if (!fresh.ok) return res.status(500).json({ error: fresh.error || '匿名账号创建失败' });
+      userId = fresh.userId;
+      // Anonymous web sessions do not prove a unique person. Do not grant a
+      // new free generation each time the browser token is discarded.
+      getAccount(userId, { trialGrant: 0 });
+    }
+
+    // 开发/兼容期才允许 deviceId 匿名签票。required 生产模式默认必须来自真实微信 code。
     if (!userId) {
+      if (!canIssueDeviceSession()) {
+        return res.status(401).json({
+          error: '正式环境需要微信登录后建立会话',
+          errorCode: 'WECHAT_LOGIN_REQUIRED',
+        });
+      }
       if (!did) return res.status(400).json({ error: '缺少 deviceId 或 code', errorCode: 'BAD_REQUEST' });
       if (did.length > 120) return res.status(400).json({ error: 'deviceId 过长', errorCode: 'BAD_REQUEST' });
       const r = await resolveUserId(did);
@@ -491,9 +661,345 @@ app.post('/api/v1/upload', cheapGuard('session'), express.raw({ type: () => true
   }
 });
 
+// 录音完成后的真实声音预分析：给三个实体旋钮提供“AI推荐落点”。
+//
+// 这一步会真实调用一次 Qwen Omni，但返回一个绑定“用户 + 原始音频哈希”的服务端签名票据。
+// 用户随后点“生成”时，/api/v1/generate 校验票据后直接复用分析结果，避免重复调用 Qwen。
+// 失败时前端可以退回“随机灵感”，不影响正式生成链路。
+app.post('/api/v1/audio/analyze', async (req, res) => {
+  try {
+    const gate = guardCheap(clientIp(req), {
+      limit: Number(process.env.RISK_AUDIO_ANALYZE_PER_MIN) || 12,
+      rule: 'audio-analyze',
+    });
+    if (!gate.allowed) {
+      res.setHeader('Retry-After', String(gate.retryAfterSec));
+      return res.status(429).json({
+        error: gate.message,
+        errorCode: gate.code,
+        retryAfterSec: gate.retryAfterSec,
+      });
+    }
+
+    if (isOverDailyLimit(getDailyLimitFen())) {
+      return res.status(429).json({
+        error: '今日上游成本已达安全上限，暂不进行声音预分析；仍可直接生成',
+        errorCode: 'DAILY_COST_LIMIT_EXCEEDED',
+      });
+    }
+
+    const { audio, audioId, mimeType, deviceId, userId } = req.body || {};
+    if (!audio && !audioId) {
+      return res.status(400).json({ error: 'audio(base64) 或 audioId 不能为空', errorCode: 'BAD_REQUEST' });
+    }
+
+    const ident = resolveRequestIdentity(req);
+    if (ident.via === 'none') {
+      return res.status(401).json({
+        error: '需要登录凭据',
+        errorCode: 'UNAUTHORIZED',
+        reason: ident.reason || 'missing_token',
+      });
+    }
+
+    let ownerId = '';
+    if (ident.via === 'token') {
+      ownerId = ident.userId;
+    } else {
+      const did = String(deviceId || userId || '').trim();
+      const resolved = await resolveUserId(did);
+      ownerId = resolved.ok ? resolved.userId : String(userId || deviceId || 'anonymous');
+    }
+
+    let buffer;
+    let actualMime = mimeType || 'audio/webm';
+    if (audioId && !audio) {
+      const up = await readUpload(audioId);
+      if (!up.ok) {
+        return res.status(400).json({ error: up.error, errorCode: 'BAD_UPLOAD', reason: up.reason });
+      }
+      buffer = up.bytes;
+      actualMime = up.meta?.mimeType || actualMime;
+    } else {
+      buffer = Buffer.from(String(audio), 'base64');
+    }
+    if (!buffer?.length) {
+      return res.status(400).json({ error: '音频为空', errorCode: 'BAD_AUDIO' });
+    }
+
+    const inputMedia = await checkMedia({
+      buffer,
+      mimeType: actualMime,
+      kind: 'audio',
+      scene: 'input:audio:preflight',
+    });
+    if (inputMedia.action === 'block') {
+      return res.status(400).json({
+        error: '上传的音频未通过内容检测，请更换素材后重试',
+        errorCode: 'INPUT_AUDIO_BLOCKED',
+      });
+    }
+
+    const { buffer: wav, format } = await toWav16k(buffer, actualMime);
+    const startedAt = Date.now();
+    const analysis = await analyzeAudio({ base64: wav.toString('base64'), format });
+    recordCost({
+      provider: 'qwen-omni',
+      action: 'audio_preanalyze',
+      amountFen: TEXT_MODEL_COST_FEN,
+      userId: ownerId,
+      latencyMs: Date.now() - startedAt,
+      ok: true,
+    });
+
+    const analysisTicket = issueAnalysisTicket({
+      analysis,
+      audioBuffer: buffer,
+      userId: ownerId,
+    });
+
+    return res.json({
+      ok: true,
+      analysis,
+      analysisTicket,
+      moderationStatus: inputMedia.action === 'review' ? 'pending' : 'approved',
+    });
+  } catch (e) {
+    logWarn('[audio/analyze]', e?.message || String(e));
+    return res.status(502).json({
+      error: '声音分析暂时不可用，可继续使用随机灵感或直接生成',
+      errorCode: 'AUDIO_ANALYSIS_FAILED',
+    });
+  }
+});
+
+async function settleVirtualPurchase(order, { amountFen, transactionId = '' } = {}) {
+  const paid = await markPaid(order.outTradeNo, {
+    transactionId,
+    amountFen: Number(amountFen),
+  });
+  if (!paid.ok) return paid;
+
+  // creditPaid 以 outTradeNo 做原子幂等。即使“回调”和“主动查单”并发，
+  // 或进程在入账后、订单标记前重启，也不会重复增加额度。
+  creditPaid(order.userId, order.credits, order.sku, { ref: order.outTradeNo });
+  const credited = await markCredited(order.outTradeNo);
+  return { ok: credited.ok, order: credited.order || paid.order, dedup: paid.dedup || credited.dedup };
+}
+
+function sendVirtualCallbackResult(res, format, ok, message, status = ok ? 200 : 400) {
+  const reply = virtualCallbackResponse(format, ok, message);
+  return res.status(status).type(reply.type).send(reply.body);
+}
+
+// 微信配置发货推送 URL 时的明文 Token 校验。
+app.get('/api/v1/virtualpay/notify', (req, res) => {
+  const verified = verifyVirtualPayCallbackSignature({
+    signature: req.query.signature,
+    timestamp: req.query.timestamp,
+    nonce: req.query.nonce,
+  });
+  if (!verified) return res.status(403).send('invalid signature');
+  return res.status(200).send(String(req.query.echostr || 'success'));
+});
+
+// 微信虚拟支付 · 道具发货推送。只有服务端推送验签通过后才给额度，
+// 前端 requestVirtualPayment success 只负责触发查单，绝不直接发货。
+app.post('/api/v1/virtualpay/notify', async (req, res) => {
+  let format = 'xml';
+  try {
+    const verified = verifyVirtualPayCallbackSignature({
+      signature: req.query.signature,
+      timestamp: req.query.timestamp,
+      nonce: req.query.nonce,
+    });
+    if (!verified) return sendVirtualCallbackResult(res, format, false, 'invalid signature', 403);
+
+    const raw = req.rawBody || (Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0));
+    const notice = parseVirtualPayCallback(raw, req.body);
+    format = notice.format;
+    if (notice.event !== 'xpay_goods_deliver_notify') {
+      return sendVirtualCallbackResult(res, format, false, 'unsupported event');
+    }
+    const config = getVirtualPayConfig();
+    if (!Number.isFinite(notice.env) || notice.env !== config.env) {
+      return sendVirtualCallbackResult(res, format, false, 'environment mismatch');
+    }
+    const order = await getOrder(notice.outTradeNo);
+    if (!order || order.channel !== 'wx_virtual_goods') {
+      return sendVirtualCallbackResult(res, format, false, 'order not found');
+    }
+    const user = await getUser(order.userId);
+    const expectedOpenid = String(user?.identities?.openid || '');
+    if (!expectedOpenid || expectedOpenid !== notice.openid) {
+      return sendVirtualCallbackResult(res, format, false, 'openid mismatch');
+    }
+    if (virtualProductIdForSku(order.sku) !== notice.productId || notice.quantity !== 1) {
+      return sendVirtualCallbackResult(res, format, false, 'goods mismatch');
+    }
+    if (notice.origPrice !== order.amountFen || notice.actualPrice !== order.amountFen) {
+      return sendVirtualCallbackResult(res, format, false, 'amount mismatch');
+    }
+
+    const settled = await settleVirtualPurchase(order, {
+      amountFen: notice.actualPrice,
+      transactionId: notice.transactionId || notice.wxOrderId,
+    });
+    if (!settled.ok) {
+      return sendVirtualCallbackResult(res, format, false, settled.error || 'credit failed');
+    }
+    return sendVirtualCallbackResult(res, format, true, 'success');
+  } catch (e) {
+    logError('[virtualpay/notify]', e);
+    return sendVirtualCallbackResult(res, format, false, 'internal error', 500);
+  }
+});
+
+// 微信小程序虚拟支付 · 能力状态。
+// 默认关闭；只有道具、签名和发货回调全部联调完成后，服务器才设置
+// WX_VIRTUAL_PAY_ENABLED=1，防止用户付款后不到账。
+app.get('/api/v1/virtualpay/status', (req, res) => {
+  res.json(getVirtualPayConfig());
+});
+
+// 微信小程序虚拟支付 · 创建道具直购订单并生成前端签名参数。
+// code 必须由本次点击购买时重新调用 wx.login() 获取；session_key 只在服务器
+// 内参与 HMAC，既不保存到订单，也不返回客户端。
+app.post('/api/v1/virtualpay/order', async (req, res) => {
+  try {
+    if (!isVirtualPayConfigured()) {
+      return res.status(503).json({
+        error: '微信虚拟支付尚未完成配置或回调联调',
+        errorCode: 'VIRTUAL_PAY_NOT_CONFIGURED',
+      });
+    }
+    const ident = resolveRequestIdentity(req);
+    if (ident.via !== 'token' || !ident.userId) {
+      return res.status(401).json({ error: '请先完成微信登录', errorCode: 'UNAUTHORIZED' });
+    }
+    const sku = String(req.body?.sku || '').trim();
+    const code = String(req.body?.code || '').trim();
+    const pack = VIRTUAL_PACKS[sku];
+    if (!pack) return res.status(400).json({ error: '未知套餐', errorCode: 'BAD_SKU' });
+    if (!code) return res.status(400).json({ error: '缺少本次支付登录 code', errorCode: 'BAD_REQUEST' });
+
+    const login = await exchangeJsCode(code);
+    if (!login.sessionKey) {
+      return res.status(409).json({ error: '微信登录态缺少 session_key，请重试', errorCode: 'WX_SESSION_KEY_MISSING' });
+    }
+    const user = await getUser(ident.userId);
+    const boundOpenid = String(user?.identities?.openid || '').trim();
+    if (!boundOpenid || boundOpenid !== String(login.openid || '').trim()) {
+      return res.status(403).json({ error: '本次微信登录用户与当前账号不一致', errorCode: 'OPENID_MISMATCH' });
+    }
+
+    const outTradeNo = makeOutTradeNo('VP');
+    const created = await createOrder({
+      outTradeNo,
+      userId: ident.userId,
+      sku,
+      amountFen: pack.amountFen,
+      credits: pack.credits,
+      channel: 'wx_virtual_goods',
+    });
+    if (!created.ok) {
+      return res.status(500).json({ error: created.error || '创建虚拟支付订单失败', errorCode: 'ORDER_CREATE_FAILED' });
+    }
+    const signed = createVirtualPayParams({
+      sku,
+      sessionKey: login.sessionKey,
+      outTradeNo,
+      // attach 只放业务订单号，不放用户身份或任何密钥。
+      attach: outTradeNo,
+    });
+    res.status(201).json(signed);
+  } catch (e) {
+    logError('[virtualpay/order]', e);
+    res.status(502).json({ error: String(e?.message || e), errorCode: 'VIRTUAL_PAY_ORDER_FAILED' });
+  }
+});
+
+// 支付面板返回后主动查单。回调延迟/丢失时，只在微信明确返回“已支付”后
+// 幂等入账，并主动通知平台已经发货，让用户无需退出或重新登录。
+app.get('/api/v1/virtualpay/query/:outTradeNo', async (req, res) => {
+  try {
+    if (!isVirtualPayConfigured()) {
+      return res.status(503).json({ error: '微信虚拟支付尚未启用', errorCode: 'VIRTUAL_PAY_NOT_CONFIGURED' });
+    }
+    const owner = await userIdOf(req, res);
+    if (!owner) return;
+    const outTradeNo = String(req.params.outTradeNo || '').trim();
+    const order = await getOrder(outTradeNo);
+    if (!order) return res.status(404).json({ error: '订单不存在', errorCode: 'ORDER_NOT_FOUND' });
+    if (order.userId !== owner) return res.status(403).json({ error: '无权查询该订单', errorCode: 'FORBIDDEN' });
+    if (order.channel !== 'wx_virtual_goods') {
+      return res.status(409).json({ error: '订单类型不符', errorCode: 'ORDER_CHANNEL_MISMATCH' });
+    }
+    if (order.credited) {
+      return res.json({ ok: true, paid: true, credited: true, credits: order.credits, outTradeNo });
+    }
+
+    const user = await getUser(owner);
+    const openid = String(user?.identities?.openid || '');
+    if (!openid) return res.status(409).json({ error: '当前账号未绑定微信身份', errorCode: 'OPENID_MISSING' });
+    const result = await queryVirtualPayOrder({ openid, outTradeNo });
+    const remote = result?.order || {};
+    const status = Number(remote.status);
+    if (![2, 3, 4].includes(status)) {
+      return res.json({ ok: true, paid: false, credited: false, status, outTradeNo });
+    }
+    if (String(remote.order_id || '') !== outTradeNo || Number(remote.order_fee) !== order.amountFen) {
+      return res.status(409).json({ error: '微信订单信息与本地订单不一致', errorCode: 'ORDER_MISMATCH' });
+    }
+    const settled = await settleVirtualPurchase(order, {
+      amountFen: Number(remote.order_fee),
+      transactionId: String(remote.wxpay_order_id || remote.wx_order_id || ''),
+    });
+    if (!settled.ok) return res.status(409).json({ error: settled.error || '额度入账失败', errorCode: 'CREDIT_FAILED' });
+
+    if (status !== 4) {
+      try {
+        await notifyVirtualGoodsProvided({ outTradeNo, wxOrderId: String(remote.wx_order_id || '') });
+      } catch (e) {
+        // 权益已安全入账；平台发货状态稍后可由回调重试/后台补偿，不让用户重复付款。
+        logWarn('[virtualpay/query] notify_provide_goods 暂时失败', e?.message || String(e));
+      }
+    }
+    return res.json({ ok: true, paid: true, credited: true, credits: order.credits, outTradeNo });
+  } catch (e) {
+    logError('[virtualpay/query]', e);
+    return res.status(502).json({ error: String(e?.message || e), errorCode: 'VIRTUAL_PAY_QUERY_FAILED' });
+  }
+});
+
 // 微信支付 · 支付配置状态（前端据此判断「真实支付可用 / 未配置」）
 app.get('/api/v1/wxpay/status', (req, res) => {
   res.json(getWxpayConfig());
+});
+
+// 微信支付 · 当前登录用户的订单中心（审核 path: pages/orders/orders）。
+// 所有人信息只从服务端签发的会话中取得，禁止客户端传 userId 查别人的订单。
+app.get('/api/v1/wxpay/orders', async (req, res) => {
+  const owner = await userIdOf(req, res);
+  if (!owner) return;
+  const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 200);
+  const ordinary = listWxpayUserOrders(owner, { limit });
+  const virtual = (await listOrders({ userId: owner, limit }))
+    .filter((order) => order.channel === 'wx_virtual_goods')
+    .map((order) => ({
+      outTradeNo: order.outTradeNo,
+      sku: order.sku,
+      credits: order.credits,
+      amountFen: order.amountFen,
+      status: order.credited ? 'credited' : order.status,
+      createdAt: order.createdAt,
+      paidAt: order.paidAt || '',
+      channel: order.channel,
+    }));
+  const userOrders = [...ordinary, ...virtual]
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    .slice(0, limit);
+  res.json({ ok: true, total: userOrders.length, orders: userOrders });
 });
 
 // 微信支付 · 统一下单（前端点购买后先调这里拿支付参数，再 wx.requestPayment）
@@ -503,11 +1009,32 @@ app.post('/api/v1/wxpay/order', async (req, res) => {
     if (!isWxpayConfigured()) {
       return res.status(503).json({ error: '微信支付尚未配置（缺商户号/密钥），暂不可用', errorCode: 'WXPAY_NOT_CONFIGURED' });
     }
-    const { deviceId, sku, openid } = req.body || {};
-    if (!deviceId || !sku || !openid) {
-      return res.status(400).json({ error: '缺少 deviceId / sku / openid', errorCode: 'BAD_REQUEST' });
+
+    // 小程序支付的 openid 不再由客户端明文上送：直接从已登录会话绑定的用户身份读取，
+    // 避免客户端伪造 openid，也减少一次重复 wx.login / jscode2session。
+    const ident = resolveRequestIdentity(req);
+    if (ident.via !== 'token' || !ident.userId) {
+      return res.status(401).json({ error: '请先完成微信登录', errorCode: 'UNAUTHORIZED' });
     }
-    const order = await createJsapiOrder({ deviceId, sku, openid });
+    const { sku } = req.body || {};
+    if (!sku) {
+      return res.status(400).json({ error: '缺少 sku', errorCode: 'BAD_REQUEST' });
+    }
+
+    const user = await getUser(ident.userId);
+    const openid = String(user?.identities?.openid || '').trim();
+    if (!openid) {
+      return res.status(409).json({
+        error: '当前账号尚未绑定微信 openid，请重新进入小程序后再试',
+        errorCode: 'WXPAY_OPENID_MISSING',
+      });
+    }
+
+    const order = await createJsapiOrder({
+      deviceId: ident.userId,
+      sku: String(sku),
+      openid,
+    });
     res.status(201).json(order);
   } catch (e) {
     logError('[wxpay/order]', e);
@@ -521,14 +1048,18 @@ app.post('/api/v1/wxpay/h5order', async (req, res) => {
     if (!isWxpayConfigured()) {
       return res.status(503).json({ error: '微信支付尚未配置（缺商户号/密钥），暂不可用', errorCode: 'WXPAY_NOT_CONFIGURED' });
     }
-    const { deviceId, sku } = req.body || {};
-    if (!deviceId || !sku) {
-      return res.status(400).json({ error: '缺少 deviceId / sku', errorCode: 'BAD_REQUEST' });
+    const ident = resolveRequestIdentity(req);
+    if (ident.via !== 'token' || !ident.userId) {
+      return res.status(401).json({ error: '请先建立登录会话后再支付', errorCode: 'UNAUTHORIZED' });
+    }
+    const { sku } = req.body || {};
+    if (!sku) {
+      return res.status(400).json({ error: '缺少 sku', errorCode: 'BAD_REQUEST' });
     }
     // 透传真实客户端公网 IP（H5 支付必填，依赖 Nginx 的 X-Forwarded-For）
     const clientIp = String(req.headers['x-forwarded-for'] || '')
       .split(',')[0].trim() || req.socket.remoteAddress || '127.0.0.1';
-    const order = await createH5Order({ deviceId, sku, clientIp });
+    const order = await createH5Order({ deviceId: ident.userId, sku, clientIp });
     res.status(201).json(order);
   } catch (e) {
     logError('[wxpay/h5order]', e);
@@ -539,8 +1070,14 @@ app.post('/api/v1/wxpay/h5order', async (req, res) => {
 // 微信支付 · 主动查单（前端回跳后轮询兜底，防止回调丢失）
 app.get('/api/v1/wxpay/query/:outTradeNo', async (req, res) => {
   try {
-    const data = await queryOrderByOutTradeNo(String(req.params.outTradeNo || ''));
-    res.json({ outTradeNo: req.params.outTradeNo, tradeState: data.trade_state || '', paid: data.trade_state === 'SUCCESS' });
+    const owner = await userIdOf(req, res);
+    if (!owner) return;
+    const result = await settleOrderByQuery(String(req.params.outTradeNo || ''), owner);
+    if (!result.ok) {
+      const status = result.errorCode === 'FORBIDDEN' ? 403 : result.errorCode === 'ORDER_NOT_FOUND' ? 404 : 409;
+      return res.status(status).json(result);
+    }
+    res.json({ outTradeNo: req.params.outTradeNo, ...result });
   } catch (e) {
     logError('[wxpay/query]', e);
     res.status(502).json({ error: String(e?.message || e), errorCode: 'WXPAY_QUERY_FAILED' });
@@ -570,12 +1107,12 @@ app.post('/api/v1/wxpay/notify', async (req, res) => {
 // 这样前端不必挂一个几十秒的长请求，也能展示真实的阶段进度。
 app.post('/api/v1/generate', async (req, res) => {
   // S0 · 幂等：客户端点「生成」时生成一把钥匙，重试/连点复用同一把。
-  // ⚠️ 没有它，jobId 每次都是新的 → 账本幂等键防不住重复提交 → 连点两下扣两次 ¥0.36。
+  // ⚠️ 没有它，jobId 每次都是新的 → 账本幂等键防不住重复提交 → 连点两下会重复消耗一次上游生成成本。
   const idemKey = String(req.headers['idempotency-key'] || '').trim();
   /** @type {{key:string,userId:string}|null} */
   let idem = null;
   try {
-    const { audio, mimeType, knobs, deviceId, userId, audioId } = req.body || {};
+    const { audio, mimeType, knobs, deviceId, userId, audioId, analysisTicket } = req.body || {};
     if (!audio && !audioId) {
       return res.status(400).json({ error: 'audio(base64) 或 audioId 不能为空', errorCode: 'BAD_REQUEST' });
     }
@@ -643,6 +1180,21 @@ app.post('/api/v1/generate', async (req, res) => {
       return res.status(400).json({ error: 'audio(base64) 不能为空', errorCode: 'BAD_REQUEST' });
     }
 
+    // 录音结束时若已经做过真实声音预分析，就校验“用户 + 音频哈希 + HMAC”票据并复用。
+    // 票据失效/不匹配时不报错：直接让 pipeline 正常再分析一次，保证生成可用性。
+    let preAnalysis = null;
+    if (analysisTicket) {
+      const verified = verifyAnalysisTicket(analysisTicket, {
+        audioBuffer: Buffer.from(String(audioBase64), 'base64'),
+        userId: ownerId,
+      });
+      if (verified.ok) {
+        preAnalysis = verified.analysis;
+      } else {
+        logWarn('analysis_ticket_rejected', { userId: ownerId, reason: verified.reason });
+      }
+    }
+
     // R3：风控闸门 —— **必须在 startPipeline 之前**。
     // 放在这里的意义：被限流的请求一次上游调用都不会发生，拒绝成本为 0。
     const ip = clientIp(req);
@@ -694,6 +1246,7 @@ app.post('/api/v1/generate', async (req, res) => {
       audioBase64,
       mimeType: audioMime,
       knobs,
+      preAnalysis,
       userId: ownerId,
       deviceId: devId,
       jobId,
@@ -724,12 +1277,82 @@ app.post('/api/v1/generate', async (req, res) => {
   }
 });
 
-// 轮询任务状态 / 拿真实音频 URL
+function authorizeJobRead(req, job) {
+  const ident = resolveRequestIdentity(req);
+  if (ident.via === 'token' && job?.userId && ident.userId === job.userId) {
+    return { ok: true, via: 'owner', userId: ident.userId };
+  }
+  const rawShare = shareTokenFromRequest(req);
+  if (rawShare) {
+    const v = verifyShareToken(rawShare, { jobId: job?.jobId });
+    if (v.ok) return { ok: true, via: 'share', token: rawShare };
+  }
+  if (ident.via === 'token') return { ok: false, status: 403, errorCode: 'FORBIDDEN' };
+  return { ok: false, status: 401, errorCode: 'UNAUTHORIZED' };
+}
+
+function sharedJobView(job, shareToken) {
+  return {
+    jobId: job.jobId,
+    status: job.status,
+    stage: job.stage,
+    aiTitle: job.aiTitle || '',
+    title: job.title || '',
+    lyrics: job.lyrics || '',
+    styleName: job.styleName || '',
+    inputDescription: job.inputDescription || '',
+    fullDuration: job.fullDuration || 0,
+    createdAt: job.createdAt || '',
+    updatedAt: job.updatedAt || '',
+    moderationStatus: job.moderation?.status || job.moderationStatus || 'approved',
+    sharedReadOnly: true,
+    shareToken,
+    songs: (job.songs || []).map((s, index) => ({
+      index: Number(s.index ?? index) || 0,
+      status: s.status,
+      title: s.title || '',
+      coverUrl: s.coverUrl || '',
+      duration: Number(s.duration || 0) || 0,
+      durationSec: Number(s.durationSec || s.duration || 0) || 0,
+      styleName: s.styleName || '',
+      lyrics: s.lyrics || '',
+      shortAvailable: Boolean(s.short?.audioUrl),
+      short: s.short
+        ? {
+            durationSec: Number(s.short.durationSec || 0) || 0,
+            startSec: Number(s.short.startSec || 0) || 0,
+          }
+        : null,
+    })),
+  };
+}
+
+// 任务读取：owner 用 Session；好友用只读 Share Token。单独知道 jobId 不构成权限。
 app.get('/api/v1/task/:id', async (req, res) => {
   try {
+    const snapshot = peekJob(req.params.id);
+    if (!snapshot) return res.status(404).json({ error: 'job not found' });
+
+    const access = authorizeJobRead(req, snapshot);
+    if (!access.ok) {
+      return res.status(access.status).json({ error: '无权读取该作品', errorCode: access.errorCode });
+    }
+
+    if (access.via === 'share') {
+      if (snapshot.status !== 'success') {
+        return res.status(409).json({ error: '分享作品尚未完成', errorCode: 'SHARE_NOT_READY' });
+      }
+      return res.json(sharedJobView(snapshot, access.token));
+    }
+
     const job = await getJob(req.params.id);
     if (!job) return res.status(404).json({ error: 'job not found' });
-    res.json(job);
+    return res.json({
+      ...job,
+      // owner 每次打开都获得一张新的只读分享凭证。
+      shareToken: issueShareToken({ jobId: job.jobId }),
+      sharedReadOnly: false,
+    });
   } catch (e) {
     res.status(500).json({ error: String(e?.message || e) });
   }
@@ -748,6 +1371,14 @@ app.get('/api/v1/download/:jobId/:index', async (req, res) => {
   try {
     const job = peekJob(req.params.jobId);
     if (!job) return res.status(404).json({ error: 'job not found' });
+
+    const access = authorizeJobRead(req, job);
+    if (!access.ok) {
+      return res.status(access.status).json({ error: '无权下载该作品', errorCode: access.errorCode });
+    }
+    if (access.via === 'share' && job.status !== 'success') {
+      return res.status(409).json({ error: '分享作品尚未完成', errorCode: 'SHARE_NOT_READY' });
+    }
 
     const idx = Number(req.params.index) || 0;
     const song = (job.songs || [])[idx];
@@ -796,6 +1427,63 @@ app.get('/api/v1/download/:jobId/:index', async (req, res) => {
   } catch (e) {
     logError('[download]', e);
     res.status(500).json({ error: String(e?.message || e) });
+  }
+});
+
+// ───────────────────────── 9:16 分享短视频（程序化 FFmpeg，不扣创作次数） ─────────────────────────
+// 前端把相册照片与同步歌词渲染成多张 9:16 时间片，服务端按各片时长与
+// 当前 A/B 面的真实高光音频合成为 H.264/AAC MP4；兼容旧版单张 posterDataUrl。
+app.post('/api/v1/video/:jobId/:index', async (req, res) => {
+  try {
+    const owner = await userIdOf(req, res);
+    if (!owner) return;
+
+    const g = guardCheap(clientIp(req), { rule: 'share_video' });
+    if (!g.allowed) {
+      res.setHeader('Retry-After', String(g.retryAfterSec));
+      return res.status(429).json({ error: g.message, errorCode: g.code, retryAfterSec: g.retryAfterSec });
+    }
+
+    const job = peekJob(req.params.jobId);
+    if (!job) return res.status(404).json({ error: 'job not found' });
+    if (job.userId && job.userId !== owner) {
+      return res.status(403).json({ error: '无权生成该作品的分享视频', errorCode: 'FORBIDDEN' });
+    }
+
+    const idx = Math.max(0, Number(req.params.index) || 0);
+    const song = (job.songs || [])[idx];
+    if (!song) return res.status(404).json({ error: 'song not found' });
+    if (!song.short?.audioUrl) {
+      return res.status(409).json({ error: '高光分享版尚未就绪，请稍后再试', errorCode: 'HIGHLIGHT_NOT_READY' });
+    }
+
+    const posterDataUrl = String(req.body?.posterDataUrl || '');
+    const videoFrames = Array.isArray(req.body?.videoFrames) ? req.body.videoFrames : [];
+    const result = await renderShareVideo({
+      audioPublicPath: song.short.audioUrl,
+      posterDataUrl,
+      videoFrames,
+      lyricsComposited: Boolean(req.body?.lyricsComposited),
+      clipStartSec: Number(song.short.startSec) || 0,
+      clipDurationSec: Number(song.short.durationSec) || 23,
+      chorusLineSpans: song.short.chorusLineSpans || [],
+    });
+
+    if (!result.ok) {
+      return res.status(500).json({ error: result.error || '分享视频生成失败', errorCode: 'VIDEO_RENDER_FAILED' });
+    }
+
+    return res.json({
+      ok: true,
+      videoUrl: result.publicPath,
+      durationSec: result.durationSec,
+      lyricsBurned: result.lyricsBurned,
+      cached: result.cached,
+      chargedCredits: 0,
+    });
+  } catch (e) {
+    logError('[share-video]', e);
+    return res.status(500).json({ error: String(e?.message || e), errorCode: 'VIDEO_RENDER_FAILED' });
   }
 });
 
@@ -878,7 +1566,21 @@ app.get('/api/v1/works', cheapGuard('works'), async (req, res) => {
   const owner = await workOwner(req, res);
   if (!owner) return;
   try {
-    const works = await listWorks(owner);
+    let works = await listWorks(owner);
+    // 小程序旧版漏掉了“生成成功后 POST /works”这一步。读取作品页时从服务端
+    // 已落盘的成功任务幂等补齐，既修复以后生成的歌，也找回本次发布前已经生成的歌。
+    try {
+      const persisted = await loadJobs();
+      const missing = missingWorksFromJobs(persisted.jobs, owner, works);
+      if (missing.length) {
+        await upsertWorks(owner, missing);
+        works = await listWorks(owner);
+        console.log(`[works] 从成功任务补回 ${missing.length} 首作品：${owner}`);
+      }
+    } catch (e) {
+      // 补齐失败时仍返回现有作品；下一次打开本页会再次尝试。
+      logWarn('[works] 成功任务补作品失败，稍后重试：', owner, e?.message || e);
+    }
     res.json({ ok: true, works, count: works.length, retentionDays: DEFAULT_RETENTION_DAYS });
   } catch (e) {
     logError('[works/list]', e);
@@ -949,9 +1651,46 @@ app.delete('/api/v1/works/:id', cheapGuard('works'), async (req, res) => {
   const owner = await workOwner(req, res);
   if (!owner) return;
   try {
-    const r = await removeWork(owner, req.params.id, { force: String(req.query.force) === '1' });
+    const workId = String(req.params.id || '');
+    const work = await getWork(owner, workId);
+    if (!work) return res.status(404).json({ ok: false, error: '作品不存在' });
+
+    // 用户主动“删除作品”应优先删除真实音频资产，而不是只把数据库行藏起来。
+    // 先查资产索引；兼容旧数据时再从 work.assets 的 publicPath 推导对象 key。
+    const indexed = (await listAssetsByWork(workId)).filter((a) => !a.userId || a.userId === owner);
+    const keys = new Set(indexed.map((a) => a.key).filter(Boolean));
+    for (const a of work.assets || []) {
+      const raw = String(a?.publicPath || '');
+      if (!raw) continue;
+      try {
+        const pathname = /^https?:\/\//i.test(raw) ? new URL(raw).pathname : raw;
+        const key = publicPathToKey(pathname);
+        if (key) keys.add(key);
+      } catch { /* 非标准旧地址跳过，索引仍会覆盖主流数据 */ }
+    }
+
+    const failed = [];
+    for (const key of keys) {
+      const d = await deleteObject(key);
+      if (!d.ok) {
+        failed.push({ key, error: d.error || '删除失败' });
+        continue;
+      }
+      await unregisterAsset(key);
+    }
+    if (failed.length) {
+      logWarn('[works/delete] 资产删除未完成', { owner, workId, failed });
+      return res.status(502).json({
+        ok: false,
+        error: '音频文件删除未完成，请稍后重试',
+        errorCode: 'ASSET_DELETE_FAILED',
+      });
+    }
+
+    // 音频确认删除后保留最小墓碑记录，防重复/便于审计；到期后由清理任务彻底抹除。
+    const r = await removeWork(owner, workId, { force: false });
     if (!r.ok) return res.status(404).json(r);
-    res.json({ ok: true });
+    res.json({ ok: true, deletedAssets: keys.size });
   } catch (e) {
     logError('[works/delete]', e);
     res.status(500).json({ error: String(e?.message || e) });
@@ -984,11 +1723,13 @@ async function runSweep({ dryRun = false } = {}) {
 
 // 管理接口：未配 ADMIN_TOKEN 时直接禁用（不假装安全）
 function requireAdmin(req, res) {
+  res.set('Cache-Control', 'no-store');
   if (!ADMIN_TOKEN) {
     res.status(503).json({ error: '未配置 ADMIN_TOKEN，管理接口已禁用', hint: '在 .env 中设置 ADMIN_TOKEN 后重启' });
     return false;
   }
-  const got = String(req.get('X-Admin-Token') || req.query.token || '');
+  // 管理令牌只接受请求头，禁止 query token，避免进入访问日志/浏览器历史。
+  const got = String(req.get('X-Admin-Token') || '');
   if (got !== ADMIN_TOKEN) {
     res.status(401).json({ error: '管理令牌无效' });
     return false;
@@ -1211,6 +1952,21 @@ async function runWorkSweep({ dryRun = false } = {}) {
 }
 
 const PORT = Number(process.env.PORT || 8787);
+
+// 生产环境的身份隔离是硬底线：宁可启动失败，也不能退回客户端自报 deviceId。
+if (IS_PROD) {
+  const sessionState = describeSession();
+  const critical = [];
+  if (!sessionState.configured) critical.push('SESSION_SECRET 未配置');
+  if (sessionState.mode !== 'required') critical.push(`AUTH_MODE=${sessionState.mode}（必须 required）`);
+  if (canIssueDeviceSession()) critical.push('ALLOW_DEVICE_SESSION 不得开启');
+  if (allowLegacyDeviceMigration()) critical.push('ALLOW_LEGACY_DEVICE_MIGRATION 不得开启');
+  if (String(process.env.ALLOW_INTERNAL_CREDIT || '0') === '1') critical.push('ALLOW_INTERNAL_CREDIT 不得开启');
+  if (String(process.env.ALLOW_INTERNAL_CONSUME || '0') === '1') critical.push('ALLOW_INTERNAL_CONSUME 不得开启');
+  if (critical.length) {
+    throw new Error('[production security gate] ' + critical.join('；'));
+  }
+}
 
 // ---------------------------------------------------------------
 // S3 · Worker 接入

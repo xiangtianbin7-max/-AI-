@@ -132,10 +132,12 @@ t('时长钳制 2:30–3:30', () => {
   assert.equal(clampFullDuration(undefined), 180);
 });
 
-t('短歌时长按 42% 缩放并钳 60–90s', () => {
-  assert.equal(pickShortDuration(180), 76);
-  assert.equal(pickShortDuration(150), 63);
-  assert.equal(pickShortDuration(300), 90);
+t('高光兜底时长按约 12.5% 缩放并钳 15–28s', () => {
+  assert.equal(pickShortDuration(180), 23);
+  assert.equal(pickShortDuration(150), 19);
+  assert.equal(pickShortDuration(210), 26);
+  assert.equal(pickShortDuration(60), 15);
+  assert.equal(pickShortDuration(300), 28);
 });
 
 // ============ R10：歌词结构解析 ============

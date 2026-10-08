@@ -1,158 +1,71 @@
 .page {
-  padding: 24rpx;
+  min-height: 100vh;
+  padding: 38rpx 44rpx 56rpx;
+  box-sizing: border-box;
+  background: #f8f7f3;
+  color: #1a1a1a;
+}
+
+.credit-hero {
+  min-height: 98rpx;
+  padding: 24rpx 38rpx;
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
   gap: 24rpx;
+  border-radius: 42rpx;
+  background: #1a1a1a;
+  border: 2rpx solid #2d3436;
+  box-shadow: 0 20rpx 50rpx rgba(0,0,0,.14);
+  color: #fff;
 }
+.hero-label { display: flex; align-items: center; gap: 10rpx; color: #b2bec3; font-size: 22rpx; font-weight: 600; }
+.hero-spark { color: #00b894; font-size: 26rpx; }
+.hero-chip { padding: 9rpx 18rpx; border-radius: 999rpx; background: rgba(255,255,255,.10); border: 2rpx solid rgba(255,255,255,.10); color: #fdfcfb; font-size: 18rpx; white-space: nowrap; }
 
-/* 额度：CRT 主屏 + 数码管数字 */
-.quota {
-  padding: 52rpx 32rpx;
-  text-align: center;
-}
+.purchase { margin-top: 34rpx; }
+.purchase-head { margin: 0 7rpx 20rpx; display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
+.purchase-title { display: flex; align-items: center; gap: 10rpx; color: #2d3436; font-size: 26rpx; font-weight: 700; }
+.bolt { color: #00b894; font-size: 32rpx; font-weight: 400; }
+.purchase-note { color: #b2bec3; font-size: 19rpx; white-space: nowrap; }
+.package-list { display: flex; flex-direction: column; gap: 26rpx; }
+.package { padding: 34rpx; position: relative; border-radius: 42rpx; background: #fff; border: 2rpx solid #eeece6; box-shadow: 0 5rpx 14rpx rgba(0,0,0,.025); }
+.package--recommended { border: 4rpx solid #1a1a1a; box-shadow: 0 16rpx 36rpx rgba(0,0,0,.06); }
+.recommend-tag { position: absolute; right: 28rpx; top: -21rpx; padding: 7rpx 20rpx; border-radius: 999rpx; background: #1a1a1a; color: #fff; font-size: 17rpx; font-weight: 600; box-shadow: 0 5rpx 12rpx rgba(0,0,0,.10); }
+.package-main { display: flex; align-items: flex-start; justify-content: space-between; gap: 22rpx; }
+.package-copy { min-width: 0; }
+.package-title { color: #1a1a1a; font-size: 31rpx; font-weight: 800; }
+.package-tags { margin-top: 12rpx; display: flex; flex-wrap: wrap; gap: 10rpx; }
+.package-tag { padding: 6rpx 19rpx; border-radius: 999rpx; background: #f0efec; border: 2rpx solid #eeece6; color: #2d3436; font-size: 20rpx; font-weight: 600; }
+.package-tag--green { background: #e6fbf2; border-color: #b6f0d8; color: #00a884; }
+.package-side { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 12rpx; }
+.package-price { display: flex; align-items: baseline; color: #1a1a1a; font-size: 44rpx; font-weight: 800; line-height: 1; }
+.currency { margin-right: 3rpx; font-size: 21rpx; font-weight: 700; }
+.old-price { margin-left: 8rpx; color: #b2bec3; font-size: 17rpx; font-weight: 500; text-decoration: line-through; }
+.buy-button { min-width: 112rpx; padding: 11rpx 22rpx; border-radius: 999rpx; background: #1a1a1a; color: #fff; text-align: center; font-size: 21rpx; font-weight: 700; }
+.buy-button--disabled { opacity: .45; }
+.package-foot { margin-top: 27rpx; padding-top: 22rpx; display: flex; align-items: center; justify-content: space-between; gap: 16rpx; border-top: 2rpx solid #f0efea; color: #636e72; font-size: 21rpx; }
+.max-song { color: #1a1a1a; font-size: 24rpx; font-weight: 800; }
+.package-valid { color: #a0aec0; font-size: 17rpx; white-space: nowrap; }
 
-.quota__num {
-  font-size: 104rpx;
-  font-weight: 700;
-  color: #00ff66;
-  line-height: 1.1;
-  font-family: 'Courier New', Consolas, monospace;
-  text-shadow: 0 0 14rpx rgba(0, 255, 102, 0.6), 0 0 34rpx rgba(0, 255, 102, 0.28);
-}
+.ios-note { margin-top: 30rpx; padding: 30rpx 34rpx; border-radius: 32rpx; background: #fff; border: 2rpx solid #eeece6; }
+.ios-note__title { color: #1a1a1a; font-size: 27rpx; font-weight: 800; }.ios-note__text { margin-top: 10rpx; color: #7d878b; font-size: 21rpx; line-height: 1.7; }
 
-.quota__label {
-  margin-top: 10rpx;
-}
-
-/* 充值 / 关于：金属机身面板 */
-.buy {
-  padding: 32rpx;
-}
-
-.buy__note {
-  margin: 12rpx 0 24rpx;
-}
-
-.legal {
-  padding: 32rpx;
-}
-
-/* 金属面板上的分隔线改成压痕 */
-.legal__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 18rpx 0;
-  border-bottom: 2rpx solid rgba(0, 0, 0, 0.18);
-  box-shadow: 0 1rpx 0 rgba(255, 255, 255, 0.25);
-}
-
-.legal__k {
-  flex-shrink: 0;
-}
-
-.legal__v {
-  color: #23272b;
-  font-weight: 600;
-}
-
-.legal__link {
-  color: #00785f;
-}
-
-.legal__block {
-  padding: 18rpx 0;
-  border-bottom: 2rpx solid rgba(0, 0, 0, 0.18);
-  box-shadow: 0 1rpx 0 rgba(255, 255, 255, 0.25);
-}
-
-.legal__line {
-  margin-top: 8rpx;
-  line-height: 1.7;
-}
-
-/* 资金安全承诺卡 */
-.promise {
-  padding: 32rpx;
-}
-.promise__item {
-  display: flex;
-  align-items: flex-start;
-  gap: 14rpx;
-  padding: 14rpx 0;
-  border-bottom: 2rpx solid rgba(0, 0, 0, 0.12);
-  box-shadow: 0 1rpx 0 rgba(255, 255, 255, 0.22);
-}
-.promise__item:last-child {
-  border-bottom: none;
-  box-shadow: none;
-}
-.promise__badge {
-  flex-shrink: 0;
-  width: 34rpx;
-  height: 34rpx;
-  border-radius: 50%;
-  background: #1A1A1A;
-  color: #00E0A8;
-  font-size: 20rpx;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-top: 4rpx;
-}
-.promise__txt {
-  flex: 1;
-  font-size: 23rpx;
-  line-height: 1.7;
-  color: #4A5158;
-}
-.strong {
-  color: #1A1A1A;
-  font-weight: 600;
-}
-
-/* 额度变动明细 */
-.ledger {
-  padding: 32rpx;
-}
-.ledger__empty {
-  text-align: center;
-  padding: 24rpx 0;
-  font-size: 23rpx;
-}
-.ledger__list {
-  max-height: 560rpx;
-  overflow-y: auto;
-}
-.ledger__row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 16rpx 0;
-  border-bottom: 2rpx solid rgba(0, 0, 0, 0.1);
-  box-shadow: 0 1rpx 0 rgba(255, 255, 255, 0.2);
-}
-.ledger__row:last-child {
-  border-bottom: none;
-  box-shadow: none;
-}
-.ledger__reason {
-  font-size: 24rpx;
-  color: #23272b;
-  font-weight: 500;
-}
-.ledger__time {
-  font-size: 20rpx;
-  margin-top: 4rpx;
-}
-.ledger__amt {
-  flex-shrink: 0;
-  font-size: 26rpx;
-  font-weight: 600;
-  font-family: 'Courier New', Consolas, monospace;
-  color: #23272b;
-}
-.ledger__amt--plus {
-  color: #00A878;
-}
+.promise-card,
+.ledger-card { margin-top: 36rpx; padding: 34rpx 38rpx; border-radius: 42rpx; background: #fff; border: 2rpx solid #eeece6; box-shadow: 0 20rpx 50rpx rgba(0,0,0,.025); }
+.order-entry { margin-top: 28rpx; padding: 28rpx 34rpx; display: flex; align-items: center; justify-content: space-between; gap: 24rpx; border-radius: 32rpx; background: #1a1a1a; box-shadow: 0 14rpx 30rpx rgba(0,0,0,.10); }
+.order-entry__title { color: #fff; font-size: 27rpx; font-weight: 750; }
+.order-entry__sub { margin-top: 5rpx; color: #aab2af; font-size: 19rpx; }
+.order-entry__arrow { color: #00e0a8; font-size: 48rpx; line-height: 1; }
+.section-title { margin-bottom: 18rpx; display: flex; align-items: center; gap: 12rpx; color: #2d3436; font-size: 23rpx; font-weight: 700; }
+.shield { color: #00b894; font-size: 29rpx; }.ledger-icon { color: #636e72; font-size: 25rpx; }
+.promise-item { padding: 7rpx 0; display: flex; align-items: flex-start; gap: 13rpx; color: #636e72; font-size: 21rpx; line-height: 1.65; }
+.check { width: 26rpx; height: 26rpx; margin-top: 4rpx; flex-shrink: 0; display: flex; align-items: center; justify-content: center; border: 2rpx solid #00b894; border-radius: 50%; color: #00b894; font-size: 16rpx; font-weight: 700; }
+.strong { color: #2d3436; font-weight: 700; }
+.ledger-empty { padding: 24rpx 0; color: #b2bec3; text-align: center; font-size: 21rpx; }
+.ledger-list { max-height: 360rpx; overflow-y: auto; }
+.ledger-row { padding: 16rpx 0; display: flex; align-items: center; justify-content: space-between; gap: 18rpx; border-bottom: 2rpx solid #f0efea; }
+.ledger-row:last-child { border-bottom: 0; }
+.ledger-reason { color: #2d3436; font-size: 22rpx; font-weight: 500; }.ledger-time { margin-top: 4rpx; color: #b2bec3; font-size: 18rpx; }
+.ledger-amount { flex-shrink: 0; color: #2d3436; font-family: 'Courier New', monospace; font-size: 25rpx; font-weight: 700; }.ledger-amount--plus { color: #00b894; }
+.legal-links { padding: 32rpx 8rpx 0; display: flex; align-items: center; justify-content: space-between; color: #a6afb3; font-size: 17rpx; }

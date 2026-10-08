@@ -3,11 +3,10 @@
  *
  * 全部 admin 接口都挂在 `/api/v1/admin/*` 下（旧的无版本 `/api/v1/admin/*` 由后端别名重写过来），
  * 鉴权方式（见 server.js requireAdmin）：
- *   - 请求头 `X-Admin-Token` 携带令牌（优先）
- *   - 或 query `?token=`
+ *   - 仅请求头 `X-Admin-Token` 携带令牌；绝不放 URL query。
  * 未配置 ADMIN_TOKEN 时后端返回 503「管理接口已禁用」；令牌错误返回 401。
  *
- * ⚠️ 令牌只存在 localStorage，绝不写进任何源码/日志。本机内测用，上线前应换成
+ * ⚠️ 令牌只存在 sessionStorage，绝不写进 URL/源码/日志；关闭浏览器会话后自动失效。
  *    带时效的运维账号体系（当前 ADMIN_TOKEN 是单静态串，属 MVP 简化）。
  */
 
@@ -15,7 +14,15 @@ const TOKEN_KEY = 'hum2song_admin_token';
 
 export function getAdminToken(): string {
   try {
-    return localStorage.getItem(TOKEN_KEY) || '';
+    const current = sessionStorage.getItem(TOKEN_KEY);
+    if (current) return current;
+    // 一次性迁移旧版持久化 token，并立即从 localStorage 删除。
+    const legacy = localStorage.getItem(TOKEN_KEY) || '';
+    if (legacy) {
+      sessionStorage.setItem(TOKEN_KEY, legacy);
+      localStorage.removeItem(TOKEN_KEY);
+    }
+    return legacy;
   } catch {
     return '';
   }
@@ -23,8 +30,9 @@ export function getAdminToken(): string {
 
 export function setAdminToken(t: string): void {
   try {
-    if (t) localStorage.setItem(TOKEN_KEY, t.trim());
-    else localStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(TOKEN_KEY);
+    if (t) sessionStorage.setItem(TOKEN_KEY, t.trim());
+    else sessionStorage.removeItem(TOKEN_KEY);
   } catch {
     /* 隐私模式写不进忽略 */
   }
@@ -32,6 +40,8 @@ export function setAdminToken(t: string): void {
 
 /** 同源解析，与 src/services/api.ts 的 apiBase 保持一致 */
 function adminBase(): string {
+  // 正式后台只允许同源 API，防止管理令牌被动态 API Base 带到第三方域名。
+  if (!import.meta.env.DEV) return '';
   try {
     const g = (globalThis as unknown as { __HUM2SONG_API_BASE__?: string }).__HUM2SONG_API_BASE__;
     if (typeof g === 'string' && g) return g.replace(/\/+$/, '');
@@ -50,6 +60,20 @@ function adminBase(): string {
 export interface AdminError extends Error {
   status?: number;
   data?: unknown;
+}
+
+/** Validate the candidate on the server before displaying any admin pages. */
+export async function validateAdminToken(candidate: string): Promise<void> {
+  const response = await fetch(`${adminBase()}/api/v1/admin/users/stat`, {
+    headers: { 'X-Admin-Token': candidate },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) {
+    throw new Error(response.status === 401 ? '管理令牌无效，请重新输入。'
+      : response.status === 503 ? '管理后台尚未配置，请检查服务器设置。'
+      : '后台暂时无法连接，请稍后重试。');
+  }
 }
 
 /** 统一请求：自动带令牌 + JSON + 错误归一化 */

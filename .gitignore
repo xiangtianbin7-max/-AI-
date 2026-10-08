@@ -32,3 +32,13 @@ private.*.key
 # 本机 pnpm 安装产生的锁文件/工作区配置（项目以 npm/bun 为准）
 pnpm-lock.yaml
 pnpm-workspace.yaml
+
+# Archived references and generated test/review output
+_ref_orig/
+_worklog/
+outputs/
+.*-tmp/
+*.pem
+*.p12
+*.pfx
+*.tar.gz

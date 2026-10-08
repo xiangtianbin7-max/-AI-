@@ -25,6 +25,7 @@ import { SongWork, User } from '../types';
 import { appStore } from '../services/store';
 import { audioEngine } from '../services/audioEngine';
 import { haptics } from '../services/haptics';
+import { downloadFile, renderShareVideo } from '../services/api';
 
 interface MVMakerModalProps {
   isOpen: boolean;
@@ -52,6 +53,7 @@ export const MVMakerModal: React.FC<MVMakerModalProps> = ({
   const [isRendering, setIsRendering] = useState(false);
   const [renderProgress, setRenderProgress] = useState(0);
   const [renderSuccess, setRenderSuccess] = useState(false);
+  const [renderError, setRenderError] = useState('');
   const [videoBlobUrl, setVideoBlobUrl] = useState<string | null>(null);
   const [downloadSuccessToast, setDownloadSuccessToast] = useState(false);
 
@@ -59,12 +61,12 @@ export const MVMakerModal: React.FC<MVMakerModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const previewTimerRef = useRef<number | null>(null);
 
-  const { count: remainingCount } = appStore.getRemainingGenerations();
-
-  const currentCover = uploadedPhotoUrl || work?.coverUrl || 'https://images.unsplash.com/photo-1518495973542-4542c06a5843?w=600&auto=format&fit=crop&q=80';
-  const chorusStart = work?.chorusStartSec ?? 16;
-  const chorusEnd = work?.chorusEndSec ?? (chorusStart + 25);
-  const chorusSec = Math.min(30, Math.max(15, chorusEnd - chorusStart));
+  const currentCover = uploadedPhotoUrl || work?.coverUrl || '';
+  const chorusStart = work?.shortStartSec ?? work?.chorusStartSec ?? 0;
+  const chorusEnd = work?.chorusEndSec ?? (chorusStart + 23);
+  const chorusSec = work?.shortDurationMs
+    ? Math.max(1, Math.round(work.shortDurationMs / 1000))
+    : Math.min(32, Math.max(15, chorusEnd - chorusStart));
 
   // Reset state when opened or work changed
   useEffect(() => {
@@ -75,6 +77,7 @@ export const MVMakerModal: React.FC<MVMakerModalProps> = ({
       setIsRendering(false);
       setRenderProgress(0);
       setRenderSuccess(false);
+      setRenderError('');
       setVideoBlobUrl(null);
     } else {
       audioEngine.stopPlayback();
@@ -108,56 +111,134 @@ export const MVMakerModal: React.FC<MVMakerModalProps> = ({
     } else {
       setIsPlayingPreview(true);
       setCurrentTime(0);
-      // Play 25s Chorus excerpt
+      const hasDedicatedHighlight = Boolean(work.shortAudioUrl);
       audioEngine.playSong(
-        work.styleKey,
+        {
+          audioUrl: work.shortAudioUrl || work.audioUrl || undefined,
+          styleKey: work.styleKey,
+        },
         chorusSec,
         (curr) => setCurrentTime(curr),
         () => {
           setIsPlayingPreview(false);
           setCurrentTime(0);
         },
-        chorusStart
+        hasDedicatedHighlight ? 0 : chorusStart
       );
     }
   };
 
-  // Synthesize 9:16 Video (Client-side Canvas rendering - zero AI server cost, lightning-fast response)
-  const handleStartSynthesize = () => {
-    if (remainingCount <= 0) {
-      haptics.warning();
-      onOpenPayModal();
+  const loadImage = (src: string) =>
+    new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error('图片读取失败'));
+      img.src = src;
+    });
+
+  const drawCoverImage = (ctx: CanvasRenderingContext2D, img: HTMLImageElement, w: number, h: number) => {
+    const ratio = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+    const dw = img.naturalWidth * ratio;
+    const dh = img.naturalHeight * ratio;
+    ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh);
+  };
+
+  const buildPosterDataUrl = async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 720;
+    canvas.height = 1280;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('浏览器不支持 Canvas');
+
+    const bg = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    bg.addColorStop(0, '#15181b');
+    bg.addColorStop(0.55, '#263038');
+    bg.addColorStop(1, '#08120e');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // 用户本地照片可以安全绘制；远程封面若没有 CORS 则宁可退化为品牌渐变，不伪造成功。
+    if (uploadedPhotoUrl) {
+      try {
+        const img = await loadImage(uploadedPhotoUrl);
+        drawCoverImage(ctx, img, canvas.width, canvas.height);
+      } catch {
+        // keep gradient
+      }
+    }
+
+    const shade = ctx.createLinearGradient(0, 0, 0, canvas.height);
+    shade.addColorStop(0, 'rgba(0,0,0,.38)');
+    shade.addColorStop(0.55, 'rgba(0,0,0,.08)');
+    shade.addColorStop(1, 'rgba(0,0,0,.78)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 30px sans-serif';
+    ctx.fillText('@' + (user.nickname || '微信声音创作者'), 54, 78);
+
+    ctx.fillStyle = '#55EFC4';
+    ctx.font = '700 22px sans-serif';
+    ctx.fillText('哼两句成歌 · 高光分享版', 54, 116);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 54px sans-serif';
+    const title = String(work.title || '未命名').slice(0, 14);
+    ctx.fillText('《' + title + '》', 54, 1035);
+
+    ctx.fillStyle = 'rgba(255,255,255,.82)';
+    ctx.font = '500 25px sans-serif';
+    ctx.fillText((work.inputDescription || work.styleName || '来自一段真实声音').slice(0, 26), 54, 1084);
+
+    ctx.fillStyle = '#55EFC4';
+    ctx.font = '700 22px sans-serif';
+    ctx.fillText(`${Math.round(chorusSec)}s · ${work.styleName || 'AI 定制'} · hum2.cn`, 54, 1130);
+
+    ctx.fillStyle = 'rgba(255,255,255,.72)';
+    ctx.font = '500 20px sans-serif';
+    ctx.fillText('真实高光音频 · 程序化视频 · AI生成内容', 54, 1180);
+
+    return canvas.toDataURL('image/jpeg', 0.9);
+  };
+
+  // 真实 9:16 MP4：客户端准备竖版画面，服务器 FFmpeg + 当前 A/B 面真实高光音频合成。
+  // 不调用视频生成模型，不消耗音乐创作次数。
+  const handleStartSynthesize = async () => {
+    if (!work.jobId) {
+      setRenderError('这是一条演示作品，没有真实后端任务，暂时不能生成 MP4。');
       return;
     }
 
     haptics.synthTrigger();
-
-    // Stop preview if active
     if (isPlayingPreview) {
       audioEngine.stopPlayback();
       setIsPlayingPreview(false);
     }
 
+    setRenderError('');
     setIsRendering(true);
-    setRenderProgress(10);
+    setRenderProgress(20);
 
-    // Fast, smooth client-side synthesis simulation
-    let progress = 10;
-    const interval = setInterval(() => {
-      progress += Math.floor(Math.random() * 18) + 12;
-      if (progress >= 100) {
-        progress = 100;
-        clearInterval(interval);
-        setTimeout(() => {
-          setIsRendering(false);
-          setRenderSuccess(true);
-          haptics.success();
-          // Consume 1 quota
-          appStore.consumeOneCredit('制作专属 9:16 短视频 MV 消耗1次');
-        }, 500);
-      }
-      setRenderProgress(progress);
-    }, 280);
+    try {
+      const posterDataUrl = await buildPosterDataUrl();
+      setRenderProgress(45);
+      const result = await renderShareVideo({
+        jobId: work.jobId,
+        index: work.songIndex || 0,
+        posterDataUrl,
+      });
+      setRenderProgress(100);
+      setVideoBlobUrl(result.videoUrl);
+      setRenderSuccess(true);
+      haptics.success();
+    } catch (e) {
+      setRenderProgress(0);
+      setRenderError(e instanceof Error ? e.message : String(e));
+      haptics.warning();
+    } finally {
+      setIsRendering(false);
+    }
   };
 
   // Active lyric calculation based on preview time
@@ -202,7 +283,7 @@ export const MVMakerModal: React.FC<MVMakerModalProps> = ({
                   创作专属 9:16 歌词短视频 MV
                 </h3>
                 <p className="text-[10px] text-[#A0AEC0]">
-                  相册照片裁剪 · 滚动歌词 · 署名微信昵称 · 快速合成
+                  相册照片 · 真实高光音频 · 可用时烧录同步歌词 · FFmpeg 合成
                 </p>
               </div>
             </div>
@@ -285,7 +366,7 @@ export const MVMakerModal: React.FC<MVMakerModalProps> = ({
                         <span className="text-[8px] px-1 bg-[#00B894] rounded text-white font-mono">原声MV</span>
                       </div>
                       <div className="text-[9px] text-white/80 drop-shadow truncate">
-                        《{work.title}》· 高潮片段
+                        《{work.title}》· 高光分享版
                       </div>
                     </div>
                   </div>
@@ -344,7 +425,7 @@ export const MVMakerModal: React.FC<MVMakerModalProps> = ({
                         <span className="w-1.5 h-1.5 rounded-full bg-[#00B894] animate-pulse" />
                         AI·DSP WORKSTATION
                       </span>
-                      <span className="text-[7px] text-[#00B894]/70">24-BIT 48kHz</span>
+                      <span className="text-[7px] text-[#00B894]/70">REAL AUDIO</span>
                     </div>
 
                     {/* Oscilloscope Waveform & Audio Spectrum */}
@@ -470,7 +551,13 @@ export const MVMakerModal: React.FC<MVMakerModalProps> = ({
               </div>
             )}
 
-            {/* Rendering Progress Overlay */}
+            {renderError && (
+              <div className="bg-[#4A1717]/70 p-3 rounded-2xl border border-[#FF5A67]/50 text-[11px] text-[#FFD8DC]">
+                {renderError}
+              </div>
+            )}
+
+                        {/* Rendering Progress Overlay */}
             {isRendering && (
               <div className="bg-[#23272C] p-4 rounded-2xl border border-[#00B894]/40 text-center space-y-2">
                 <div className="flex items-center justify-between text-xs font-bold">
@@ -487,7 +574,7 @@ export const MVMakerModal: React.FC<MVMakerModalProps> = ({
                   />
                 </div>
                 <p className="text-[10px] text-[#A0AEC0]">
-                  正在将相册画面、微缩放动效与卡拉OK歌词合成中，无需等待云端排队…
+                  正在把当前高光音频与竖版画面交给服务器 FFmpeg 合成；有同步歌词时间轴时自动烧录字幕。
                 </p>
               </div>
             )}
@@ -501,10 +588,10 @@ export const MVMakerModal: React.FC<MVMakerModalProps> = ({
               >
                 <div className="flex items-center justify-center gap-1.5 text-[#55EFC4] font-bold text-xs">
                   <CheckCircle2 className="w-4 h-4" />
-                  <span>专属 MV 视频已合成完毕！</span>
+                  <span>9:16 分享视频已真实生成</span>
                 </div>
                 <p className="text-[11px] text-white/90">
-                  9:16 高清画质 · 25秒高潮全曲 · 署名 @{user.nickname} 原创
+                  9:16 高清画质 · 真实高光音频 · 署名 @{user.nickname} 原创
                 </p>
               </motion.div>
             )}
@@ -522,17 +609,17 @@ export const MVMakerModal: React.FC<MVMakerModalProps> = ({
                 >
                   <Film className="w-4 h-4" />
                   <span>
-                    {isRendering ? '正在合成短视频…' : '立即合成 9:16 专属短视频 MV'}
+                    {isRendering ? '正在合成短视频…' : '生成真实 9:16 分享短视频'}
                   </span>
                 </button>
 
                 <div className="flex items-center justify-between px-1 text-[10px] text-[#A0AEC0]">
-                  <span>💡 消耗 1 次创作机会（剩余 {remainingCount} 次）</span>
+                  <span>💡 不额外消耗音乐创作次数</span>
                   <button
                     onClick={onOpenPayModal}
                     className="text-[#00B894] font-bold hover:underline cursor-pointer"
                   >
-                    获取更多次数 →
+                    分享视频为免费附加能力
                   </button>
                 </div>
               </div>
@@ -541,26 +628,17 @@ export const MVMakerModal: React.FC<MVMakerModalProps> = ({
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     id="btn-mv-download-video"
-                    onClick={() => {
+                    onClick={async () => {
+                      if (!videoBlobUrl) return;
                       haptics.success();
+                      await downloadFile(videoBlobUrl, `哼两句成歌-${work.title}-9x16分享视频.mp4`);
                       setDownloadSuccessToast(true);
-                      const dummyVideoContent = new Blob(['// 9:16-MP4-VIDEO-STREAM'], {
-                        type: 'video/mp4',
-                      });
-                      const url = URL.createObjectURL(dummyVideoContent);
-                      const a = document.createElement('a');
-                      a.href = url;
-                      a.download = `哼两句成歌-${work.title}-916短视频MV.mp4`;
-                      document.body.appendChild(a);
-                      a.click();
-                      document.body.removeChild(a);
-                      URL.revokeObjectURL(url);
                       setTimeout(() => setDownloadSuccessToast(false), 2800);
                     }}
                     className="py-3 px-3 rounded-2xl bg-white text-[#1A1A1A] font-bold text-xs shadow-md flex items-center justify-center gap-1.5 transition-transform active:scale-95 cursor-pointer"
                   >
                     <Download className="w-4 h-4 text-[#1A1A1A]" />
-                    <span>{downloadSuccessToast ? '已保存相册' : '保存到相册'}</span>
+                    <span>{downloadSuccessToast ? '已下载' : '下载真实 MP4'}</span>
                   </button>
 
                   <button
@@ -583,7 +661,7 @@ export const MVMakerModal: React.FC<MVMakerModalProps> = ({
                     animate={{ opacity: 1, y: 0 }}
                     className="p-2.5 bg-[#064E3B] text-[#55EFC4] rounded-xl text-center text-xs font-semibold border border-[#00B894]/40"
                   >
-                    🎬 9:16 视频已成功保存至本地相册！可直接发朋友圈/视频号。
+                    🎬 真实 MP4 已下载，可上传到朋友圈、视频号、抖音等平台。
                   </motion.div>
                 )}
               </div>

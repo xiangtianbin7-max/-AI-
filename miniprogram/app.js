@@ -5,20 +5,58 @@ App({
   globalData: {
     // 当前正在推进的创作（用于生成页与作品库之间的衔接）
     pendingJobId: '',
-    // 微信登录是否可用（后端未配 appid/secret 时为 false，功能退化为匿名但仍可用）
+    // 微信登录是否可用；体验版联调允许设备会话兜底，正式版仍要求真实微信身份。
     wxLoginReady: false,
+    // 微信隐私接口被调用时暂存 resolve；同一时刻可能有多个能力等待授权。
+    privacyResolvers: [],
+    privacyPageOpening: false,
   },
 
   onLaunch() {
+    this._registerPrivacyAuthorization();
     // 先把 deviceId 落下来，后续所有请求都带它
     session.getDeviceId();
-    // 会话不阻塞首屏：页面自己会 await，拿不到票也能匿名用（后端 AUTH_MODE=optional）
+    // 会话不阻塞首屏；正式功能请求会自行 await/401 重签。
     api
       .ensureSession()
       .then((r) => {
         this.globalData.wxLoginReady = !!(r && r.ok && r.data && r.data.userId);
       })
       .catch(() => {});
+  },
+
+  _registerPrivacyAuthorization() {
+    if (!wx.onNeedPrivacyAuthorization) return;
+    wx.onNeedPrivacyAuthorization((resolve, eventInfo) => {
+      this.globalData.privacyResolvers.push(resolve);
+      this.globalData.privacyReferrer = String((eventInfo && eventInfo.referrer) || '');
+
+      const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
+      const top = pages[pages.length - 1];
+      if (top && top.route === 'pages/privacy/privacy') {
+        if (typeof top.enableAuthorizationMode === 'function') top.enableAuthorizationMode();
+        return;
+      }
+      if (this.globalData.privacyPageOpening) return;
+      this.globalData.privacyPageOpening = true;
+      wx.navigateTo({
+        url: '/pages/privacy/privacy?authorize=1',
+        complete: () => { this.globalData.privacyPageOpening = false; },
+        fail: () => { this.finishPrivacyAuthorization(false); },
+      });
+    });
+  },
+
+  /** 由隐私页的标准授权按钮调用，使等待中的录音/相册/相机能力继续或结束。 */
+  finishPrivacyAuthorization(agreed, buttonId) {
+    const pending = this.globalData.privacyResolvers.splice(0);
+    for (const resolve of pending) {
+      try {
+        resolve(agreed
+          ? { event: 'agree', buttonId: buttonId || 'privacy-agree-btn' }
+          : { event: 'disagree' });
+      } catch (e) { /* 某个已失效回调不影响其他等待能力 */ }
+    }
   },
 
   onError(err) {

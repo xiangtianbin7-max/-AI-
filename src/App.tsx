@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { PageRoute, OrderPackage, SongWork } from './types';
-import { appStore } from './services/store';
+import { appStore, ORDER_PACKAGES } from './services/store';
 import { haptics } from './services/haptics';
 import { Smartphone, Laptop, Shield } from 'lucide-react';
 import { WeChatSimulator } from './components/WeChatSimulator';
@@ -14,7 +14,6 @@ import { WeChatShareModal } from './components/WeChatShareModal';
 import { MVMakerModal } from './components/MVMakerModal';
 import { AudioExportModal } from './components/AudioExportModal';
 import { WebFrontendStudio } from './components/WebFrontendStudio';
-import { AdminConsole } from './components/AdminConsole';
 
 import { HomePage } from './pages/HomePage';
 import { RecordReviewPage } from './pages/RecordReviewPage';
@@ -40,7 +39,7 @@ export default function App() {
   const [selectedWorkForAudioExport, setSelectedWorkForAudioExport] = useState<SongWork | null>(null);
 
   // Multi-Platform Display Mode: 'wechat' (微信小程序) | 'web_studio' (hum2.cn 网页端) | 'admin_console' (hum2.cn 后台管理)
-  const [displayMode, setDisplayMode] = useState<'wechat' | 'web_studio' | 'admin_console'>('wechat');
+  const [displayMode, setDisplayMode] = useState<'wechat' | 'web_studio'>('wechat');
 
   // Store Sync
   const [, setTick] = useState(0);
@@ -72,22 +71,22 @@ export default function App() {
 
   // Pay Modal Triggers
   const handleOpenPayForPackage = (pkg: OrderPackage) => {
-    const { order, pkg: packageObj } = appStore.createOrder(pkg.sku);
-    setSelectedPkgToPay(packageObj);
+    setSelectedPkgToPay(pkg);
     setIsPayModalOpen(true);
   };
 
   const handleOpenDefaultPay = () => {
-    const defaultPkg = appStore.createOrder('credits_7_tier1');
-    setSelectedPkgToPay(defaultPkg.pkg);
+    const defaultPkg = ORDER_PACKAGES.find((p) => p.sku === 'credits_7_tier1') || ORDER_PACKAGES[0];
+    setSelectedPkgToPay(defaultPkg);
     setIsPayModalOpen(true);
   };
 
-  const handlePaySuccess = async () => {
-    const orders = appStore.getOrders();
-    if (orders.length > 0) {
-      await appStore.confirmPayment(orders[0].id);
-    }
+  const handleConfirmPayment = async (pkg: OrderPackage): Promise<'paid' | 'redirected' | 'failed'> => {
+    return appStore.startRecharge(pkg.sku);
+  };
+
+  const handlePaid = async () => {
+    await appStore.refreshCredits();
     setIsPayModalOpen(false);
   };
 
@@ -145,10 +144,12 @@ export default function App() {
 
   const { count: remainingCount } = appStore.getRemainingGenerations();
   const canGoBack = !['home'].includes(currentRoute) && routeHistory.length > 1;
+  const showDevModeSwitcher = import.meta.env.DEV;
 
   return (
     <>
-      {/* GLOBAL MULTI-PLATFORM VIEWPORT SWITCHER (Top Floating Pill) */}
+      {/* Design/dev switcher only; production users never see admin/web debug controls. */}
+      {showDevModeSwitcher && (
       <div className="fixed top-2.5 right-3.5 z-50 flex items-center gap-1 bg-[#16181B]/90 backdrop-blur-md p-1 rounded-2xl border border-[#30353C] shadow-2xl">
         <button
           onClick={() => {
@@ -185,10 +186,10 @@ export default function App() {
         <button
           onClick={() => {
             haptics.lightTick();
-            setDisplayMode('admin_console');
+            window.location.href = '/admin.html';
           }}
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-            displayMode === 'admin_console'
+            false
               ? 'bg-[#00B894] text-[#0A0D0F] shadow-sm font-bold'
               : 'text-[#A4ACB8] hover:text-white hover:bg-[#22272E]'
           }`}
@@ -198,21 +199,16 @@ export default function App() {
           <span>运营后台</span>
         </button>
       </div>
+      )}
 
       {/* 1. hum2.cn DESKTOP WEB STUDIO */}
       {displayMode === 'web_studio' && (
         <WebFrontendStudio
           onSwitchToWeChat={() => setDisplayMode('wechat')}
-          onSwitchToAdmin={() => setDisplayMode('admin_console')}
-          onOpenPayModal={handleOpenDefaultPay}
-        />
-      )}
-
-      {/* 2. hum2.cn ADMIN CONSOLE (后台管理系统) */}
-      {displayMode === 'admin_console' && (
-        <AdminConsole
-          onSwitchToWeChat={() => setDisplayMode('wechat')}
-          onSwitchToWebStudio={() => setDisplayMode('web_studio')}
+          onOpenPayModal={(sku) => {
+            const pkg = ORDER_PACKAGES.find((p) => p.sku === sku) || ORDER_PACKAGES[0];
+            handleOpenPayForPackage(pkg);
+          }}
         />
       )}
 
@@ -226,7 +222,7 @@ export default function App() {
           title={getNavTitle(currentRoute)}
           remainingCredits={remainingCount}
           onOpenWebStudio={() => setDisplayMode('web_studio')}
-          onOpenAdminConsole={() => setDisplayMode('admin_console')}
+          onOpenAdminConsole={import.meta.env.DEV ? () => { window.location.href = '/admin.html'; } : undefined}
         >
           {currentRoute === 'home' && (
             <HomePage
@@ -279,7 +275,8 @@ export default function App() {
         isOpen={isPayModalOpen}
         pkg={selectedPkgToPay}
         onClose={() => setIsPayModalOpen(false)}
-        onPaySuccess={handlePaySuccess}
+        onConfirm={handleConfirmPayment}
+        onPaid={handlePaid}
       />
 
       {/* WeChat Share Bottom Sheet Modal */}

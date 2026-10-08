@@ -184,7 +184,10 @@ try {
     await removeWork('u7', 'del', D);
     ok((await listWorks('u7', D)).length === 0, '软删后列表看不到');
     ok((await listWorks('u7', { ...D, includeDeleted: true })).length === 1, 'includeDeleted 可见');
-    const r = await sweepExpiredWorks({ ...D, retentionDays: 60, now: NOW + 40 * DAY });
+    // removeWork records the real deletion time; measure from that timestamp,
+    // not the fixed historical fixture date (which drifts as CI time advances).
+    const deleted = (await listWorks('u7', { ...D, includeDeleted: true }))[0];
+    const r = await sweepExpiredWorks({ ...D, retentionDays: 60, now: Date.parse(deleted.deletedAt) + 40 * DAY });
     ok(r.purged >= 1, '超过墓碑期后彻底抹除');
   }
 

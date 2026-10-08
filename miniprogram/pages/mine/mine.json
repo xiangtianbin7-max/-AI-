@@ -1,5 +1,5 @@
 {
-  "navigationBarTitleText": "我的",
+  "navigationBarTitleText": "创作额度",
   "usingComponents": {
     "ai-badge": "/components/ai-badge/ai-badge"
   }

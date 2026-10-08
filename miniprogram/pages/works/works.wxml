@@ -1,40 +1,43 @@
 <view class="page">
+  <view class="page-head">
+    <view>
+      <view class="page-title">我的<text>声音作品</text></view>
+      <view class="page-sub">已创作保存 {{list.length}} 首专属歌曲</view>
+    </view>
+    <view class="create-button" bindtap="goCreate"><text>＋</text>去创作</view>
+  </view>
 
-  <view wx:if="{{loading}}" class="hl-empty">加载中…</view>
-  <view wx:elif="{{error}}" class="hl-empty">{{error}}</view>
-
-  <view wx:elif="{{list.length === 0}}" class="hl-empty">
-    <view>还没有作品</view>
-    <view class="hl-btn" bindtap="goCreate">去录一段</view>
+  <view wx:if="{{loading}}" class="empty-card">加载中…</view>
+  <view wx:elif="{{error}}" class="empty-card">{{error}}</view>
+  <view wx:elif="{{list.length === 0}}" class="empty-card empty-card--first">
+    <view class="empty-icon">♫</view>
+    <view class="empty-title">还没有属于你的歌曲</view>
+    <view class="empty-copy">按住麦克风哼两句、说句话，或录下窗外的雨声，立刻拥有第一首完整短歌。</view>
+    <view class="first-button" bindtap="goCreate">开启第一次免费创作</view>
   </view>
 
   <view wx:else class="list">
-    <view
-      wx:for="{{list}}"
-      wx:key="id"
-      class="item hl-panel"
-      data-job="{{item.jobId}}"
-      bindtap="open"
-    >
-      <view class="item__main">
-        <view class="item__title">{{item.title}}</view>
-        <view class="item__meta hl-dim">{{item.createdText}}</view>
-        <!-- 库列表每条都要带 AI 标注：合规要求「每一条内容」都可识别 -->
-        <view class="item__badge">
-          <ai-badge short="{{true}}" />
-        </view>
+    <view wx:for="{{list}}" wx:key="id" class="work-card" data-id="{{item.id}}" bindtap="open">
+      <view class="work-left">
+      <view class="cover">
+        <image wx:if="{{item.coverUrl}}" class="cover-image" src="{{item.coverUrl}}" mode="aspectFill" />
+        <view wx:else class="cover-disc">♫</view>
+        <view class="cover-play {{playingWorkId === item.id ? 'cover-play--on' : ''}}" data-id="{{item.id}}" catchtap="togglePlay">{{playingWorkId === item.id ? 'Ⅱ' : '▶'}}</view>
       </view>
-
-      <view class="item__ops">
-        <view
-          class="op {{item.starred ? 'op--on' : ''}}"
-          data-id="{{item.id}}"
-          data-star="{{item.starred}}"
-          catchtap="toggleStar"
-        >{{item.starred ? '★' : '☆'}}</view>
-        <view class="op op--del" data-id="{{item.id}}" catchtap="remove">删</view>
+      <view class="work-main">
+        <view class="work-title-row"><text class="work-title">{{item.title}}</text><text wx:if="{{item.starred}}" class="heart">♥</text></view>
+        <view class="work-meta"><text class="work-style">{{item.styleName}}</text><text>·</text><text>{{item.durationText}}</text><text class="ai-chip">AI生成</text></view>
+        <view wx:if="{{item.archived}}" class="archived-chip">音频已清理</view>
+        <view class="work-desc">{{item.inputDescription}} · {{item.createdText}}</view>
+      </view>
+      </view>
+      <view class="work-ops">
+        <view class="op-mv" data-id="{{item.id}}" catchtap="openMv"><view class="ui-icon ui-icon--video"></view><text>创作MV</text></view>
+        <view class="op" data-id="{{item.id}}" catchtap="openExport"><view class="ui-icon ui-icon--audio"></view></view>
+        <view class="op" data-id="{{item.id}}" catchtap="openShare"><view class="ui-icon ui-icon--share"></view></view>
+        <view class="op" data-id="{{item.id}}" catchtap="remove"><view class="ui-icon ui-icon--trash"></view></view>
       </view>
     </view>
   </view>
-
+  <audio-export work="{{exportWork}}" bindclose="closeExport" />
 </view>

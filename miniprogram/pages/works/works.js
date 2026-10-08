@@ -1,11 +1,15 @@
 const api = require('../../utils/api.js');
 const fmt = require('../../utils/format.js');
+const audioUtil = require('../../utils/audio.js');
+const workContext = require('../../utils/workContext.js');
 
 Page({
   data: {
     list: [],
     loading: true,
     error: '',
+    playingWorkId: '',
+    exportWork: null,
   },
 
   // 下拉刷新：小程序没有刷新按钮，用户只会下拉
@@ -14,34 +18,104 @@ Page({
   },
 
   onShow() {
+    this._visible = true;
     this._load();
   },
 
+  onHide() {
+    this._visible = false;
+    this._playSeq = (this._playSeq || 0) + 1;
+    if (this.audio) this.audio.stop();
+    this.setData({ playingWorkId: '' });
+  },
+
+  onUnload() {
+    this._visible = false;
+    this._loadSeq = (this._loadSeq || 0) + 1;
+    this._playSeq = (this._playSeq || 0) + 1;
+    if (this.audio) this.audio.destroy();
+    this.audio = null;
+  },
+
   async _load() {
+    const seq = this._loadSeq = (this._loadSeq || 0) + 1;
     this.setData({ loading: true });
     const r = await api.listWorks();
+    if (seq !== this._loadSeq) return;
     if (!r.ok) {
       this.setData({ loading: false, error: r.error || '加载失败' });
       return;
     }
     const raw = (r.data && (r.data.works || r.data)) || [];
-    const list = (Array.isArray(raw) ? raw : []).map((w) => ({
-      id: w.id,
-      title: w.title || '未命名',
-      jobId: w.jobId || '',
-      createdText: fmt.fromNow(w.createdAt || w.updatedAt),
-      starred: Boolean(w.starred),
-    }));
+    const list = (Array.isArray(raw) ? raw : []).map((w) => workContext.normalizeWork(w, fmt));
     this.setData({ list, loading: false, error: '' });
   },
 
+  _work(e) {
+    const w = this.data.list.find((item) => item.id === String(e.currentTarget.dataset.id));
+    if (!w || !w.jobId || w.songIndex < 0) {
+      wx.showToast({ title: '作品标识不完整，请刷新', icon: 'none' });
+      return null;
+    }
+    if (w.archived) {
+      wx.showToast({ title: '音频已清理，无法播放或导出', icon: 'none' });
+      return null;
+    }
+    return w;
+  },
+
   open(e) {
-    const jobId = e.currentTarget.dataset.job;
-    if (!jobId) {
-      wx.showToast({ title: '这条作品缺任务号', icon: 'none' });
+    const w = this._work(e);
+    if (w) wx.navigateTo({ url: workContext.route('detail', w) });
+  },
+
+  openMv(e) {
+    const w = this._work(e);
+    if (w) wx.navigateTo({ url: workContext.route('mv', w) });
+  },
+
+  openShare(e) {
+    const w = this._work(e);
+    if (w) wx.navigateTo({ url: workContext.route('share', w) });
+  },
+
+  openExport(e) {
+    const w = this._work(e);
+    if (w) this.setData({ exportWork: w });
+  },
+
+  closeExport() {
+    this.setData({ exportWork: null });
+  },
+
+  async togglePlay(e) {
+    const w = this._work(e);
+    if (!w) return;
+    const seq = this._playSeq = (this._playSeq || 0) + 1;
+    if (this.audio) this.audio.stop();
+    if (this.data.playingWorkId === w.id) {
+      this.setData({ playingWorkId: '' });
       return;
     }
-    wx.navigateTo({ url: `/pages/detail/detail?jobId=${encodeURIComponent(jobId)}` });
+    this.setData({ playingWorkId: '' });
+    const r = await api.getTask(w.jobId);
+    if (seq !== this._playSeq || !this._visible) return;
+    if (!r.ok || !r.data || !r.data.songs || !r.data.songs[w.songIndex]) {
+      wx.showToast({ title: r.error || '这首作品音频未就绪', icon: 'none' });
+      return;
+    }
+    if (!this.audio) {
+      this.audio = audioUtil.createInnerAudioContext({
+        onEnded: () => this.setData({ playingWorkId: '' }),
+        onError: () => {
+          this.setData({ playingWorkId: '' });
+          wx.showToast({ title: '播放失败，请检查媒体音量', icon: 'none' });
+        },
+      });
+    }
+    this.audio.src = api.audioSrc(w.jobId, w.songIndex, 'full', 'mp3', r.data.shareToken || '');
+    audioUtil.play(this.audio);
+    this.setData({ playingWorkId: w.id });
   },
 
   async toggleStar(e) {
@@ -71,6 +145,11 @@ Page({
     if (!ok) return;
     const r = await api.deleteWork(id);
     if (r.ok) {
+      if (this.data.playingWorkId === String(id)) {
+        this._playSeq = (this._playSeq || 0) + 1;
+        if (this.audio) this.audio.stop();
+        this.setData({ playingWorkId: '' });
+      }
       wx.showToast({ title: '已删除', icon: 'none' });
       this._load();
     } else {
