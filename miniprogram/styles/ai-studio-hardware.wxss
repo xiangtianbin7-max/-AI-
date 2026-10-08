@@ -1,0 +1,95 @@
+/* Visual source: xiangtianbin7-max/-AI- @ 6cc617f7636f1a2441140c17ae224e9e1ea22903
+ * src/index.css, source blob 9f38311dd0b0a77bc639d0a371b1bafd18c668f7.
+ * Exact original material rules; only px -> rpx (375px -> 750rpx) conversion.
+ * Do not retune colors, gradient stops or shadows during business bug fixes.
+ */
+
+.crt-screen {
+    background: radial-gradient(circle at 50% 50%, #15181a 0%, #0c0e10 100%);
+    position: relative;
+}
+
+.crt-scanlines {
+    background: linear-gradient(
+      rgba(18, 16, 16, 0) 50%, 
+      rgba(0, 0, 0, 0.35) 50%
+    );
+    background-size: 100% 8rpx;
+    pointer-events: none;
+}
+
+.pixel-green-glow {
+    color: #00FF66;
+    text-shadow: 0 0 10rpx rgba(0, 255, 102, 0.7), 0 0 20rpx rgba(0, 255, 102, 0.4);
+    font-family: 'VT323', 'JetBrains Mono', monospace;
+}
+
+.metal-chassis-bg {
+    background: linear-gradient(175deg, #878B91 0%, #797C82 50%, #6E7177 100%);
+    box-shadow: inset 0 2rpx 2rpx rgba(255, 255, 255, 0.35);
+}
+
+.precision-aluminum-knob {
+    background: 
+      radial-gradient(circle at 45% 42%, rgba(255, 255, 255, 0.75) 0%, rgba(255, 255, 255, 0) 58%),
+      conic-gradient(from 200deg at 50% 50%, 
+        #BFC3CA 0deg, 
+        #FFFFFF 45deg, 
+        #B2B6BF 95deg, 
+        #E6E9EE 160deg, 
+        #A2A7B0 210deg, 
+        #F8FAFC 265deg, 
+        #AAB0B8 315deg, 
+        #BFC3CA 360deg
+      );
+    box-shadow: 
+      0 14rpx 36rpx rgba(0, 0, 0, 0.22),
+      0 4rpx 10rpx rgba(0, 0, 0, 0.16),
+      inset 0 2rpx 2rpx rgba(255, 255, 255, 0.95),
+      inset 0 -3rpx 4rpx rgba(0, 0, 0, 0.28),
+      0 0 0 2rpx rgba(0, 0, 0, 0.08);
+}
+
+.vermilion-indicator-dot {
+    background: radial-gradient(circle at 40% 35%, #FF4D4D 0%, #E62E2E 70%, #C41C1C 100%);
+    box-shadow: 
+      inset 0 1.6rpx 2rpx rgba(0, 0, 0, 0.4),
+      0 1rpx 2rpx rgba(255, 255, 255, 0.45);
+}
+
+.metal-tile-bg {
+    background: linear-gradient(180deg, #8C9096 0%, #7C8086 100%);
+    box-shadow: inset 0 2rpx 0 rgba(255, 255, 255, 0.45), inset 0 -2rpx 2rpx rgba(0, 0, 0, 0.25);
+}
+
+.concave-well {
+    background: radial-gradient(circle at 50% 40%, #5E6268 0%, #4D5055 100%);
+    box-shadow: 
+      inset 0 6rpx 12rpx rgba(0, 0, 0, 0.45),
+      inset 0 -2rpx 4rpx rgba(255, 255, 255, 0.2),
+      0 2rpx 2rpx rgba(255, 255, 255, 0.3);
+}
+
+.tactile-key-raised {
+    box-shadow: 
+      0 10rpx 20rpx rgba(0, 0, 0, 0.3),
+      0 4rpx 6rpx rgba(0, 0, 0, 0.2),
+      inset 0 2rpx 2rpx rgba(255, 255, 255, 0.55),
+      inset 0 -4rpx 6rpx rgba(0, 0, 0, 0.35);
+}
+
+.cnc-micro-hole {
+    background: radial-gradient(circle at 40% 40%, #15181B 0%, #0D0F11 100%);
+    box-shadow: 
+      inset 0 2rpx 3rpx rgba(0, 0, 0, 0.8),
+      0 1rpx 1rpx rgba(255, 255, 255, 0.35);
+}
+
+.slider-groove {
+    background: linear-gradient(180deg, #44474D 0%, #35383D 100%);
+    box-shadow: 
+      inset 0 4rpx 10rpx rgba(0, 0, 0, 0.55),
+      inset 0 -2rpx 4rpx rgba(255, 255, 255, 0.15),
+      0 2rpx 2rpx rgba(255, 255, 255, 0.25);
+}
+

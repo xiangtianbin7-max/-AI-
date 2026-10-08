@@ -7,6 +7,64 @@
 .head {
   padding: 16rpx 4rpx 28rpx;
 }
+
+.authorize-card {
+  margin-bottom: 26rpx;
+  padding: 34rpx 30rpx 28rpx;
+  border: 2rpx solid rgba(0, 255, 102, .28);
+  border-radius: 30rpx;
+  background: radial-gradient(circle at 50% 0%, #1b2822 0%, #111615 72%);
+  box-shadow: 0 16rpx 40rpx rgba(0, 0, 0, .42), inset 0 0 34rpx rgba(0, 255, 102, .04);
+}
+.authorize-card__eyebrow {
+  color: #00ff66;
+  font-family: 'Courier New', monospace;
+  font-size: 18rpx;
+  letter-spacing: 3rpx;
+}
+.authorize-card__title {
+  margin-top: 12rpx;
+  color: #f2f4f5;
+  font-size: 31rpx;
+  font-weight: 700;
+  line-height: 1.45;
+}
+.authorize-card__text {
+  margin-top: 16rpx;
+  color: #aeb8b5;
+  font-size: 23rpx;
+  line-height: 1.75;
+}
+.authorize-card__agree,
+.authorize-card__decline {
+  width: 100%;
+  margin: 22rpx 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999rpx;
+  font-size: 25rpx;
+  line-height: 82rpx;
+}
+.authorize-card__agree::after,
+.authorize-card__decline::after { border: 0; }
+.authorize-card__agree {
+  background: linear-gradient(180deg, #00e0a8 0%, #00b894 100%);
+  color: #062018;
+  font-weight: 700;
+}
+.authorize-card__decline {
+  margin-top: 12rpx;
+  background: transparent;
+  color: #909a97;
+  line-height: 64rpx;
+}
+.authorize-card__more {
+  margin-top: 6rpx;
+  color: #79a89a;
+  text-align: center;
+  font-size: 21rpx;
+  line-height: 54rpx;
+}
 .head__title {
   font-size: 34rpx;
   font-weight: 600;
@@ -55,4 +113,12 @@
   font-size: 20rpx;
   text-align: center;
   margin-top: 12rpx;
+}
+
+
+.privacy__manage {
+  margin-top: 16rpx;
+  background: #1d2224;
+  color: #d7ddda;
+  border: 2rpx solid #3b4440;
 }

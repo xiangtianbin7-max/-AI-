@@ -7,32 +7,40 @@
     "pages/mine/mine",
     "pages/share/share",
     "pages/mv/mv",
-    "pages/privacy/privacy"
+    "pages/privacy/privacy",
+    "pages/voice-consent/voice-consent",
+    "pages/orders/orders"
   ],
   "window": {
     "backgroundTextStyle": "light",
-    "navigationBarBackgroundColor": "#0C0E10",
+    "navigationBarBackgroundColor": "#FFFFFF",
     "navigationBarTitleText": "哼两句成歌",
-    "navigationBarTextStyle": "white",
-    "backgroundColor": "#0C0E10"
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#F4F4F1"
   },
   "tabBar": {
-    "color": "#8A9096",
-    "selectedColor": "#00E0A8",
-    "backgroundColor": "#101314",
-    "borderStyle": "black",
+    "color": "#B8C0C4",
+    "selectedColor": "#171A1D",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
     "list": [
       {
         "pagePath": "pages/index/index",
-        "text": "创作"
+        "text": "成歌",
+        "iconPath": "assets/tabbar/song.png",
+        "selectedIconPath": "assets/tabbar/song-active.png"
       },
       {
         "pagePath": "pages/works/works",
-        "text": "作品"
+        "text": "我的作品",
+        "iconPath": "assets/tabbar/works.png",
+        "selectedIconPath": "assets/tabbar/works-active.png"
       },
       {
         "pagePath": "pages/mine/mine",
-        "text": "我的"
+        "text": "创作额度",
+        "iconPath": "assets/tabbar/credits.png",
+        "selectedIconPath": "assets/tabbar/credits-active.png"
       }
     ]
   },

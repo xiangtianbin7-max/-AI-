@@ -1,0 +1,24 @@
+.page { min-height: 100vh; box-sizing: border-box; padding: 32rpx 30rpx 64rpx; background: #f4f4f1; color: #202326; }
+.hero { padding: 36rpx 30rpx; border-radius: 28rpx; background: #171a1d; color: #fff; }
+.hero__eyebrow { color: #00e690; font-family: monospace; font-size: 20rpx; letter-spacing: 3rpx; }
+.hero__title { margin-top: 12rpx; font-size: 40rpx; font-weight: 800; }
+.hero__sub { margin-top: 12rpx; color: #b8c0c4; font-size: 22rpx; line-height: 1.6; }
+.notice { margin: 26rpx 0; padding: 24rpx 26rpx; border: 2rpx solid #f1c75b; border-radius: 20rpx; background: #fff9e8; color: #594512; font-size: 24rpx; line-height: 1.8; }
+.detail-toggle { margin: -4rpx 0 4rpx; color: #237a5d; text-align: center; font-size: 23rpx; line-height: 64rpx; }
+.details { margin-top: 34rpx; padding-top: 30rpx; border-top: 2rpx solid #dedfdb; }
+.details__title { color: #202326; text-align: center; font-size: 30rpx; font-weight: 800; }
+.details__version { margin-top: 8rpx; color: #8b9498; text-align: center; font-size: 20rpx; }
+.card { margin-top: 20rpx; padding: 28rpx; border: 2rpx solid #e4e5e2; border-radius: 24rpx; background: #fff; }
+.card__title { margin-bottom: 16rpx; font-size: 28rpx; font-weight: 800; }
+.card__text { margin-top: 10rpx; color: #566066; font-size: 24rpx; line-height: 1.85; }
+.strong { color: #1e3f35; font-weight: 700; }
+.consent { display: block; margin-top: 30rpx; padding: 24rpx; border-radius: 20rpx; background: #eafaf4; }
+.consent__label { display: flex; align-items: flex-start; gap: 14rpx; color: #23483b; font-size: 24rpx; line-height: 1.7; }
+.consent__label checkbox { flex: 0 0 auto; margin-top: 5rpx; transform: scale(.9); }
+.primary, .secondary, .danger { margin-top: 22rpx; border: 0; border-radius: 999rpx; font-size: 28rpx; font-weight: 800; }
+.primary { background: #171a1d; color: #fff; }
+.primary--disabled { opacity: .45; }
+.secondary { background: #fff; color: #566066; }
+.danger { background: #fff; color: #d43c3c; border: 2rpx solid #efc1c1; }
+.primary::after, .secondary::after, .danger::after { border: 0; }
+.foot { margin-top: 36rpx; color: #8b9498; text-align: center; font-size: 21rpx; }
