@@ -2,7 +2,7 @@
   <view wx:if="{{!error}}" class="generator">
     <view class="generator__head">
       <view>
-        <view class="generator__eyebrow">AI MUSIC ENGINE · REAL PIPELINE</view>
+        <view class="generator__eyebrow">哼两句成歌 · 录音棚</view>
         <view class="generator__title">正在把这段声音录成两首歌</view>
       </view>
       <view class="generator__pct">{{progress}}%</view>
@@ -12,19 +12,19 @@
     <view class="lamps">
       <view class="lamp">
         <view class="lamp__bezel"><view class="lamp__core lamp__core--green {{stepIndex >= 0 ? 'is-on' : ''}}"></view></view>
-        <text>INPUT</text>
+        <text>接收声音</text>
       </view>
       <view class="lamp">
         <view class="lamp__bezel"><view class="lamp__core lamp__core--cyan {{stepIndex >= 1 ? 'is-on' : ''}}"></view></view>
-        <text>MOTIF</text>
+        <text>理解灵感</text>
       </view>
       <view class="lamp">
         <view class="lamp__bezel"><view class="lamp__core lamp__core--amber {{stepIndex >= 3 ? 'is-on' : ''}}"></view></view>
-        <text>PROCESS</text>
+        <text>创作歌曲</text>
       </view>
       <view class="lamp">
         <view class="lamp__bezel"><view class="lamp__core lamp__core--red {{stepIndex >= 4 ? 'is-on' : ''}}"></view></view>
-        <text>MASTER</text>
+        <text>整理高光</text>
       </view>
     </view>
 
@@ -50,8 +50,8 @@
           <view class="reel__hub"></view>
         </view>
         <view class="side__text">
-          <text class="side__name">A SIDE</text>
-          <text class="side__state">{{stepIndex >= 3 ? (done ? 'READY' : 'RECORDING') : 'WAITING'}}</text>
+          <text class="side__name">A 面 · 第一首</text>
+          <text class="side__state">{{done ? '已完成' : (stepIndex >= 3 ? '创作中' : '准备中')}}</text>
         </view>
       </view>
       <view class="side {{stepIndex >= 3 ? 'side--active' : ''}}">
@@ -59,8 +59,8 @@
           <view class="reel__hub"></view>
         </view>
         <view class="side__text">
-          <text class="side__name">B SIDE</text>
-          <text class="side__state">{{stepIndex >= 3 ? (done ? 'READY' : 'RECORDING') : 'WAITING'}}</text>
+          <text class="side__name">B 面 · 第二首</text>
+          <text class="side__state">{{done ? '已完成' : (stepIndex >= 3 ? '创作中' : '准备中')}}</text>
         </view>
       </view>
     </view>
@@ -74,18 +74,38 @@
     </view>
 
     <view class="generator__foot">
-      <text>通常需要几十秒～2分钟</text>
+      <text>已等待 {{elapsedText}}</text>
       <text>完成后会自动打开 A / B 两面</text>
+    </view>
+  </view>
+
+  <view wx:if="{{!error}}" class="waiting-copy">
+    <view class="waiting-copy__eyebrow">下一步，就是听见你的歌</view>
+    <view class="waiting-copy__title">{{slow ? '比平时稍久，再给旋律一点时间' : '通常需要 40 秒～2 分钟'}}</view>
+    <view class="waiting-copy__body">{{slow ? '暂时还没收到最终结果。你可以先离开，稍后从首页「查看生成进度」回来。' : '这段时间里，AI 会把你录下的声音变成歌曲。完成后会自动打开试听页，A / B 两首都能听。'}}</view>
+    <view wx:if="{{networkNote}}" class="network-note">{{networkNote}}</view>
+    <view class="waiting-copy__return" bindtap="goHome" role="button">先离开，稍后回来查看 ›</view>
+  </view>
+
+  <view wx:if="{{!error}}" class="quick-guide">
+    <view class="quick-guide__head" bindtap="toggleGuide" role="button">
+      <text>第一次玩？三步就会</text><text>{{guideOpen ? '收起 −' : '展开 +'}}</text>
+    </view>
+    <view wx:if="{{guideOpen}}">
+      <view class="guide-step"><text class="guide-step__number">1</text><view><view class="guide-step__title">随便录一点声音</view><view class="guide-step__body">哼唱、说话、雨声都可以，推荐 8–15 秒。</view></view></view>
+      <view class="guide-step"><text class="guide-step__number">2</text><view><view class="guide-step__title">先听 A 面，再听 B 面</view><view class="guide-step__body">点 A / B 就能试听；喜欢哪首，就听完整版。</view></view></view>
+      <view class="guide-step"><text class="guide-step__number">3</text><view><view class="guide-step__title">把喜欢的那首分享出去</view><view class="guide-step__body">分享给朋友，也可以展开「更多」保存音频。</view></view></view>
     </view>
   </view>
 
   <view wx:else class="error-panel">
     <view class="error-panel__icon">!</view>
-    <view class="error-panel__title">这次没有完成</view>
+    <view class="error-panel__title">{{errorTitle}}</view>
     <view class="error-panel__text">{{error}}</view>
     <view class="error-actions">
-      <view class="error-btn" bindtap="goHome">再录一次</view>
-      <view class="error-btn error-btn--primary" bindtap="goWorks">看作品库</view>
+      <view class="error-btn" bindtap="goHome">{{recoverable ? '稍后再看' : '返回首页'}}</view>
+      <view wx:if="{{recoverable}}" class="error-btn error-btn--primary" bindtap="retryStatus">继续查询这次创作</view>
+      <view wx:else class="error-btn error-btn--primary" bindtap="goWorks">看作品库</view>
     </view>
   </view>
 </view>

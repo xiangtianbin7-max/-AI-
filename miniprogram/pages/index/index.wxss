@@ -123,3 +123,19 @@
 .tip { margin-top: 16rpx; padding: 12rpx 16rpx; border-radius: 16rpx; color: #F0F1F3; background: #2B2F34; border: 2rpx solid #484D54; font-size: 22rpx; }
 @keyframes signalPulse { from { transform: scaleY(.35); } to { transform: scaleY(1); } }
 @keyframes recPulse { from { opacity: .65; } to { opacity: 1; } }
+
+/* Incremental 0.1.9 update: preserve the chassis, knobs and event hit areas. */
+.resume-creation { display: flex; justify-content: space-between; gap: 12rpx; margin-bottom: 18rpx; padding: 20rpx; border-radius: 16rpx; background: #202a25; color: #e7f3ec; font-size: 23rpx; }
+.resume-creation text:last-child { color: #7af0a3; }
+.oled__message { line-height: 1.55; min-height: 78rpx; margin-bottom: 0; }
+.oled__start { color: #b2c9bb; font-size: 22rpx; text-align: center; line-height: 1.5; margin: 2rpx 0 24rpx; }
+.record-key { width: 112rpx; height: 112rpx; box-sizing: border-box; margin-bottom: 8rpx; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 38% 30%,#FF5252 0%,#E02636 55%,#A8101E 100%); border: 2rpx solid rgba(255,140,140,.45); box-shadow: 0 12rpx 24rpx rgba(0,0,0,.45),0 4rpx 8rpx rgba(180,20,30,.35),inset 0 3rpx 4rpx rgba(255,255,255,.7),inset 0 -5rpx 8rpx rgba(0,0,0,.4); transition: transform .12s ease-out,box-shadow .12s ease-out; }
+.record-key--pressed,.record-key--on { transform: translateY(4rpx); box-shadow: 0 3rpx 7rpx rgba(0,0,0,.4),inset 0 2rpx 3rpx rgba(255,255,255,.4); }
+.record-key--on { background: #d41026; border-color: #ffb4b4; }
+.record-stop { width: 32rpx; height: 32rpx; border-radius: 5rpx; background: #fff; }
+.record-mic { position: relative; width: 32rpx; height: 40rpx; border: 4rpx solid #fff; border-top: 0; border-radius: 0 0 20rpx 20rpx; box-sizing: border-box; }
+.record-mic__body { position: absolute; width: 16rpx; height: 30rpx; top: -10rpx; left: 4rpx; border: 3rpx solid #fff; box-sizing: border-box; border-radius: 12rpx; background: #e02636; }
+.record-mic__stand { position: absolute; width: 4rpx; height: 12rpx; bottom: -14rpx; left: 10rpx; background: #fff; }
+.record-mic__stand::after { content: ''; position: absolute; width: 24rpx; height: 4rpx; bottom: 0; left: -10rpx; border-radius: 2rpx; background: #fff; }
+.raised-metal-key { background: radial-gradient(circle at 38% 30%,#9DA1A8 0%,#767A80 55%,#565A60 100%); border: 2rpx solid rgba(255,255,255,.35); box-shadow: 0 10rpx 18rpx rgba(0,0,0,.4),0 4rpx 6rpx rgba(0,0,0,.25),inset 0 2rpx 4rpx rgba(255,255,255,.7),inset 0 -4rpx 6rpx rgba(0,0,0,.35); transition: transform .12s ease-out,box-shadow .12s ease-out; }
+.stack-action--pressed .raised-metal-key { transform: translateY(3rpx); box-shadow: 0 2rpx 5rpx rgba(0,0,0,.35),inset 0 2rpx 3rpx rgba(255,255,255,.4); }

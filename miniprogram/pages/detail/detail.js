@@ -11,6 +11,12 @@ Page({
     styleName: 'AI 专属作品',
     inputDescription: '这段声音',
     playing: false,
+    loading: true,
+    loadingAudio: false,
+    playError: '',
+    moreOpen: false,
+    lyricsOpen: false,
+    pairPreview: false,
     visualMode: 'tape',
     highlightDurationText: '0:23',
     highlightDurationSec: 23,
@@ -42,6 +48,8 @@ Page({
   },
 
   onLoad(q) {
+    this._visible = true;
+    this._unloaded = false;
     const jobId = (q && q.jobId) || '';
     if (!jobId) {
       this.setData({ error: '缺少作品标识' });
@@ -50,27 +58,58 @@ Page({
     const requestedSide = Math.max(0, Number(q && q.side) || 0);
     this._requestedSide = requestedSide;
     this.shareToken = String((q && q.shareToken) || '');
+    this._autoPlayPending = Boolean(q && q.from === 'creation' && q.autoplay === '1' && !this.shareToken);
     this.setData({ jobId });
 
     this.audio = audioUtil.createInnerAudioContext({
-      onEnded: () => this.setData({ playing: false }),
+      onEnded: () => this._onAudioEnded(),
+      onStop: () => { if (!this._unloaded) this.setData({ playing: false, loadingAudio: false }); },
       onCanplay: () => this._syncAudioProgress(),
       onTimeUpdate: () => this._syncAudioProgress(),
       onError: (e) => {
-        this.setData({ playing: false });
-        wx.showToast({ title: '播放失败，请打开媒体音量', icon: 'none' });
+        this._clearPlayWait();
+        if (this._unloaded) return;
+        this._previewPair = false;
+        this.setData({ playing: false, loadingAudio: false, pairPreview: false, playError: '暂时没有播放成功，点播放键重试' });
         console.error('[mp] 播放失败', e && e.errMsg);
       },
+    });
+    if (this.audio.onPlay) this.audio.onPlay(() => {
+      this._clearPlayWait();
+      if (!this._visible) {
+        if (this.audio) this.audio.pause();
+        return;
+      }
+      if (!this._unloaded) this.setData({ playing: true, loadingAudio: false, playError: '' });
+    });
+    if (this.audio.onPause) this.audio.onPause(() => {
+      if (!this._unloaded) this.setData({ playing: false, loadingAudio: false });
     });
     this._load();
   },
 
   onUnload() {
+    this._clearPlayWait();
+    this._unloaded = true;
+    this._visible = false;
+    this._autoPlayPending = false;
+    this._previewPair = false;
     if (this.audio) {
       this.audio.stop();
       this.audio.destroy();
       this.audio = null;
     }
+  },
+
+  onShow() { this._visible = true; },
+
+  onHide() {
+    this._clearPlayWait();
+    this._visible = false;
+    this._autoPlayPending = false;
+    this._previewPair = false;
+    if (this.audio) this.audio.pause();
+    this.setData({ playing: false, loadingAudio: false, pairPreview: false });
   },
 
   // 微信好友/群：分享当前正在听的 A 面或 B 面，落地仍回这个作品页。
@@ -89,15 +128,16 @@ Page({
 
   async _load() {
     const r = await api.getTask(this.data.jobId, this.shareToken);
+    if (this._unloaded) return;
     if (!r.ok) {
-      this.setData({ error: r.error || '加载失败' });
+      this.setData({ loading: false, error: r.error || '加载失败' });
       return;
     }
 
     const job = r.data || {};
     const songs = Array.isArray(job.songs) ? job.songs : [];
     if (!songs.length) {
-      this.setData({ error: '作品还没有准备好' });
+      this.setData({ loading: false, error: '作品还没有准备好' });
       return;
     }
 
@@ -105,7 +145,7 @@ Page({
     this.shareToken = String(job.shareToken || this.shareToken || '');
     const songIndex = this._requestedSide || 0;
     if (!Number.isInteger(songIndex) || !songs[songIndex]) {
-      this.setData({ error: '所选 A/B 面尚未就绪，请稍后重试' });
+      this.setData({ loading: false, error: '所选 A/B 面尚未就绪，请稍后重试' });
       return;
     }
     const lyricLines = workContext.lyricLines(songs[songIndex], job);
@@ -117,10 +157,66 @@ Page({
       createdText: fmt.fromNow(job.createdAt || job.updatedAt),
       sharedReadOnly: Boolean(job.sharedReadOnly),
       error: '',
+      loading: false,
     });
     this._applySong(songIndex, 'short');
     this._matchWork();
+    // Only the newly completed, owner-side creation flow tries autoplay.
+    // Shared links and the works library always keep explicit user control.
+    if (this._autoPlayPending && this._visible && !this.data.sharedReadOnly) {
+      this._autoPlayPending = false;
+      this._previewPair = songIndex === 0 && this.data.hasShort &&
+        Boolean(songs[1] && (songs[1].shortAvailable || (songs[1].short && songs[1].short.audioUrl)));
+      this.setData({ pairPreview: this._previewPair });
+      this._playCurrent();
+    }
   },
+
+  retryLoad() {
+    this.setData({ loading: true, error: '' });
+    this._load();
+  },
+
+  _playCurrent() {
+    if (!this.audio || !this._visible) return;
+    this._clearPlayWait();
+    this.setData({ loadingAudio: true, playError: '' });
+    this._playWaitTimer = setTimeout(() => {
+      if (this._unloaded || !this._visible || this.data.playing) return;
+      this._previewPair = false;
+      this.setData({ loadingAudio: false, pairPreview: false, playError: '点播放键，听听这首歌' });
+    }, 4000);
+    try { audioUtil.play(this.audio); }
+    catch (e) {
+      this._clearPlayWait();
+      this._previewPair = false;
+      this.setData({ playing: false, loadingAudio: false, pairPreview: false, playError: '点播放键，听听这首歌' });
+    }
+  },
+
+  _clearPlayWait() {
+    if (this._playWaitTimer) clearTimeout(this._playWaitTimer);
+    this._playWaitTimer = null;
+  },
+
+  _onAudioEnded() {
+    this._clearPlayWait();
+    if (this._unloaded) return;
+    this.setData({ playing: false, loadingAudio: false });
+    if (this._previewPair && this._visible && this.data.songIndex === 0 && this.data.variant === 'short' && this.data.songs[1]) {
+      this._previewPair = false;
+      this._applySong(1, 'short');
+      this._matchWork();
+      this.setData({ pairPreview: false });
+      this._playCurrent();
+    } else {
+      this._previewPair = false;
+      this.setData({ pairPreview: false });
+    }
+  },
+
+  toggleMore() { this.setData({ moreOpen: !this.data.moreOpen }); },
+  toggleLyrics() { this.setData({ lyricsOpen: !this.data.lyricsOpen }); },
 
   _applySong(index, variant) {
     const songs = this.data.songs || [];
@@ -155,6 +251,8 @@ Page({
       tapeLeftSize: 64,
       tapeRightSize: 42,
       playing: false,
+      loadingAudio: false,
+      playError: '',
       workId: '',
       starred: false,
       lyricLines: workContext.lyricLines(song, job),
@@ -164,14 +262,20 @@ Page({
 
   selectSide(e) {
     const index = Number(e.currentTarget.dataset.index) || 0;
-    if (index === this.data.songIndex) return;
+    this._previewPair = false;
+    this.setData({ pairPreview: false });
     if (!this.data.songs[index]) {
       wx.showToast({ title: '所选 A/B 面尚未就绪', icon: 'none' });
+      return;
+    }
+    if (index === this.data.songIndex) {
+      this.togglePlay();
       return;
     }
     if (this.audio) this.audio.stop();
     this._applySong(index, 'short');
     this._matchWork();
+    this._playCurrent();
   },
 
   async _matchWork() {
@@ -179,7 +283,7 @@ Page({
     const side = this.data.songIndex;
     const jobId = this.data.jobId;
     const r = await api.listWorks();
-    if (!r.ok || side !== this.data.songIndex || jobId !== this.data.jobId) return;
+    if (this._unloaded || !r.ok || side !== this.data.songIndex || jobId !== this.data.jobId) return;
     const raw = (r.data && (r.data.works || r.data)) || [];
     const works = Array.isArray(raw) ? raw : [];
     const exact = works.find(
@@ -192,6 +296,7 @@ Page({
 
   _setSrc(variant) {
     if (!this.audio) return;
+    this._clearPlayWait();
     const songs = this.data.songs || [];
     const song = songs[this.data.songIndex] || {};
     const hasShort = Boolean(song.shortAvailable || (song.short && song.short.audioUrl));
@@ -239,10 +344,11 @@ Page({
 
   restartAudio() {
     if (!this.audio) return;
+    this._previewPair = false;
+    this.setData({ pairPreview: false });
     try { this.audio.seek(0); } catch (err) { /* noop */ }
-    audioUtil.play(this.audio);
+    this._playCurrent();
     this.setData({
-      playing: true,
       currentTimeSec: 0,
       currentTimeText: '00:00',
       tapeLeftSize: 64,
@@ -252,23 +358,26 @@ Page({
 
   togglePlay() {
     if (!this.audio) return;
-    if (this.data.playing) {
+    this._previewPair = false;
+    this.setData({ pairPreview: false });
+    if (this.data.playing || this.data.loadingAudio) {
+      this._clearPlayWait();
       this.audio.pause();
-      this.setData({ playing: false });
+      this.setData({ playing: false, loadingAudio: false });
     } else {
-      audioUtil.play(this.audio);
-      this.setData({ playing: true });
+      this._playCurrent();
     }
   },
 
   switchVariant(e) {
     const v = e.currentTarget.dataset.v;
     if (v === this.data.variant) return;
-    const wasPlaying = this.data.playing;
+    this._previewPair = false;
+    this.setData({ pairPreview: false });
+    const wasPlaying = this.data.playing || this.data.loadingAudio;
     this._setSrc(v);
     if (wasPlaying) {
-      audioUtil.play(this.audio);
-      this.setData({ playing: true });
+      this._playCurrent();
     }
   },
 

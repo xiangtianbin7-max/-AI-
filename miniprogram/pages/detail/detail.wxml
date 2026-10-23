@@ -1,28 +1,40 @@
-<view class="page">
-  <view wx:if="{{error}}" class="empty">{{error}}</view>
-
+<view class="page result-page">
+  <view wx:if="{{error}}" class="empty">
+    <view>{{error}}</view>
+    <view class="retry-load" bindtap="retryLoad">重新查看这首作品</view>
+    <view class="retry-home" bindtap="goRecord">返回首页</view>
+  </view>
+  <view wx:elif="{{loading}}" class="empty">正在打开你的歌…</view>
   <block wx:else>
-    <view class="visual-switch">
-      <view class="visual-option {{visualMode === 'tape' ? 'visual-option--on' : ''}}" data-mode="tape" bindtap="switchVisual">
-        <text class="visual-icon visual-icon--green">◉</text>
-        <text>磁带机·波形震动</text>
+    <view class="result-intro">
+      <view class="result-intro__title">{{sharedReadOnly ? '朋友分享给你的歌' : (songCount > 1 ? '你的两首歌，做好了' : '你的歌，做好了')}}</view>
+      <view class="result-intro__note">{{pairPreview ? '先听 A 面高光，播完接着听 B 面' : '点 A / B 就能试听，喜欢哪首就听完整版'}}</view>
+    </view>
+
+    <!-- A/B is a choice of songs, separate from highlight/full length. Keep indices intact. -->
+    <view class="side-picker result-sides">
+      <view class="side-pill {{songIndex === 0 ? 'side-pill--on' : ''}}" data-index="0" bindtap="selectSide" role="button">
+        <text class="side-pill__letter">A 面 <text class="side-pill__play">{{songIndex === 0 && playing ? 'Ⅱ' : '▶'}}</text></text>
+        <text class="side-pill__title">{{songs[0].title || '第一首专属歌'}}</text>
+        <text class="side-pill__state">{{songIndex === 0 ? (playing ? '正在播放' : (loadingAudio ? '音频加载中…' : '点此播放')) : '点此试听'}}</text>
       </view>
-      <view class="visual-option {{visualMode === 'vinyl' ? 'visual-option--on' : ''}}" data-mode="vinyl" bindtap="switchVisual">
-        <text class="visual-icon">◎</text>
-        <text>经典黑胶唱盘</text>
+      <view class="side-pill {{songIndex === 1 ? 'side-pill--on' : ''}} {{!songs[1] ? 'side-pill--waiting' : ''}}" data-index="1" bindtap="selectSide" role="button">
+        <text class="side-pill__letter">B 面 <text class="side-pill__play">{{songIndex === 1 && playing ? 'Ⅱ' : '▶'}}</text></text>
+        <text class="side-pill__title">{{songs[1].title || '第二首专属歌'}}</text>
+        <text class="side-pill__state">{{!songs[1] ? '暂未就绪' : (songIndex === 1 ? (playing ? '正在播放' : (loadingAudio ? '音频加载中…' : '点此播放')) : '点此试听')}}</text>
       </view>
     </view>
 
-    <view class="status-row">
-      <view class="status-copy">
-        <view class="status-main"><text class="status-dot"></text>{{playing ? 'PLAYING' : 'PAUSED · READY'}}</view>
-        <view class="status-song">{{styleName}} · {{inputDescription}}</view>
+    <view class="song-head">
+      <view class="song-pill">♪ {{styleName}} · {{inputDescription}}</view>
+      <view wx:if="{{!editingTitle}}" class="song-title" bindtap="startEditTitle">《{{title}}》</view>
+      <view wx:else class="title-editor">
+        <input class="title-input" value="{{titleDraft}}" maxlength="30" focus="{{editingTitle}}" bindinput="onTitleInput" bindconfirm="commitTitle" />
+        <text bindtap="commitTitle">保存</text><text bindtap="cancelEditTitle">取消</text>
       </view>
-      <view class="stage-indicators">
-        <view class="indicator indicator--on"><text>◉</text><text>磁带转动</text></view>
-        <view class="indicator"><text>〽</text><text>音频波形</text></view>
-      </view>
+      <view class="song-date">创作于 {{createdText}}</view>
     </view>
+
 
     <view class="media-stage">
       <view wx:if="{{visualMode === 'tape'}}" class="tape-machine">
@@ -64,65 +76,47 @@
       </view>
     </view>
 
-    <view wx:if="{{songCount > 1}}" class="side-selection">
-      <view class="side-selection__hint">一次创作 · 两首专属歌曲，点击切换试听</view>
-      <view class="side-picker">
-        <view wx:for="{{songs}}" wx:key="taskId" class="side-pill {{songIndex === index ? 'side-pill--on' : ''}}" data-index="{{index}}" bindtap="selectSide">
-          <text class="side-pill__letter">{{index === 0 ? 'A 面' : 'B 面'}}</text>
-          <text class="side-pill__title">{{item.title || (index === 0 ? '第一首专属歌' : '第二首专属歌')}}</text>
-          <text class="side-pill__state">{{songIndex === index ? '● 当前选择' : '点击试听'}}</text>
-        </view>
-      </view>
-    </view>
-
-    <view class="song-head">
-      <view class="song-pill">♪ {{styleName}} · {{inputDescription}}</view>
-      <view wx:if="{{!editingTitle}}" class="song-title" bindtap="startEditTitle">《{{title}}》</view>
-      <view wx:else class="title-editor">
-        <input class="title-input" value="{{titleDraft}}" maxlength="30" focus="{{editingTitle}}" bindinput="onTitleInput" bindconfirm="commitTitle" />
-        <text bindtap="commitTitle">保存</text><text bindtap="cancelEditTitle">取消</text>
-      </view>
-      <view class="song-date">创作于 {{createdText}}</view>
-    </view>
 
     <view class="player-card">
       <view class="version-switch">
-        <view class="version {{variant === 'short' ? 'version--on' : ''}}" data-v="short" bindtap="switchVariant">
-          <text class="version-dot version-dot--pink"></text>
-          <text>高光片段 [{{highlightDurationText}}]</text>
-        </view>
-        <view class="version {{variant === 'full' ? 'version--on' : ''}}" data-v="full" bindtap="switchVariant">
-          <text class="version-dot version-dot--green"></text>
-          <text>播放完整版 [{{durationText}}]</text>
-        </view>
+        <view wx:if="{{hasShort}}" class="version {{variant === 'short' ? 'version--on' : ''}}" data-v="short" bindtap="switchVariant">先听高光 · {{highlightDurationText}}</view>
+        <view class="version {{variant === 'full' ? 'version--on' : ''}}" data-v="full" bindtap="switchVariant">听完整首 · {{durationText}}</view>
       </view>
-
-      <view class="time-row">
-        <text>{{currentTimeText}}</text>
-        <text class="time-mode">{{variant === 'short' ? '副歌高潮' : '完整歌曲'}} <text class="time-total">{{variant === 'short' ? highlightDurationText : durationText}}</text></text>
-      </view>
-      <slider class="timeline" min="0" max="{{activeDurationSec}}" value="{{currentTimeSec}}" step="0.5" block-size="14" activeColor="#1A1A1A" backgroundColor="#E0DED7" bindchange="seekAudio" />
-
+      <view class="time-row"><text>{{currentTimeText}}</text><text>{{variant === 'short' ? highlightDurationText : durationText}}</text></view>
+      <slider class="timeline" min="0" max="{{activeDurationSec}}" value="{{currentTimeSec}}" step="0.5" block-size="14" activeColor="#00a878" backgroundColor="#E0DED7" bindchange="seekAudio" />
       <view class="player-actions">
-        <view class="action-round action-round--like {{starred ? 'action-round--liked' : ''}}" bindtap="toggleStar">♥</view>
-        <view class="master-play" bindtap="togglePlay">{{playing ? 'Ⅱ' : '▶'}}</view>
-        <view class="action-round" bindtap="restartAudio">↻</view>
+        <view class="player-small-action" bindtap="restartAudio">↻ 重听</view>
+        <view class="master-play" bindtap="togglePlay" role="button">{{playing ? 'Ⅱ' : (loadingAudio ? '…' : '▶')}}</view>
+        <view class="player-small-action" bindtap="toggleStar">{{starred ? '♥ 已收藏' : '♡ 收藏'}}</view>
       </view>
-    </view>
-
-    <view class="lyrics-card">
-      <view class="lyrics-tabs"><text class="lyrics-tab lyrics-tab--on">AI 专属歌词</text><text class="lyrics-tab">创作理念与背景</text></view>
-      <view wx:if="{{lyricLines.length}}" class="lyrics-body">
-        <view wx:for="{{lyricLines}}" wx:key="*this" class="lyric-line">{{item}}</view>
-      </view>
-      <view wx:else class="lyrics-empty">这首歌暂时没有歌词</view>
+      <view class="play-hint">{{playError || (loadingAudio ? '正在加载音频，稍等一下…' : (playing ? (songIndex === 0 ? '正在听 A 面' : '正在听 B 面') : '点播放，听听刚才那段声音变成了什么'))}}</view>
     </view>
 
     <view class="share-tools">
       <button wx:if="{{sharedReadOnly}}" open-type="share" class="share-button">继续分享</button>
       <view wx:else class="share-button" bindtap="goShare">分享这首歌</view>
-      <view class="share-button share-button--light" bindtap="saveAudio">保存音频</view>
-      <view class="share-button share-button--light" bindtap="goRecord">再录一个</view>
+      <view class="share-button share-button--light" bindtap="goRecord">{{sharedReadOnly ? '我也录一段' : '再创作一首'}}</view>
+    </view>
+
+    <view class="more-toggle" bindtap="toggleMore" role="button">
+      <text>更多 · 歌词 / 外观 / 保存</text><text>{{moreOpen ? '收起 −' : '展开 +'}}</text>
+    </view>
+    <view wx:if="{{moreOpen}}" class="more-panel">
+      <view class="more-row" bindtap="toggleLyrics"><text>查看这首歌的歌词</text><text>{{lyricsOpen ? '−' : '+'}}</text></view>
+      <view wx:if="{{lyricsOpen}}" class="lyrics-card">
+        <view wx:if="{{lyricLines.length}}" class="lyrics-body"><view wx:for="{{lyricLines}}" wx:key="*this" class="lyric-line">{{item}}</view></view>
+        <view wx:else class="lyrics-empty">这首歌暂时没有歌词</view>
+      </view>
+      <view class="more-caption">播放器外观</view>
+      <view class="visual-switch">
+        <view class="visual-option {{visualMode === 'tape' ? 'visual-option--on' : ''}}" data-mode="tape" bindtap="switchVisual">◉ 磁带机</view>
+        <view class="visual-option {{visualMode === 'vinyl' ? 'visual-option--on' : ''}}" data-mode="vinyl" bindtap="switchVisual">◎ 黑胶唱盘</view>
+      </view>
+      <view class="more-row" bindtap="saveAudio"><text>保存当前音频</text><text>›</text></view>
+      <view wx:if="{{!sharedReadOnly}}" class="more-row" bindtap="goShare"><text>音频导出与分享选项</text><text>›</text></view>
+      <view wx:if="{{!sharedReadOnly}}" class="more-row" bindtap="goMv"><text>制作音乐短片</text><text>›</text></view>
+      <view wx:if="{{!sharedReadOnly}}" class="more-row" bindtap="startEditTitle"><text>修改歌名</text><text>›</text></view>
+      <view class="more-meta">{{styleName}} · 创作于 {{createdText}}</view>
     </view>
   </block>
 </view>
