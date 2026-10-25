@@ -16,6 +16,7 @@ import { appStore } from '../services/store';
 import { copyText } from '../services/clipboard';
 import { PageRoute } from '../types';
 import { BRAND } from '../components/AiGeneratedBadge';
+import { authHeaders } from '../services/api';
 
 interface ShareExportPageProps {
   onNavigate: (route: PageRoute) => void;
@@ -77,6 +78,19 @@ export const ShareExportPage: React.FC<ShareExportPageProps> = ({ onNavigate }) 
     bg.addColorStop(1, bottom);
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Use this song's real cover on direct export; same-origin proxy keeps canvas exportable.
+    if (currentWork.coverUrl && currentWork.jobId) {
+      try {
+        const response = await fetch(`/api/v1/cover/${encodeURIComponent(currentWork.jobId)}/${currentWork.songIndex||0}`,{headers:authHeaders(),signal:AbortSignal.timeout(8000)});
+        if(response.ok) {
+          const image = await createImageBitmap(await response.blob());
+          const scale=Math.max(1080/image.width,1920/image.height);
+          ctx.drawImage(image,(1080-image.width*scale)/2,(1920-image.height*scale)/2,image.width*scale,image.height*scale);image.close();
+          ctx.fillStyle='rgba(0,0,0,.62)';ctx.fillRect(0,0,1080,1920);
+        }
+      } catch { /* A styled, titled poster remains available if the upstream image is unavailable. */ }
+    }
 
     ctx.fillStyle = 'rgba(255,255,255,0.92)';
     ctx.font = '600 42px sans-serif';

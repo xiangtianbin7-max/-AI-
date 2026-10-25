@@ -2,13 +2,15 @@
 // 启动：node server.js   （先 cp .env.example .env 并填好密钥）
 import 'dotenv/config';
 import express from 'express';
+import { registerExperienceRoutes } from './server/experienceRoutes.js';
+import { modelConfig } from './server/modelSettings.js';
 import { createMiniProgramCodeService } from './server/miniprogramCode.js';
 import { wechatAccessToken } from './server/safety/moderation.js';
 import { unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { startPipeline, getJob, getTranscodeInfo, peekJob, getProviderInfo, getPersistenceInfo } from './server/pipeline.js';
 import { isFfmpegUsable, toWav16k } from './server/utils/transcode.js';
-import { ensureFormat, mimeForFormat, publicAudioToFs } from './server/utils/derive.js';
+import { ensureFormat, ensureTrimmed, mimeForFormat, publicAudioToFs } from './server/utils/derive.js';
 import { renderShareVideo } from './server/utils/shareVideo.js';
 // 音频清理：WAV 是「点下载时按需生成」的无压缩产物（短歌一份 11.5MB），
 // 用完就该清。作品的 m4a/mp3 属于用户资产，本模块永不触碰。详见 server/utils/audioCleanup.js
@@ -293,16 +295,16 @@ app.get('/api/v1/health', async (req, res) => {
   res.json({
     ok: true,
     providers: {
-      deepseek: Boolean(process.env.DEEPSEEK_API_KEY),
-      qwen: Boolean(process.env.QWEN_API_KEY),
-      sunoAgent: Boolean(process.env.SUNO_AGENT_BASE_URL && process.env.SUNO_AGENT_API_KEY),
-      mureka: Boolean(process.env.MUREKA_API_KEY),
+      deepseek: Boolean(modelConfig('lyrics').key),
+      qwen: Boolean(modelConfig('audio').key),
+      sunoAgent: Boolean(modelConfig('suno').base && modelConfig('suno').key),
+      mureka: Boolean(modelConfig('mureka').key),
     },
     models: {
-      lyrics: process.env.DEEPSEEK_MODEL || 'deepseek-v4.1-flash',
-      audio: process.env.QWEN_OMNI_MODEL || 'qwen3.8-omni-flash',
-      suno: process.env.SUNO_MODEL || 'chirp-hawk-wild',
-      mureka: process.env.MUREKA_MODEL || 'mureka-7.6',
+      lyrics: modelConfig('lyrics').model,
+      audio: modelConfig('audio').model,
+      suno: modelConfig('suno').model,
+      mureka: modelConfig('mureka').model,
     },
     // 出歌模型路由：SONG_PROVIDER 决定主模型，SONG_PROVIDER_FALLBACK 决定兜底
     songModel: getProviderInfo(),
@@ -547,6 +549,7 @@ app.post('/api/v1/wx/login', async (req, res) => {
 //    —— 改一下就能读别人的作品、花别人的额度。令牌由服务端 HMAC 签名，客户端造不出来。
 // 换到票之后，前端一律用 `Authorization: Bearer <token>`，身份不再出现在 URL 里
 //    （顺带解决身份被 Nginx 访问日志明文记录的问题）。
+registerExperienceRoutes(app, { identityOf, requireAdmin, getUser, listUsers, listOrders, loadJobs, getJob, peekJob, getWork, listWorks, issueToken, issueShareToken, getToken:wechatAccessToken, ensureTrimmed, cheapGuard, authorizeJobRead });
 const getMiniProgramCode = createMiniProgramCodeService({ getToken: wechatAccessToken });
 app.get('/api/v1/miniprogram/code', async (_req, res) => {
   try {

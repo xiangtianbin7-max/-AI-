@@ -22,6 +22,7 @@
 //   docs/上线决策备忘-AI音乐生成与技术备案路径.md
 
 /** 与 suno.js 保持同一套 joinUrl 语义，避免两处 base 拼接行为不一致 */
+import { modelConfig } from '../modelSettings.js';
 function joinUrl(base, path) {
   const b = String(base || '').trim().replace(/\/+$/, '');
   let p = String(path || '').trim();
@@ -65,12 +66,11 @@ function normalizeModelId(raw) {
 
 /** 是否已配置 Mureka（主链路可据此决定要不要走兜底） */
 export function isConfigured() {
-  return Boolean(process.env.MUREKA_API_KEY);
+  return Boolean(modelConfig('mureka').key);
 }
 
 function cfg() {
-  const base = process.env.MUREKA_BASE_URL || 'https://api.mureka.cn';
-  const key = process.env.MUREKA_API_KEY;
+  const { base, key } = modelConfig('mureka');
   if (!key) {
     throw new Error('Mureka 未配置：请在 .env 设置 MUREKA_API_KEY（国内站为 platform.mureka.cn 申请的 key）');
   }
@@ -98,10 +98,10 @@ export async function submitSong({
   const { base, headers } = cfg();
   const path = process.env.MUREKA_SUBMIT_PATH || '/v1/song/generate';
   const url = joinUrl(base, path);
-  const model = normalizeModelId(process.env.MUREKA_MODEL || 'mureka-7.6');
+  const model = normalizeModelId(modelConfig('mureka').model);
 
   // Mureka 用 prompt/desc 描述风格；把我们的风格标签拼成一句短语最稳。
-  const styleText = [styleTags, stylePrompt].filter(Boolean).join(', ').trim();
+  const styleText = [styleTags, stylePrompt, modelConfig('mureka').prompt].filter(Boolean).join(', ').trim();
   const body = {
     lyrics: String(lyrics || ''),
     model,
@@ -277,8 +277,8 @@ export function describe() {
   return {
     name: 'mureka',
     vendor: '昆仑万维（境内主体，可申请算法备案材料）',
-    base: process.env.MUREKA_BASE_URL || 'https://api.mureka.cn',
-    model: normalizeModelId(process.env.MUREKA_MODEL || 'mureka-7.6'),
+    base: modelConfig('mureka').base,
+    model: normalizeModelId(modelConfig('mureka').model),
     pricePerSongCNY: 0.25,
     supportsAlignedLyrics: false,
     configured: isConfigured(),

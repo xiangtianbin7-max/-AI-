@@ -53,6 +53,16 @@ function harness(page, api = {}) {
     },
   };
   const fakeApi = { getAccount: async () => ({ ok: false }), listWorks: async () => ({ ok: true, data: [] }), ...api };
+  const moduleCache = new Map();
+  function loadCommonJs(file) {
+    if (moduleCache.has(file)) return moduleCache.get(file).exports;
+    const module = { exports: {} }; moduleCache.set(file, module);
+    vm.runInNewContext(fs.readFileSync(file,'utf8'), { ...ctx, module, exports:module.exports, require:name=>{
+      if(name.endsWith('/api.js')||name==='./api.js') return fakeApi;
+      return loadCommonJs(path.resolve(path.dirname(file),name));
+    } }, {filename:file});
+    return module.exports;
+  }
   const ctx = {
     wx, getApp: () => app, Page: value => { config = value; },
     console,
@@ -69,7 +79,7 @@ function harness(page, api = {}) {
         play(ctx) { ctx.playCalls++; },
       };
       if (name.endsWith('/voiceConsent.js')) return { has: () => true };
-      return actualRequire(path.resolve(root, 'miniprogram/pages', page, name));
+      return loadCommonJs(path.resolve(root, 'miniprogram/pages', page, name));
     },
   };
   vm.runInNewContext(fs.readFileSync('miniprogram/pages/' + page + '/' + page + '.js', 'utf8'), ctx);

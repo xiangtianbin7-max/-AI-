@@ -37,9 +37,9 @@ export function joinUrl(base, path) {
   return b + '/' + pSeg.slice(overlap).join('/');
 }
 
+import { modelConfig, musicDefaults } from '../modelSettings.js';
 function cfg() {
-  const base = process.env.SUNO_AGENT_BASE_URL;
-  const key = process.env.SUNO_AGENT_API_KEY;
+  const { base, key } = modelConfig('suno');
   if (!base || !key) {
     throw new Error('SUNO 代理商未配置：请在 .env 设置 SUNO_AGENT_BASE_URL / SUNO_AGENT_API_KEY');
   }
@@ -67,7 +67,9 @@ export async function submitSong({
 } = {}) {
   const { base, headers } = cfg();
   const path = process.env.SUNO_SUBMIT_PATH || '/api/v1/music/generate';
-  const mv = (process.env.SUNO_MODEL || 'chirp-hawk-wild').trim();
+  const mv = modelConfig('suno').model;
+  styleTags = [styleTags, modelConfig('suno').prompt].filter(Boolean).join(', ');
+  sliders = { ...musicDefaults(), ...(sliders || {}) };
 
   const meta = { create_mode: 'custom' };
   if (vocalGender === 'm' || vocalGender === 'f') meta.vocal_gender = vocalGender;
@@ -340,7 +342,7 @@ function safeJson(text) {
 
 /** 是否已配置代理商凭据（provider 注册层据此判断兜底是否可用） */
 export function isConfigured() {
-  return Boolean(process.env.SUNO_AGENT_BASE_URL && process.env.SUNO_AGENT_API_KEY);
+  const c = modelConfig('suno'); return Boolean(c.base && c.key);
 }
 
 /** 给 /api/health 用的能力声明 */
@@ -348,8 +350,8 @@ export function describe() {
   return {
     name: 'suno',
     vendor: '境内代理商（open.suno.cn）',
-    base: process.env.SUNO_AGENT_BASE_URL || '',
-    model: process.env.SUNO_MODEL || 'chirp-hawk-wild',
+    base: modelConfig('suno').base,
+    model: modelConfig('suno').model,
     pricePerRequestCNY: 0.40,
     pricePerSongCNY: 0.20,
     pricePerAlignCNY: 0.01,

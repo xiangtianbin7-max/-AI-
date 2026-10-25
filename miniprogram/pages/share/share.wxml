@@ -105,14 +105,10 @@
             class="fmt {{downloadFormat==='mp3' ? 'fmt--on' : ''}}"
             bindtap="pickMp3"
           >MP3</view>
-          <view
-            class="fmt {{downloadFormat==='wav' ? 'fmt--on' : ''}} {{ (!wavAllowed) ? 'fmt--dis' : '' }}"
-            bindtap="pickWav"
-          >WAV</view>
         </view>
       </view>
-      <view wx:if="{{!wavAllowed}}" class="card__note">
-        完整版约 30MB，WAV 仅对高光分享版开放 · 切到高光分享版即可下载无损
+      <view class="card__note" bindtap="pickWav">
+        需要 WAV？电脑访问 hum2.cn，扫码同步后下载 ›
       </view>
       <view class="lybtn" bindtap="downloadLyrics">
         <text>📄</text>
@@ -227,7 +223,7 @@
     </view>
 
     <view class="foot">
-      一次创作交付 A/B 两首完整歌 · 每首自动生成高光分享版 · MP3/歌词可下载 · WAV 限高光版
+      一次创作交付 A/B 两首完整歌 · MP3 / 歌词可下载 · WAV 请到网页端下载
     </view>
   </scroll-view>
 

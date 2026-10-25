@@ -3,6 +3,7 @@ const fmt = require('../../utils/format.js');
 const audioUtil = require('../../utils/audio.js');
 const voiceConsent = require('../../utils/voiceConsent.js');
 const pendingCreation = require('../../utils/pendingCreation.js');
+const telemetry = require('../../utils/telemetry.js');
 
 const app = getApp();
 
@@ -129,6 +130,7 @@ Page({
   },
 
   onShow() {
+    telemetry.track('visit');
     const pending = pendingCreation.get();
     this.setData({ pendingJobId: app.globalData.pendingJobId || (pending && pending.jobId) || '' });
     this._clearHints();
@@ -324,7 +326,7 @@ Page({
       tip: tooShort ? ('至少录 ' + MIN_SEC + ' 秒') : '',
     });
 
-    if (!tooShort && path) this._prepareAnalysis(path);
+    if (!tooShort && path) { telemetry.track('record_valid'); this._prepareAnalysis(path); }
   },
 
   async _prepareAnalysis(filePath) {
@@ -528,6 +530,7 @@ Page({
     }
 
     app.globalData.pendingJobId = jobId;
+    telemetry.track('generate_submit', jobId);
     pendingCreation.remember(jobId);
     wx.navigateTo({ url: '/pages/generating/generating?jobId=' + encodeURIComponent(jobId) });
     this.setData({

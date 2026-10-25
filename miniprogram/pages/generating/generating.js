@@ -57,7 +57,7 @@ Page({
     const seconds = Math.max(0, Math.floor((Date.now() - this._startedAt) / 1000));
     this.setData({
       elapsedText: seconds < 60 ? seconds + ' 秒' : Math.floor(seconds / 60) + ' 分 ' + seconds % 60 + ' 秒',
-      slow: seconds >= 120,
+      slow: seconds >= 90,
     });
   },
 

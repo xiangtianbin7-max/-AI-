@@ -21,19 +21,25 @@ import {
 import { getAdminToken, setAdminToken, validateAdminToken } from './adminApi';
 import { Button, Input, Panel } from './ui';
 import { OverviewPage } from './pages/Overview';
+import { OperationsPage } from './pages/Operations';
+import { CreationsPage } from './pages/Creations';
+import { ModelsPage } from './pages/Models';
 import { UsersPage } from './pages/Users';
 import { OrdersPage } from './pages/Orders';
 import { AssetsPage } from './pages/Assets';
 import { ApisPage } from './pages/Apis';
 
-export type AdminRoute = 'overview' | 'users' | 'orders' | 'assets' | 'apis';
+export type AdminRoute = 'overview' | 'creations' | 'models' | 'users' | 'orders' | 'assets' | 'apis' | 'maintenance';
 
 const NAV: { key: AdminRoute; label: string; icon: React.FC<{ className?: string }>; desc: string }[] = [
   { key: 'overview', label: '总览', icon: LayoutDashboard, desc: '关键运营指标' },
+  { key: 'creations', label: '用户创作', icon: Smartphone, desc: '试听 / 分享统计 / 精选管理' },
+  { key: 'models', label: '模型与提示词', icon: Webhook, desc: '路由 / 凭据 / 创作偏好' },
   { key: 'users', label: '用户', icon: Users, desc: '账号 / 合并 / 账本' },
   { key: 'orders', label: '订单财务', icon: ReceiptText, desc: '充值 / 营收 / 清理' },
   { key: 'assets', label: '资产运维', icon: Database, desc: '作品 / 存储 / 对账' },
   { key: 'apis', label: '接口注册表', icon: Webhook, desc: '可观测 / 启停 / 同步' },
+  { key: 'maintenance', label: '运维概况', icon: Database, desc: '容量 / 对账 / 异常告警' },
 ];
 
 /**
@@ -204,7 +210,10 @@ export const AdminApp: React.FC = () => {
         </header>
 
         <div className="p-6 max-w-6xl mx-auto">
-          {route === 'overview' && <OverviewPage />}
+          {route === 'overview' && <OperationsPage />}
+          {route === 'creations' && <CreationsPage />}
+          {route === 'models' && <ModelsPage />}
+          {route === 'maintenance' && <OverviewPage />}
           {route === 'users' && <UsersPage />}
           {route === 'orders' && <OrdersPage />}
           {route === 'assets' && <AssetsPage />}

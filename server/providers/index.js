@@ -11,18 +11,19 @@
 
 import * as suno from './suno.js';
 import * as mureka from './mureka.js';
+import { modelRouting } from '../modelSettings.js';
 
 export const PROVIDERS = { suno, mureka };
 
 export function resolveProviderName(explicit) {
-  const n = String(explicit || process.env.SONG_PROVIDER || 'suno').trim().toLowerCase();
+  const n = String(explicit || modelRouting().primary || 'suno').trim().toLowerCase();
   return Object.prototype.hasOwnProperty.call(PROVIDERS, n) ? n : 'suno';
 }
 
 /** 主模型名 / 兜底模型名（兜底为空表示不启用） */
 export function getRouting() {
   const primary = resolveProviderName();
-  const fbRaw = String(process.env.SONG_PROVIDER_FALLBACK || '').trim().toLowerCase();
+  const fbRaw = String(modelRouting().fallback || '').trim().toLowerCase();
   const fallback = fbRaw && fbRaw !== primary && Object.prototype.hasOwnProperty.call(PROVIDERS, fbRaw) ? fbRaw : '';
   return { primary, fallback };
 }

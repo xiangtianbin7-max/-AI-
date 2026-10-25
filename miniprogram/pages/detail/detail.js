@@ -2,6 +2,8 @@ const api = require('../../utils/api.js');
 const fmt = require('../../utils/format.js');
 const audioUtil = require('../../utils/audio.js');
 const workContext = require('../../utils/workContext.js');
+const telemetry = require('../../utils/telemetry.js');
+const shareCover = require('../../utils/shareCover.js');
 
 Page({
   data: {
@@ -17,7 +19,7 @@ Page({
     moreOpen: false,
     lyricsOpen: false,
     pairPreview: false,
-    visualMode: 'tape',
+    reelAngle: 0,
     highlightDurationText: '0:23',
     highlightDurationSec: 23,
     fullDurationSec: 180,
@@ -60,6 +62,8 @@ Page({
     this.shareToken = String((q && q.shareToken) || '');
     this._autoPlayPending = Boolean(q && q.from === 'creation' && q.autoplay === '1' && !this.shareToken);
     this.setData({ jobId });
+    telemetry.track('result_view', jobId);
+    if (this.shareToken) telemetry.track('share_open', jobId);
 
     this.audio = audioUtil.createInnerAudioContext({
       onEnded: () => this._onAudioEnded(),
@@ -80,7 +84,11 @@ Page({
         if (this.audio) this.audio.pause();
         return;
       }
-      if (!this._unloaded) this.setData({ playing: true, loadingAudio: false, playError: '' });
+      if (!this._unloaded) {
+        this._listenMark = Date.now();
+        telemetry.track('play_started', this.data.jobId);
+        this.setData({ playing: true, loadingAudio: false, playError: '' });
+      }
     });
     if (this.audio.onPause) this.audio.onPause(() => {
       if (!this._unloaded) this.setData({ playing: false, loadingAudio: false });
@@ -101,7 +109,10 @@ Page({
     }
   },
 
-  onShow() { this._visible = true; },
+  onShow() {
+    this._visible = true;
+    this.setData({ shareCoverUrl: shareCover.resolve(this.data.jobId,this.data.songIndex,this.data.songs[this.data.songIndex],this.shareToken) });
+  },
 
   onHide() {
     this._clearPlayWait();
@@ -114,11 +125,13 @@ Page({
 
   // 微信好友/群：分享当前正在听的 A 面或 B 面，落地仍回这个作品页。
   onShareAppMessage() {
+    telemetry.track('share_intent', this.data.jobId);
     const source = this.data.inputDescription && this.data.inputDescription !== '这段声音'
       ? this.data.inputDescription
       : '刚才随手录的声音';
     return {
       title: '我把' + source + '做成了两首歌 · 听听' + (this.data.songIndex === 0 ? 'A面' : 'B面'),
+      imageUrl: shareCover.resolve(this.data.jobId,this.data.songIndex,this.data.songs[this.data.songIndex],this.shareToken),
       path:
         '/pages/detail/detail?jobId=' + encodeURIComponent(this.data.jobId) +
         '&side=' + this.data.songIndex +
@@ -301,12 +314,14 @@ Page({
     const song = songs[this.data.songIndex] || {};
     const hasShort = Boolean(song.shortAvailable || (song.short && song.short.audioUrl));
     const safeVariant = variant === 'short' && hasShort ? 'short' : 'full';
+    this._heard = 0; this._heardTracked = false; this._lastAudioTime = 0; this._listenMark = Date.now();
     this.setData({
       variant: safeVariant,
       playing: false,
       activeDurationSec: safeVariant === 'short' ? this.data.highlightDurationSec : this.data.fullDurationSec,
       currentTimeSec: 0,
       currentTimeText: '00:00',
+      reelAngle: 0,
     });
     this.audio.src = api.audioSrc(this.data.jobId, this.data.songIndex, safeVariant, 'mp3', this.shareToken);
   },
@@ -314,6 +329,11 @@ Page({
   _syncAudioProgress() {
     if (!this.audio) return;
     const current = Math.max(0, Number(this.audio.currentTime) || 0);
+    const now = Date.now();
+    const moved = current - (this._lastAudioTime || 0);
+    if (this.data.playing && moved > 0 && moved < 3) this._heard = (this._heard || 0) + Math.min(moved, Math.max(0, (now - (this._listenMark || now)) / 1000));
+    this._lastAudioTime = current; this._listenMark = now;
+    if (this._heard >= 10 && !this._heardTracked) { this._heardTracked = true; telemetry.track('listen_10', this.data.jobId); }
     const reported = Math.max(0, Number(this.audio.duration) || 0);
     const fallback = this.data.variant === 'short' ? this.data.highlightDurationSec : this.data.fullDurationSec;
     const duration = reported || fallback || 1;
@@ -323,8 +343,9 @@ Page({
       currentTimeText: fmt.mmss(current),
       activeDurationSec: duration,
       // 真磁带的供带盘逐渐变小、收带盘逐渐变大。
-      tapeLeftSize: Math.round(64 - tapeProgress * 22),
-      tapeRightSize: Math.round(42 + tapeProgress * 22),
+      tapeLeftSize: Math.round(Math.sqrt(64 * 64 - tapeProgress * (64 * 64 - 42 * 42))),
+      tapeRightSize: Math.round(Math.sqrt(42 * 42 + tapeProgress * (64 * 64 - 42 * 42))),
+      reelAngle: Math.round(current * 100),
     });
   },
 
@@ -339,6 +360,7 @@ Page({
       currentTimeText: fmt.mmss(value),
       tapeLeftSize: Math.round(64 - tapeProgress * 22),
       tapeRightSize: Math.round(42 + tapeProgress * 22),
+      reelAngle: Math.round(value * 100),
     });
   },
 
@@ -353,6 +375,7 @@ Page({
       currentTimeText: '00:00',
       tapeLeftSize: 64,
       tapeRightSize: 42,
+      reelAngle: 0,
     });
   },
 
@@ -379,12 +402,6 @@ Page({
     if (wasPlaying) {
       this._playCurrent();
     }
-  },
-
-  switchVisual(e) {
-    const mode = e.currentTarget.dataset.mode;
-    if (mode !== 'tape' && mode !== 'vinyl') return;
-    this.setData({ visualMode: mode });
   },
 
   /**
@@ -501,6 +518,7 @@ Page({
   },
 
   goShare() {
+    telemetry.track('share_intent', this.data.jobId);
     if (this.data.sharedReadOnly) {
       wx.showToast({ title: '好友分享页为只读', icon: 'none' });
       return;

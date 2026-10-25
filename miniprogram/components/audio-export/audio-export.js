@@ -10,13 +10,13 @@ Component({
       observer(work) {
         this._seq = (this._seq || 0) + 1;
         this._ready = false;
-        this.setData({ format: 'wav', variant: 'short', busy: false, error: '', copied: false, sent: false, sizeText: '下载后显示实际大小', hasShort: false });
+        this.setData({ format: 'mp3', variant: 'short', busy: false, error: '', copied: false, sent: false, sizeText: '下载后显示实际大小', hasShort: false });
         if (work) this._load(work, this._seq);
       },
     },
   },
   data: {
-    format: 'wav', variant: 'short', busy: false, loading: false,
+    format: 'mp3', variant: 'short', busy: false, loading: false,
     fullText: '', shortText: '', hasShort: false,
     sizeText: '下载后显示实际大小', error: '', copied: false, sent: false,
   },
@@ -43,7 +43,7 @@ Component({
       this._ready = true;
       this.setData({
         loading: false, hasShort,
-        format: hasShort ? 'wav' : 'mp3', variant: hasShort ? 'short' : 'full',
+        format: 'mp3', variant: hasShort ? 'short' : 'full',
         fullText: fmt.mmss(full), shortText: short ? fmt.mmss(short) : '未就绪',
         error: '',
       });
@@ -51,11 +51,7 @@ Component({
     chooseFormat(e) {
       if (this.data.busy) return;
       const format = e.currentTarget.dataset.format;
-      if (format !== 'mp3' && format !== 'wav') return;
-      if (format === 'wav' && (this.data.variant !== 'short' || !this.data.hasShort)) {
-        wx.showToast({ title: 'WAV 当前仅支持高光片段', icon: 'none' });
-        return;
-      }
+      if (format !== 'mp3') return;
       this.setData({ format, sizeText: '下载后显示实际大小', error: '' });
     },
     chooseVariant(e) {
@@ -106,6 +102,9 @@ Component({
         success: () => this.setData({ copied: true }),
         fail: () => this.setData({ error: '复制失败，请重试' }),
       });
+    },
+    openWeb() {
+      wx.setClipboardData({ data: 'https://hum2.cn', success: () => wx.showToast({ title: '电脑打开网页，扫码同步后下载 WAV', icon: 'none' }) });
     },
     async sendFile() {
       if (typeof wx.shareFileMessage !== 'function') {

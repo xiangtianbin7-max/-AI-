@@ -51,7 +51,7 @@ export const OverviewPage: React.FC = () => {
           )}
 
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
-            <StatCard label="用户总数" value={users.total ?? '—'} sub={`活跃 ${users.active ?? 0} · 封禁 ${users.banned ?? 0}`} />
+            <StatCard label="用户总数" value={users.total ?? '—'} sub={`启用 ${users.active ?? 0} · 封禁 ${users.banned ?? 0}`} />
             <StatCard label="已付营收" value={fmtYuan(orders.revenueFen)} sub={`付费人数 ${orders.payers ?? 0}`} tone="mint" />
             <StatCard
               label="未入账金额"

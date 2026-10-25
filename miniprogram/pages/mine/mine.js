@@ -63,6 +63,7 @@ Page({
   },
 
   onShow() {
+    require('../../utils/telemetry.js').track('pay_view');
     this.setData({ canShowPurchase: canShowPurchase() });
     this._load();
   },
@@ -135,6 +136,7 @@ Page({
     }
 
     this.setData({ payingSku: sku });
+    require('../../utils/telemetry.js').track('pay_start');
     wx.showLoading({ title: '准备微信支付' });
 
     try {

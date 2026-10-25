@@ -81,7 +81,7 @@
 
   <view wx:if="{{!error}}" class="waiting-copy">
     <view class="waiting-copy__eyebrow">下一步，就是听见你的歌</view>
-    <view class="waiting-copy__title">{{slow ? '比平时稍久，再给旋律一点时间' : '通常需要 40 秒～2 分钟'}}</view>
+    <view class="waiting-copy__title">{{slow ? '比平时稍久，再给旋律一点时间' : '通常需要 40–90 秒'}}</view>
     <view class="waiting-copy__body">{{slow ? '暂时还没收到最终结果。你可以先离开，稍后从首页「查看生成进度」回来。' : '这段时间里，AI 会把你录下的声音变成歌曲。完成后会自动打开试听页，A / B 两首都能听。'}}</view>
     <view wx:if="{{networkNote}}" class="network-note">{{networkNote}}</view>
     <view class="waiting-copy__return" bindtap="goHome" role="button">先离开，稍后回来查看 ›</view>
@@ -89,12 +89,18 @@
 
   <view wx:if="{{!error}}" class="quick-guide">
     <view class="quick-guide__head" bindtap="toggleGuide" role="button">
-      <text>第一次玩？三步就会</text><text>{{guideOpen ? '收起 −' : '展开 +'}}</text>
+      <text>四步，把声音变成歌</text><text>{{guideOpen ? '收起 −' : '展开 +'}}</text>
     </view>
     <view wx:if="{{guideOpen}}">
-      <view class="guide-step"><text class="guide-step__number">1</text><view><view class="guide-step__title">随便录一点声音</view><view class="guide-step__body">哼唱、说话、雨声都可以，推荐 8–15 秒。</view></view></view>
-      <view class="guide-step"><text class="guide-step__number">2</text><view><view class="guide-step__title">先听 A 面，再听 B 面</view><view class="guide-step__body">点 A / B 就能试听；喜欢哪首，就听完整版。</view></view></view>
-      <view class="guide-step"><text class="guide-step__number">3</text><view><view class="guide-step__title">把喜欢的那首分享出去</view><view class="guide-step__body">分享给朋友，也可以展开「更多」保存音频。</view></view></view>
+      <view class="guide-flow">
+        <view class="guide-flow__step"><text class="guide-flow__icon">●</text><text>录音</text><text class="guide-flow__note">按住红键</text></view>
+        <text class="guide-flow__arrow">→</text>
+        <view class="guide-flow__step"><text class="guide-flow__icon">✦</text><text>生成</text><text class="guide-flow__note">点生成键</text></view>
+        <text class="guide-flow__arrow">→</text>
+        <view class="guide-flow__step"><text class="guide-flow__icon">▶</text><text>试听</text><text class="guide-flow__note">听 A / B</text></view>
+        <text class="guide-flow__arrow">→</text>
+        <view class="guide-flow__step"><text class="guide-flow__icon">↗</text><text>分享</text><text class="guide-flow__note">发给朋友</text></view>
+      </view>
     </view>
   </view>
 

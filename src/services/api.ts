@@ -35,6 +35,7 @@ export interface BackendShortClip {
 export interface BackendSong {
   index: number;
   taskId: string;
+  durationSec?: number;
   status: 'pending' | 'processing' | 'success' | 'failed';
   title?: string;
   coverUrl?: string;
@@ -55,6 +56,7 @@ export interface BackendSong {
 
 export interface BackendJob {
   jobId: string;
+  createdAt?: string | number;
   status: 'processing' | 'pending' | 'success' | 'failed' | 'rejected';
   /** analyze | lyrics | submit | generating | done | rejected */
   stage: string;
@@ -210,7 +212,13 @@ export function authHeaders(init: Record<string, string> = {}): Record<string, s
  * 开发/兼容模式可用 deviceId 换票；生产 required 会拒绝匿名换票。失败返回空串，由调用方显示真实不可用状态。
  * 调用时机：冷启动探测到后端可用之后。
  */
-export async function ensureSession(): Promise<string> {
+let sessionPending: Promise<string> | null = null;
+export function ensureSession(): Promise<string> {
+  if (getSessionToken()) return Promise.resolve(getSessionToken());
+  if (!sessionPending) sessionPending = createSession().finally(() => { sessionPending = null; });
+  return sessionPending;
+}
+async function createSession(): Promise<string> {
   const existing = getSessionToken();
   if (existing) return existing;
   try {
@@ -229,13 +237,24 @@ export async function ensureSession(): Promise<string> {
     if (!res.ok) return '';
     const data = (await res.json()) as { token?: string };
     if (data?.token) {
-      setSessionToken(data.token);
-      return data.token;
+      if (!getSessionToken()) setSessionToken(data.token);
+      return getSessionToken();
     }
   } catch {
     /* 拿不到票就继续用 deviceId */
   }
   return '';
+}
+
+export async function experienceApi<T = any>(path: string, opts: RequestInit = {}): Promise<T> {
+  await ensureSession();
+  const r = await fetch(`${apiBase()}${API_VERSION_PREFIX}${path}`, { ...opts, headers: { ...authHeaders({'Content-Type':'application/json'}), ...opts.headers }, cache:'no-store', signal: opts.signal || AbortSignal.timeout(15000) });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || `请求失败 ${r.status}`);
+  return data;
+}
+export function trackEvent(event: string, jobId = '') {
+  void experienceApi('/events', {method:'POST',body:JSON.stringify({id:crypto.randomUUID(),event,jobId,channel:'web'})}).catch(()=>{});
 }
 
 /** 举报原因（与后端 REPORT_REASONS 一致，改这里要同步改 server/safety/index.js） */
@@ -318,6 +337,7 @@ export interface GenerationKnobs {
   title?: string;
   negativeTags?: string;
   vocalGender?: 'm' | 'f';
+  sliders?: { style_weight?: number; weirdness_constraint?: number; aug_creativity?: number; audio_weight?: number };
   /** true = 纯伴奏（无 AI 人声） */
   makeInstrumental?: boolean;
 }

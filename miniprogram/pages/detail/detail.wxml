@@ -37,13 +37,14 @@
 
 
     <view class="media-stage">
-      <view wx:if="{{visualMode === 'tape'}}" class="tape-machine">
+      <view class="tape-machine">
+        <view class="cassette-label"><text>HUM TWO · STEREO</text><text>{{songIndex === 0 ? 'A' : 'B'}} / 02</text></view>
         <view class="tape-screws"><text>◉</text><text>◉</text></view>
         <view class="tape-window">
           <view class="tape-run tape-run--top {{playing ? 'tape-run--moving' : ''}}"></view>
-          <view class="reel reel--left {{playing ? 'is-spinning' : ''}}">
+          <view class="reel reel--left">
             <view class="reel__tape" style="width:{{tapeLeftSize * 2}}rpx;height:{{tapeLeftSize * 2}}rpx"></view>
-            <view class="reel__spokes"></view>
+            <view class="reel__spokes" style="transform:rotate({{reelAngle}}deg)"></view>
             <view class="reel__hub"></view>
           </view>
           <view class="tape-center" bindtap="togglePlay">
@@ -51,29 +52,18 @@
             <view class="counter">{{sideLabel}}</view>
             <view class="stage-play">{{playing ? 'Ⅱ' : '▶'}}</view>
           </view>
-          <view class="reel reel--right {{playing ? 'is-spinning reel--slow' : ''}}">
+          <view class="reel reel--right">
             <view class="reel__tape" style="width:{{tapeRightSize * 2}}rpx;height:{{tapeRightSize * 2}}rpx"></view>
-            <view class="reel__spokes"></view>
+            <view class="reel__spokes" style="transform:rotate({{reelAngle}}deg)"></view>
             <view class="reel__hub"></view>
           </view>
           <view class="tape-run tape-run--bottom {{playing ? 'tape-run--moving' : ''}}"></view>
-          <view class="capstan capstan--left {{playing ? 'is-spinning' : ''}}"></view>
-          <view class="capstan capstan--right {{playing ? 'is-spinning' : ''}}"></view>
+          <view class="capstan capstan--left"></view>
+          <view class="capstan capstan--right"></view>
         </view>
-        <view class="wave-window {{playing ? 'wave-window--live' : ''}}">
-          <view wx:for="{{34}}" wx:key="*this" class="wave-bar wave-bar--{{index % 7}} wave-delay--{{index % 6}} {{playing ? 'wave-bar--active' : ''}}"></view>
-          <view class="wave-caption">AI MOTIF STEREO TAPE</view>
-        </view>
+        <view class="cassette-foot"><text>● {{playing ? 'PLAY' : 'PAUSE'}}</text><text>YOUR VOICE, YOUR SONG</text><text>NR / ON</text></view>
       </view>
 
-      <view wx:else class="vinyl-stage" bindtap="togglePlay">
-        <view class="vinyl-disc {{playing ? 'is-spinning reel--slow' : ''}}">
-          <view class="vinyl-ring"></view>
-          <view class="vinyl-label">{{songIndex === 0 ? 'A' : 'B'}}</view>
-        </view>
-        <view class="vinyl-arm"></view>
-        <view class="vinyl-play">{{playing ? 'Ⅱ' : '▶'}}</view>
-      </view>
     </view>
 
 
@@ -99,18 +89,13 @@
     </view>
 
     <view class="more-toggle" bindtap="toggleMore" role="button">
-      <text>更多 · 歌词 / 外观 / 保存</text><text>{{moreOpen ? '收起 −' : '展开 +'}}</text>
+      <text>更多 · 歌词 / 保存</text><text>{{moreOpen ? '收起 −' : '展开 +'}}</text>
     </view>
     <view wx:if="{{moreOpen}}" class="more-panel">
       <view class="more-row" bindtap="toggleLyrics"><text>查看这首歌的歌词</text><text>{{lyricsOpen ? '−' : '+'}}</text></view>
       <view wx:if="{{lyricsOpen}}" class="lyrics-card">
         <view wx:if="{{lyricLines.length}}" class="lyrics-body"><view wx:for="{{lyricLines}}" wx:key="*this" class="lyric-line">{{item}}</view></view>
         <view wx:else class="lyrics-empty">这首歌暂时没有歌词</view>
-      </view>
-      <view class="more-caption">播放器外观</view>
-      <view class="visual-switch">
-        <view class="visual-option {{visualMode === 'tape' ? 'visual-option--on' : ''}}" data-mode="tape" bindtap="switchVisual">◉ 磁带机</view>
-        <view class="visual-option {{visualMode === 'vinyl' ? 'visual-option--on' : ''}}" data-mode="vinyl" bindtap="switchVisual">◎ 黑胶唱盘</view>
       </view>
       <view class="more-row" bindtap="saveAudio"><text>保存当前音频</text><text>›</text></view>
       <view wx:if="{{!sharedReadOnly}}" class="more-row" bindtap="goShare"><text>音频导出与分享选项</text><text>›</text></view>

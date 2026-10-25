@@ -108,6 +108,7 @@ Page({
   onShareAppMessage() {
     return {
       title: `我把一段声音做成了两首歌 · ${this.data.sideLabel}`,
+      imageUrl: this.generatedCoverPath || this.data.coverPhotoUrl || '',
       path: `/pages/detail/detail?jobId=${encodeURIComponent(this.jobId)}&side=${this.data.songIndex}` +
         (this.shareToken ? '&shareToken=' + encodeURIComponent(this.shareToken) : ''),
     };
@@ -138,8 +139,8 @@ Page({
       this.setData({
         title,
         titleInput: title,
-        coverPhotoUrl: saved.coverPhotoUrl || this.data.coverPhotoUrl,
-        stagePhotoUrl: saved.coverPhotoUrl || this.data.stagePhotoUrl,
+        coverPhotoUrl: require('../../utils/shareCover.js').resolve(this.jobId,index,song,this.shareToken),
+        stagePhotoUrl: require('../../utils/shareCover.js').resolve(this.jobId,index,song,this.shareToken),
         styleName,
         inputDescription,
         songIndex: index,

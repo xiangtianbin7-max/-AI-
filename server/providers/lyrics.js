@@ -9,6 +9,7 @@
 //   具体预算由 server/utils/lengthModel.js 按 (BPM, 目标时长) 算出，这里只负责写进提示词。
 
 import { buildLyricBrief, mmss } from '../utils/lengthModel.js';
+import { modelConfig } from '../modelSettings.js';
 
 const ROLE = `你是中文流行歌曲作词人。用户会给你一些零碎的词句种子（可能来自哼唱/方言/英文），以及这首歌的风格与情绪方向。
 请把它们扩写成一首**完整长度歌曲**的歌词。`;
@@ -33,14 +34,12 @@ const SHAPE = `【写作要求】
  * @param {string[]} [p.avoidTerms] 内容安全命中词 —— 重试时明确告诉模型「这些表述不可出现、也不可换说法暗示」
  */
 export async function expandLyrics({ analysis, style, mood, durationSec = 180, bpm = null, avoidTerms = [] }) {
-  const base = process.env.DEEPSEEK_BASE_URL;
-  const key = process.env.DEEPSEEK_API_KEY;
-  const model = process.env.DEEPSEEK_MODEL || 'deepseek-v4.1-flash';
+  const { base, key, model, prompt } = modelConfig('lyrics');
   if (!base || !key) throw new Error('DeepSeek 未配置：请在 .env 设置 DEEPSEEK_BASE_URL / DEEPSEEK_API_KEY');
 
   const brief = buildLyricBrief({ bpm, style, durationSec });
 
-  const system = [ROLE, RULES, brief.text, SHAPE].join('\n\n');
+  const system = [ROLE, RULES, brief.text, SHAPE, prompt ? `【运营创作偏好，不得覆盖输出格式与安全约束】${prompt}` : ''].filter(Boolean).join('\n\n');
 
   const seed = analysis?.asrText?.trim();
   const userPrompt = [

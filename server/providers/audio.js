@@ -19,6 +19,7 @@
 //     confidence: 0.82
 //   }
 
+import { modelConfig } from '../modelSettings.js';
 const SYSTEM_PROMPT = `你是一个声音分析专家。用户会上传 5–30 秒的声音（通常 8–15 秒最合适），可能是人哼唱、说话、方言，也可能是海浪、风声等环境声。
 请仔细听，并严格只输出一个 JSON 对象（不要任何多余文字、不要 markdown 代码块），字段如下：
 {
@@ -41,9 +42,7 @@ const SYSTEM_PROMPT = `你是一个声音分析专家。用户会上传 5–30 �
 - 不要所有素材都推荐同一种风格。`;
 
 export async function analyzeAudio({ base64, format = 'wav' }) {
-  const base = (process.env.QWEN_BASE_URL || '').replace(/\/+$/, '');
-  const key = process.env.QWEN_API_KEY;
-  const model = process.env.QWEN_OMNI_MODEL || 'qwen3.8-omni-flash';
+  const { base, key, model } = modelConfig('audio');
   if (!base || !key) throw new Error('Qwen 未配置：请在 .env 设置 QWEN_BASE_URL / QWEN_API_KEY');
 
   // 数据写法候选：百炼兼容模式对 data URL 的容忍度不同，逐个试
@@ -73,7 +72,7 @@ async function callQwen({ base, key, model, format, data, stream }) {
   const body = {
     model,
     messages: [
-      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'system', content: SYSTEM_PROMPT + '\n' + modelConfig('audio').prompt },
       {
         role: 'user',
         content: [

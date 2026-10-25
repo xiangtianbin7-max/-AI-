@@ -27,6 +27,8 @@ import {
   deleteWorkRemote,
   deviceId,
   ensureSession,
+  getSessionToken,
+  setSessionToken,
   fetchAccount,
   fetchWorks,
   fetchWxpayStatus,
@@ -249,6 +251,13 @@ class AppStore {
 
     // P1：把作品搬回服务端。换设备 / 清缓存后能找回自己生成的歌 —— 这是它存在的理由。
     void this.syncWorksFromServer();
+    if (this.currentTask && ['validating','queued','generating','post_processing'].includes(this.currentTask.status)) {
+      if (this.currentTask.jobId) void this.resumePendingGeneration();
+      else {
+        this.currentTask = {...this.currentTask,status:'failed',errorCode:'SUBMISSION_INTERRUPTED',errorMessage:'上次提交在刷新时中断，请先刷新作品库确认是否已生成，再开始新创作'};
+        this.persistTask();
+      }
+    }
   }
 
   // ---------------- P1 · 服务端作品库同步 ----------------
@@ -300,8 +309,11 @@ class AppStore {
    * 后端不可达 → 静默降级为纯本地，不打扰用户。
    */
   async syncWorksFromServer(): Promise<void> {
+    await ensureSession();
+    const sessionAtStart = getSessionToken();
     try {
       const remote = await fetchWorks();
+      if (sessionAtStart !== getSessionToken()) return;
       if (!Array.isArray(remote) || remote.length === 0) {
         // 服务端没有（新用户 / 首次接入）→ 把本地历史搬上去
         const mine = this.works.filter((w) => !w.isSimulated);
@@ -452,8 +464,11 @@ class AppStore {
 
   /** P0 · 从服务端拉取权威余额（后端可达时调用） */
   async refreshCredits(): Promise<ServerAccount | null> {
+    await ensureSession();
+    const sessionAtStart = getSessionToken();
     try {
       const acc = await fetchAccount(deviceId());
+      if (sessionAtStart !== getSessionToken()) return null;
       this.serverAccount = acc;
       this.notify();
       return acc;
@@ -464,6 +479,43 @@ class AppStore {
   }
 
   // ---------------- Actions ----------------
+
+  async resumePendingGeneration() {
+    const task = this.currentTask;
+    if (!task?.jobId || this.generationRun) return;
+    this.generationRun = {taskId:task.id,cancelled:false};
+    const sessionAtStart = getSessionToken();
+    const deadline = Date.now() + POLL_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      if (this.isCancelled(task.id) || sessionAtStart !== getSessionToken()) return;
+      try {
+        const snapshot = await pollJob(task.jobId);
+        if (this.isCancelled(task.id) || sessionAtStart !== getSessionToken()) return;
+        if (snapshot.status === 'success') {this.finishFromJob(task.id,snapshot,'自录声音');return;}
+        if (snapshot.status === 'rejected') {this.rejectTask(task.id,snapshot);return;}
+        if (snapshot.status === 'failed') {this.failTask(task.id,snapshot.errorCode||'GENERATION_FAILED',snapshot.error||'生成未完成，额度以账户实际记录为准',false);void this.refreshCredits();return;}
+        const mapped=mapStageToTask(snapshot.stage);
+        this.updateTask(task.id,{status:mapped.status,statusMessage:mapped.message,stage:snapshot.stage});
+      } catch { /* Continue reading the existing task; never submit or debit again. */ }
+      await sleep(POLL_INTERVAL_MS);
+    }
+    this.failTask(task.id,'TIMEOUT','暂时还未查询到结果，可以继续查询或稍后到作品库查看；额度以账户实际记录为准',false);
+  }
+
+  async adoptRemoteSession(token: string, userId: string) {
+    if (this.currentTask && ['validating','queued','generating','post_processing'].includes(this.currentTask.status)) throw new Error('请等待当前创作完成后再切换账号');
+    setSessionToken(token);
+    this.currentTask = null; this.currentUpload = null; this.currentPlayingWork = null;
+    this.works = []; this.orders = []; this.ledger = []; this.serverAccount = null;
+    this.user = {...this.user,id:userId,nickname:'微信声音创作者'};
+    this.creditAccount = {userId,trialStatus:'consumed',paidBalance:0,totalGenerated:0,updatedAt:new Date().toISOString()};
+    localStorage.setItem(STORAGE_KEYS.USER,JSON.stringify(this.user));
+    for (const key of [STORAGE_KEYS.WORKS,STORAGE_KEYS.ORDERS,STORAGE_KEYS.LEDGER]) localStorage.setItem(key,'[]');
+    localStorage.setItem(STORAGE_KEYS.CREDITS,JSON.stringify(this.creditAccount));
+    localStorage.removeItem(STORAGE_KEYS.CURRENT_TASK);
+    this.notify();
+    await Promise.all([this.syncWorksFromServer(),this.refreshCredits()]);
+  }
 
   setCurrentUpload(upload: UploadRecord | null) {
     this.currentUpload = upload;
@@ -691,7 +743,7 @@ class AppStore {
       }
     }
 
-    this.failTask(taskId, 'TIMEOUT', '生成超时（超过 6 分钟未返回），已自动返还额度', true);
+    this.failTask(taskId, 'TIMEOUT', '暂时还未查询到结果，可以继续查询或稍后到作品库查看；额度以账户实际记录为准', false);
   }
 
   /** 后端任务成功 → 落库为作品（一次可能出 2 首，全部保留） */
@@ -699,7 +751,7 @@ class AppStore {
     const task = this.currentTask;
     if (!task || task.id !== taskId) return;
 
-    const okSongs = (job.songs || []).filter((s) => s.status === 'success' && s.audioUrl);
+    const okSongs = (job.songs || []).map((song,index)=>({...song,index})).filter((s) => s.status === 'success' && (s.audioUrl || s.mp3Url));
     if (!okSongs.length) {
       this.failTask(taskId, 'NO_AUDIO', '任务成功但没有可播放的音频', true);
       return;
@@ -713,7 +765,8 @@ class AppStore {
     const styleObj = MUSIC_STYLES.find((s) => s.id === task.styleKey) || MUSIC_STYLES[0];
 
     const newWorks: SongWork[] = okSongs.map((song, i) => {
-      const fullSec = Number(song.duration) > 0 ? Number(song.duration) : FULL_SONG_DEFAULT_SEC;
+      const fullSec = Number(song.durationSec || song.duration) > 0 ? Number(song.durationSec || song.duration) : FULL_SONG_DEFAULT_SEC;
+      const existing=this.works.find(w=>w.jobId===job.jobId&&w.songIndex===song.index);
 
       // 高光分享版：后端已按同步歌词/副歌定位裁好（通常 15–28s，完整性优先）；
       // 拿不到服务端高光时退回「30% 处起约 23 秒」的客户端兜底窗口。
@@ -723,21 +776,21 @@ class AppStore {
       const chorusEndSec = shortSec > 0 ? shortStart + shortSec : Math.min(fullSec, chorusStartSec + 23);
 
       return {
-        id: 'work_' + Date.now() + '_' + i,
+        id: existing?.id || `work_${job.jobId}_${song.index}`,
         userId: this.user.id,
         taskId: task.id,
-        title: song.title || `${styleObj.name}作品${i + 1}`,
+        title: existing?.title || song.title || `${styleObj.name}作品${song.index + 1}`,
         styleName: styleObj.name,
         styleKey: task.styleKey,
         coverUrl: song.coverUrl || FALLBACK_COVERS[i % FALLBACK_COVERS.length],
-        audioUrl: song.audioUrl || '',
+        audioUrl: song.audioUrl || song.mp3Url || '',
         mp3Url: song.mp3Url,
         shortAudioUrl: song.short?.audioUrl || undefined,
         shortMp3Url: song.short?.mp3Url || undefined,
         shortDurationMs: shortSec > 0 ? Math.round(shortSec * 1000) : undefined,
         shortStartSec: shortSec > 0 ? shortStart : undefined,
         jobId: job.jobId,
-        songIndex: i,
+        songIndex: song.index,
         remoteUrl: song.remoteUrl,
         durationMs: Math.round(fullSec * 1000),
         chorusStartSec,
@@ -745,14 +798,8 @@ class AppStore {
         lyrics: lyricLines.length ? lyricLines : ['[Verse] 哼两句，就成歌'],
         story: this.buildStory(analysis, job),
         inputDescription: inputDesc,
-        createdAt: new Date().toLocaleDateString('zh-CN', {
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit',
-          hour: '2-digit',
-          minute: '2-digit',
-        }),
-        isLiked: false,
+        createdAt: existing?.createdAt || new Date(job.createdAt || Date.now()).toISOString(),
+        isLiked: existing?.isLiked || false,
         sharesCount: 0,
         // 内容安全结论随作品落库：approved 正常；pending 表示有检查项被标记待复核
         // （后端在生成前/后各跑了输入与输出检测，命中 block 的任务根本走不到这里）
@@ -763,7 +810,7 @@ class AppStore {
       };
     });
 
-    this.works = [...newWorks, ...this.works];
+    this.works = [...newWorks, ...this.works.filter(w=>!newWorks.some(n=>n.jobId===w.jobId&&n.songIndex===w.songIndex))];
     localStorage.setItem(STORAGE_KEYS.WORKS, JSON.stringify(this.works));
     // P1：立刻同步到服务端 —— 这样换设备 / 清缓存后还能找回
     this.pushWorksToServer(newWorks);

@@ -25,6 +25,26 @@ App({
       .catch(() => {});
   },
 
+  onShow(options) {
+    let scene = '';
+    try { scene = decodeURIComponent(options && options.query && options.query.scene || ''); } catch (e) { return; }
+    if (!/^sy_[a-f0-9]{24}$/.test(scene) || this._confirmingSync === scene) return;
+    this._confirmingSync = scene;
+    wx.showModal({
+      title: '登录电脑网页版',
+      content: '确认后，该电脑可以查看你的作品和创作额度，并使用你的账号。请仅确认你本人正在操作的电脑。',
+      confirmText: '确认登录',
+      success: async (r) => {
+        if (!r.confirm) return;
+        const login = await api.ensureSession();
+        if (!login.ok) return wx.showToast({ title: '请先完成微信登录', icon: 'none' });
+        const result = await api.authRequest({ method: 'POST', path: '/sync/' + scene.slice(3) + '/approve' });
+        wx.showToast({ title: result.ok ? '已确认，请回电脑查看' : (result.error || '二维码已过期，请刷新'), icon: 'none' });
+      },
+      complete: () => { this._confirmingSync = ''; },
+    });
+  },
+
   _registerPrivacyAuthorization() {
     if (!wx.onNeedPrivacyAuthorization) return;
     wx.onNeedPrivacyAuthorization((resolve, eventInfo) => {

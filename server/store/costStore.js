@@ -124,6 +124,10 @@ export function getCostStats({ from, to } = {}) {
   return { rows, totalFen, from: from || null, to: to || null };
 }
 
+export function getCostMetrics({ from } = {}) {
+  return db().prepare(`SELECT provider,action,COUNT(*) calls,SUM(ok=0) failures,SUM(CASE WHEN ok=1 THEN amountFen ELSE 0 END) estimatedFen,ROUND(AVG(latencyMs)) latencyMs FROM costs WHERE ts>=? GROUP BY provider,action ORDER BY calls DESC`).all(from || '');
+}
+
 /** 测试清理用：清空 costs 表 */
 export function _clearAllForTest() {
   try { db().exec('DELETE FROM costs'); } catch { /* ignore */ }

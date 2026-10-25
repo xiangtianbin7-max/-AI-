@@ -2,6 +2,7 @@ const api = require('../../utils/api.js');
 const fmt = require('../../utils/format.js');
 const audioUtil = require('../../utils/audio.js');
 const workContext = require('../../utils/workContext.js');
+const shareCover = require('../../utils/shareCover.js');
 
 const BRAND = 'hum2.cn';
 const AI_SHORT = 'AI 生成';
@@ -36,7 +37,7 @@ Page({
     inputDescription: '你的哼唱',
     shareMode: 'short',
     downloadFormat: 'mp3',
-    wavAllowed: true,
+    wavAllowed: false,
     hasShort: false,
     fullSecText: '3:00',
     shortSecText: '0:23',
@@ -82,7 +83,8 @@ Page({
 
   onShow() {
     const saved = workContext.presentation(this.jobId, this.data.songIndex);
-    if (saved.coverPhotoUrl) this.setData({ coverPhotoUrl: saved.coverPhotoUrl });
+    const coverPhotoUrl = shareCover.resolve(this.jobId,this.data.songIndex,this._song,this.shareToken);
+    if (coverPhotoUrl && coverPhotoUrl !== this.data.coverPhotoUrl) this.setData({ coverPhotoUrl, posterPath: '', posterSaved: false });
     if (saved.title) this.setData({ title: saved.title, displayTitle: saved.title });
   },
 
@@ -95,6 +97,7 @@ Page({
   },
 
   onShareAppMessage() {
+    require('../../utils/telemetry.js').track('share_intent', this.data.jobId);
     const source = this.data.inputDescription || '刚才随手录的声音';
     const r = {
       title: `我把${source}做成了两首歌 · 听听${this.data.sideLabel}`,
@@ -102,13 +105,14 @@ Page({
         `/pages/detail/detail?jobId=${encodeURIComponent(this.jobId)}&side=${this.data.songIndex}` +
         (this.shareToken ? `&shareToken=${encodeURIComponent(this.shareToken)}` : ''),
     };
-    if (this.data.posterPath) r.imageUrl = this.data.posterPath;
+    r.imageUrl = this.data.posterPath || this.data.coverPhotoUrl || '';
     return r;
   },
 
   onShareTimeline() {
     return {
       title: `我把${this.data.inputDescription || '一段声音'}做成了歌 · ${this.data.displayTitle || '我的歌'}`,
+      imageUrl: this.data.posterPath || this.data.coverPhotoUrl || '',
       query:
         `jobId=${encodeURIComponent(this.jobId)}&side=${this.data.songIndex}` +
         (this.shareToken ? `&shareToken=${encodeURIComponent(this.shareToken)}` : ''),
@@ -131,6 +135,7 @@ Page({
       return;
     }
     const saved = workContext.presentation(this.jobId, index);
+    this._song = song;
     const title = saved.title || song.title || job.aiTitle || job.title || '未命名';
     const fullSec = Math.round(song.durationSec || song.duration || job.fullDuration || 180);
     const hasShort = Boolean(song.shortAvailable || (song.short && song.short.audioUrl));
@@ -143,8 +148,7 @@ Page({
       if (first) highlightLyric = first;
     }
     this.fullSec = fullSec;
-    let coverPhotoUrl = saved.coverPhotoUrl || song.coverUrl || '';
-    if (coverPhotoUrl.startsWith('/')) coverPhotoUrl = api.assetUrl(coverPhotoUrl);
+    const coverPhotoUrl = shareCover.resolve(this.jobId,index,song,this.shareToken);
     this.setData({
       title,
       displayTitle: title,
@@ -164,7 +168,7 @@ Page({
   _setSrc(mode) {
     if (!this.audio) return;
     const variant = mode === 'short' && this.data.hasShort ? 'short' : 'full';
-    this.setData({ shareMode: variant, wavAllowed: variant === 'short', downloadFormat: variant === 'full' ? 'mp3' : this.data.downloadFormat });
+    this.setData({ shareMode: variant, wavAllowed: false, downloadFormat: 'mp3' });
     this.audio.src = api.audioSrc(this.jobId, this.data.songIndex, variant, 'mp3', this.shareToken);
   },
 
@@ -201,8 +205,7 @@ Page({
   },
 
   pickWav() {
-    if (!this.data.wavAllowed) return;
-    this.setData({ downloadFormat: 'wav' });
+    wx.setClipboardData({ data: 'https://hum2.cn' });
   },
 
   // ------- 歌名编辑 -------
@@ -258,7 +261,7 @@ Page({
 
   // ------- 下载音频（沙盒） -------
   downloadAudio() {
-    let format = this.data.downloadFormat;
+    let format = 'mp3';
     let hint = '';
     if (format === 'wav' && !this.data.wavAllowed) {
       format = 'mp3';
@@ -310,7 +313,7 @@ Page({
       return;
     }
 
-    let format = this.data.downloadFormat;
+    let format = 'mp3';
     if (format === 'wav' && !this.data.wavAllowed) format = 'mp3';
     const url = api.audioSrc(this.jobId, this.data.songIndex, this.data.shareMode, format, this.shareToken);
     const versionName = this.data.shareMode === 'short' ? '高光分享版' : '完整版';
@@ -370,7 +373,7 @@ Page({
   // ------- 朋友圈海报（canvas → 原生分享） -------
   pickPosterTheme(e) {
     const t = e.currentTarget.dataset.theme;
-    if (POSTER_THEMES[t]) this.setData({ posterTheme: t });
+    if (POSTER_THEMES[t]) this.setData({ posterTheme: t, posterPath: '', posterSaved: false });
   },
 
   // 生成海报（按当前主题）后：save=true 保存到相册；否则唤起原生分享菜单

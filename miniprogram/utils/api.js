@@ -336,7 +336,7 @@ function audioSrc(jobId, index, variant, format, shareToken) {
   const token = shareToken ? `&shareToken=${encodeURIComponent(shareToken)}` : '';
   return assetUrl(
     `/api/v1/download/${encodeURIComponent(jobId)}/${encodeURIComponent(index || 0)}` +
-      `?kind=audio&variant=${variant || 'full'}&format=${format || 'mp3'}${token}`,
+      `?kind=audio&variant=${variant || 'full'}&format=mp3${token}`,
   );
 }
 

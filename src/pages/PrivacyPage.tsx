@@ -64,6 +64,14 @@ export const PrivacyPage: React.FC<PrivacyPageProps> = ({ onNavigate }) => {
         </div>
 
         {/* Card 3: Content Moderation & Prohibitions */}
+        <div className="bg-white rounded-3xl p-5 border border-[#EEECE6] space-y-2">
+          <h3 className="font-semibold text-sm text-[#2D3436]">使用统计与公开作品</h3>
+          <p>为排查生成、播放和支付环节的问题，我们记录账号标识、事件时间、访问来源、作品标识与操作事件，行为明细保留不超过 180 天。统计事件不附带录音、歌词、昵称或联系方式。</p>
+          <p>只有你主动同意公开的作品，才可由运营选入精选库。撤回公开会从精选库下架；此前已发出的分享链接仍按其原有效期生效。</p>
+          <p>电脑扫码登录需要在小程序确认。确认后电脑可使用同一微信账号的作品与额度，请只确认你信任的设备。</p>
+        </div>
+
+        {/* Card 3: Content Moderation & Prohibitions */}
         <div className="bg-white rounded-3xl p-5 border border-[#EEECE6] shadow-[0_20px_50px_rgba(0,0,0,0.02)] space-y-2">
           <h3 className="font-semibold text-sm text-[#2D3436] flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-[#D97706]" />

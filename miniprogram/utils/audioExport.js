@@ -4,11 +4,12 @@ function isAudio(buffer, format) {
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer || 0);
   if (bytes.length < 128) return false;
   const text = (at, count) => Array.from(bytes.slice(at, at + count)).map((v) => String.fromCharCode(v)).join('');
-  if (format === 'wav') return text(0, 4) === 'RIFF' && text(8, 4) === 'WAVE';
+  if (format !== 'mp3') return false;
   return text(0, 3) === 'ID3' || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0);
 }
 
 function download(work, variant, format, shareToken) {
+  if (format !== 'mp3') return Promise.resolve({ ok: false, error: '小程序仅提供 MP3，WAV 请到 hum2.cn 下载' });
   return new Promise((resolve) => {
     wx.downloadFile({
       url: api.audioSrc(work.jobId, work.songIndex, variant, format, shareToken),

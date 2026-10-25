@@ -13,7 +13,7 @@ import { WeChatPayModal } from './components/WeChatPayModal';
 import { WeChatShareModal } from './components/WeChatShareModal';
 import { MVMakerModal } from './components/MVMakerModal';
 import { AudioExportModal } from './components/AudioExportModal';
-import { WebFrontendStudio } from './components/WebFrontendStudio';
+import { WebStudio } from './components/WebStudio';
 
 import { HomePage } from './pages/HomePage';
 import { RecordReviewPage } from './pages/RecordReviewPage';
@@ -39,7 +39,7 @@ export default function App() {
   const [selectedWorkForAudioExport, setSelectedWorkForAudioExport] = useState<SongWork | null>(null);
 
   // Multi-Platform Display Mode: 'wechat' (微信小程序) | 'web_studio' (hum2.cn 网页端) | 'admin_console' (hum2.cn 后台管理)
-  const [displayMode, setDisplayMode] = useState<'wechat' | 'web_studio'>('wechat');
+  const [displayMode, setDisplayMode] = useState<'wechat' | 'web_studio'>('web_studio');
 
   // Store Sync
   const [, setTick] = useState(0);
@@ -203,8 +203,7 @@ export default function App() {
 
       {/* 1. hum2.cn DESKTOP WEB STUDIO */}
       {displayMode === 'web_studio' && (
-        <WebFrontendStudio
-          onSwitchToWeChat={() => setDisplayMode('wechat')}
+        <WebStudio
           onOpenPayModal={(sku) => {
             const pkg = ORDER_PACKAGES.find((p) => p.sku === sku) || ORDER_PACKAGES[0];
             handleOpenPayForPackage(pkg);

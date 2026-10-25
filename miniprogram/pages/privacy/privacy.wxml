@@ -40,6 +40,12 @@
     </view>
 
     <view class="hl-panel hl-panel--metal card">
+      <view class="card__title">使用统计与跨端同步</view>
+      <view class="card__p hl-dim">• 为排查生成、播放与支付问题，我们记录账号标识、事件时间、访问来源、作品标识和操作事件，行为明细保留不超过 180 天。统计事件不附带录音、歌词、昵称或联系方式。</view>
+      <view class="card__p hl-dim">• 电脑扫码登录需在小程序确认。确认后电脑可以使用同一微信账号的作品和额度，请只确认你信任的设备。</view>
+      <view class="card__p hl-dim">• 作品只有在你同意公开后才能选入精选库，撤回会从精选下架。此前分享链接仍按原有效期生效。</view>
+    </view>
+    <view class="hl-panel hl-panel--metal card">
       <view class="card__title">⚠️ 内容合规与边界规范</view>
       <view class="card__p hl-dim">• 严禁录制或生成包含违法违规、侵犯他人隐私、未经授权模仿公众人物名誉的声音内容。</view>
       <view class="card__p hl-dim">• 系统配备多重文本与声学安全过滤机制，若触发风险拦截将自动终止并<text class="strong">全额退还创作额度</text>。</view>

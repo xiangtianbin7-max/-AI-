@@ -12,6 +12,7 @@
 //   runPipeline(...)    —— 等待全流程结束后返回（测试脚本用）
 
 import { randomUUID } from 'node:crypto';
+import { getModelSettings } from './modelSettings.js';
 import { analyzeAudio, guessGender } from './providers/audio.js';
 import { expandLyrics, splitLyricsTitle } from './providers/lyrics.js';
 // 出歌模型不再直连某个厂商：统一走 provider 注册层，由 SONG_PROVIDER 决定用 SUNO 还是 Mureka。
@@ -682,6 +683,7 @@ function createJob(presetId) {
     stage: 'analyze',
     progress: 10,
     createdAt: Date.now(),
+    modelRevision: getModelSettings().revision,
     updatedAt: Date.now(),
     /**
      * 内容安全结论（前端读 moderationStatus；审计明细见 job.safety）。
