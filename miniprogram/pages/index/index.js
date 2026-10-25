@@ -2,6 +2,7 @@ const api = require('../../utils/api.js');
 const fmt = require('../../utils/format.js');
 const audioUtil = require('../../utils/audio.js');
 const voiceConsent = require('../../utils/voiceConsent.js');
+const pendingCreation = require('../../utils/pendingCreation.js');
 
 const app = getApp();
 
@@ -9,6 +10,13 @@ const MAX_SEC = 30;
 const MIN_SEC = 5;
 const IDEAL_MIN_SEC = 8;
 const IDEAL_MAX_SEC = 15;
+const IDLE_HINTS = [
+  '想到“这句必须做成歌”，按住红键试一试',
+  '哼两句调子、说句情话，AI 自动谱曲',
+  '录下窗外的雨声、猫咪呼噜，还你一首专属歌',
+  '无论跑调，还是随口唠嗑，都是独一无二的旋律',
+  '旅行到了海边，把这里的声音留下来',
+];
 
 // 与网页端 WorkstationHardware 使用同一套产品语言：曲风 / 情绪 / 配器。
 // 用户第一次不用理解参数——录完后 Qwen 会给三个旋钮推荐落点；熟练后可自己逐个转。
@@ -88,6 +96,8 @@ Page({
 
     playing: false,
     screenHint: '随便录点什么',
+    idleHint: IDLE_HINTS[0],
+    pendingJobId: '',
     tip: '',
     maxSec: MAX_SEC,
   },
@@ -119,6 +129,15 @@ Page({
   },
 
   onShow() {
+    const pending = pendingCreation.get();
+    this.setData({ pendingJobId: app.globalData.pendingJobId || (pending && pending.jobId) || '' });
+    this._clearHints();
+    this._hintTimer = setInterval(() => {
+      // Keep every existing business/error message intact; only the idle copy rotates.
+      if (this.data.recording || this.data.hasTake || this.data.busy || this.data.analyzing || this.data.tip) return;
+      this._hintIndex = ((this._hintIndex || 0) + 1) % IDLE_HINTS.length;
+      this.setData({ idleHint: IDLE_HINTS[this._hintIndex] });
+    }, 4000);
     this._updateClock();
     this._clearClock();
     this._clockTimer = setInterval(() => this._updateClock(), 60000);
@@ -131,6 +150,7 @@ Page({
   },
 
   onHide() {
+    this._clearHints();
     this._clearClock();
     if (this.audioCtx) this.audioCtx.stop();
   },
@@ -146,11 +166,22 @@ Page({
     this._clockTimer = null;
   },
 
+  _clearHints() {
+    if (this._hintTimer) clearInterval(this._hintTimer);
+    this._hintTimer = null;
+  },
+
+  resumeCreation() {
+    if (!this.data.pendingJobId) return;
+    wx.navigateTo({ url: '/pages/generating/generating?jobId=' + encodeURIComponent(this.data.pendingJobId) });
+  },
+
   goWorks() {
     wx.switchTab({ url: '/pages/works/works' });
   },
 
   onUnload() {
+    this._clearHints();
     this._clearClock();
     this._analysisSeq += 1;
     this._clearTick();
@@ -497,6 +528,7 @@ Page({
     }
 
     app.globalData.pendingJobId = jobId;
+    pendingCreation.remember(jobId);
     wx.navigateTo({ url: '/pages/generating/generating?jobId=' + encodeURIComponent(jobId) });
     this.setData({
       busy: false,

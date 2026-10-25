@@ -312,3 +312,35 @@
   border-color: #36e978;
   font-weight: 800;
 }
+
+/* Keep the original recording-deck language; make room for reassurance and guidance. */
+.generator { padding: 26rpx; }
+.generator__eyebrow { font-size: 20rpx; letter-spacing: 1rpx; }
+.generator__title { font-size: 29rpx; line-height: 1.5; }
+.lamps { margin-top: 20rpx; padding: 12rpx; }
+.lamp { font-family: inherit; font-size: 19rpx; }
+.spectrum__bars { height: 64rpx; }
+.side__name { font-family: inherit; font-size: 23rpx; }
+.side__state { font-family: inherit; font-size: 20rpx; }
+.stage { margin-top: 22rpx; font-size: 28rpx; }
+.note { font-size: 23rpx; min-height: 36rpx; }
+.generator__foot { font-size: 20rpx; line-height: 1.5; flex-wrap: wrap; }
+.waiting-copy { margin-top: 28rpx; padding: 4rpx 12rpx 24rpx; }
+.waiting-copy__eyebrow { color: #52635a; font-size: 23rpx; line-height: 1.6; }
+.waiting-copy__title { margin-top: 6rpx; color: #202923; font-size: 34rpx; font-weight: 700; line-height: 1.5; }
+.waiting-copy__body { margin-top: 10rpx; color: #53605a; font-size: 25rpx; line-height: 1.8; }
+.waiting-copy__return { display: inline-block; min-height: 64rpx; padding-top: 16rpx; color: #176543; font-size: 25rpx; line-height: 1.7; }
+.network-note { margin-top: 10rpx; color: #735b2a; font-size: 23rpx; }
+.quick-guide { padding: 26rpx; border-radius: 24rpx; background: #f8f9f6; border: 2rpx solid #cdd2cc; }
+.quick-guide__head { display: flex; align-items: center; justify-content: space-between; gap: 20rpx; color: #222c25; font-size: 28rpx; font-weight: 700; min-height: 56rpx; }
+.quick-guide__head text:last-child { font-size: 22rpx; color: #69756d; font-weight: 400; }
+.guide-step { display: flex; gap: 18rpx; margin-top: 22rpx; }
+.guide-step__number { flex-shrink: 0; width: 42rpx; height: 42rpx; border-radius: 50%; background: #e4ede6; color: #2e6042; text-align: center; line-height: 42rpx; font-size: 23rpx; font-weight: 700; }
+.guide-step__title { color: #27342b; font-size: 26rpx; line-height: 1.5; }
+.guide-step__body { color: #66736a; font-size: 23rpx; line-height: 1.7; margin-top: 3rpx; }
+.guide-flow { display: flex; align-items: center; justify-content: space-between; gap: 4rpx; padding-top: 22rpx; }
+.guide-flow__step { display: flex; flex: 1; flex-direction: column; align-items: center; color: #253e2e; font-size: 28rpx; font-weight: 700; gap: 8rpx; }
+.guide-flow__icon { width: 58rpx; height: 58rpx; border-radius: 18rpx; color: #21885b; background: #e1eee3; text-align: center; line-height: 58rpx; }
+.guide-flow__step:first-child .guide-flow__icon { color: #e02636; }
+.guide-flow__note { white-space: nowrap; font-size: 20rpx; color: #69766d; font-weight: 400; }
+.guide-flow__arrow { color: #97a59b; font-size: 22rpx; padding-bottom: 28rpx; }

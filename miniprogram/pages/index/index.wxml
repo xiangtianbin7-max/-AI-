@@ -1,6 +1,9 @@
 <view class="page metal-chassis-bg">
   <!-- 唯一视觉基线：AI Studio 6cc617f / WorkstationHardware.tsx；仅替换业务状态和事件。 -->
   <view class="workstation">
+    <view wx:if="{{pendingJobId}}" class="resume-creation" bindtap="resumeCreation" role="button">
+      <text>上次的创作还在这里</text><text>查看生成进度 ›</text>
+    </view>
 
     <!-- 设备铭牌 -->
     <view class="machine-head">
@@ -22,7 +25,7 @@
         <view class="oled__rec">
           <text class="oled__clock">{{clockText}}</text>
           <view class="oled__dot {{recording ? 'oled__dot--on' : ''}}"></view>
-          <text>{{recording ? 'RECORDING' : (hasTake ? 'SOUND CAPTURED' : 'NEW RECORDING')}}</text>
+          <text>{{recording ? '录音中' : (hasTake ? '声音已录好' : '等待录音')}}</text>
         </view>
         <text class="oled__ai">● {{analyzing ? 'AI LISTENING' : aiState}}</text>
       </view>
@@ -33,7 +36,8 @@
         <view class="signal__cursor"><view class="signal__cursor-dot"></view></view>
       </view>
 
-      <view class="oled__message pixel-green-glow">{{screenHint}}</view>
+      <view class="oled__message pixel-green-glow">{{!recording && !hasTake && !busy && !analyzing && !tip && screenHint === '随便录点什么' ? idleHint : screenHint}}</view>
+      <view wx:if="{{!recording && !hasTake && !busy && !analyzing}}" class="oled__start">按住下方红键录音 · 推荐 8–15 秒</view>
 
       <view class="oled__bottom">
         <view class="oled__selection">
@@ -111,28 +115,31 @@
 
       <view class="action-cell action-cell--rec metal-tile-bg">
         <view
-          class="record-well concave-well"
+          class="record-key {{recording ? 'record-key--on' : ''}}"
           bindtouchstart="startRecord"
           bindtouchend="stopRecord"
           bindtouchcancel="stopRecord"
-          hover-class="none"
+          hover-class="record-key--pressed"
+          hover-start-time="0"
+          hover-stay-time="0"
         >
-          <view class="record-button {{recording ? 'record-button--on' : ''}}"><view class="record-button__lens"></view></view>
+          <view wx:if="{{recording}}" class="record-stop"></view>
+          <view wx:else class="record-mic"><view class="record-mic__body"></view><view class="record-mic__stand"></view></view>
         </view>
         <text class="action-label">{{recording ? '松开结束' : '按住录音'}}</text>
         <text class="action-en action-en--rec">REC / HOLD</text>
       </view>
 
       <view class="action-stack">
-        <view class="stack-action metal-tile-bg {{busy ? 'stack-action--muted' : ''}}" bindtap="submit">
-          <view class="stack-icon stack-icon--synth concave-well">✦</view>
+        <view class="stack-action metal-tile-bg {{busy ? 'stack-action--muted' : ''}}" bindtap="submit" hover-class="stack-action--pressed" hover-start-time="0" hover-stay-time="0">
+          <view class="stack-icon stack-icon--synth raised-metal-key">✦</view>
           <view>
             <view class="stack-label">{{busy ? '处理中' : '生成'}}</view>
             <view class="stack-en">SYNTH</view>
           </view>
         </view>
-        <view class="stack-action metal-tile-bg" bindtap="retake">
-          <view class="stack-icon concave-well">↶</view>
+        <view class="stack-action metal-tile-bg" bindtap="retake" hover-class="stack-action--pressed" hover-start-time="0" hover-stay-time="0">
+          <view class="stack-icon raised-metal-key">↶</view>
           <view>
             <view class="stack-label">重录</view>
             <view class="stack-en">RESET</view>
