@@ -57,7 +57,7 @@ function openDeviceSession() {
  * 不抛异常 —— 页面层直接判 ok，省得满屏 try/catch。
  */
 function request(opts) {
-  const { method = 'GET', path, data, header = {}, timeout = 30000 } = opts || {};
+  const { method = 'GET', path, data, header = {}, timeout = 30000, useSession = true } = opts || {};
   return new Promise((resolve) => {
     wx.request({
       url: url(path),
@@ -66,7 +66,7 @@ function request(opts) {
       // ⚠️ 注意：这里**不能**因为传了 ArrayBuffer 就把 dataType 改成非 json ——
       //    那改的是「响应」怎么解析。上传接口返回的是 JSON，改了就拿不到 audioId。
       data: data === undefined ? {} : data,
-      header: { ...authHeader(), ...header },
+      header: useSession ? { ...authHeader(), ...header } : header,
       timeout,
       dataType: 'json',
       success: (res) => {
@@ -161,6 +161,10 @@ async function authRequest(opts) {
     if (!initial.ok) return initial;
   }
 
+  if (opts.expectedUserId && session.getUserId() !== opts.expectedUserId) {
+    return { ok: false, status: 0, errorCode: 'SESSION_CHANGED', error: '登录账号已变化，请查询上次创作' };
+  }
+
   const first = await request(opts);
   if (first.ok || first.status !== 401) return first;
 
@@ -168,6 +172,9 @@ async function authRequest(opts) {
   session.clearSession();
   const s = await ensureSession();
   if (!s.ok) return s;
+  if (opts.expectedUserId && session.getUserId() !== opts.expectedUserId) {
+    return { ok: false, status: 0, errorCode: 'SESSION_CHANGED', error: '登录账号已变化，请查询上次创作' };
+  }
   return request(opts);
 }
 
@@ -208,7 +215,7 @@ function analyzeAudio({ audioId, mimeType }) {
  * ⚠️ idemKey 必须由调用方在**这一次创作**内保持不变：
  *    连点两下、断网重试都复用同一个键，后端才认得出是同一笔，不会扣两次额度。
  */
-function generate({ audioId, mimeType, knobs, idemKey, analysisTicket }) {
+function generate({ audioId, mimeType, knobs, idemKey, analysisTicket, expectedUserId }) {
   return authRequest({
     method: 'POST',
     path: '/generate',
@@ -222,19 +229,27 @@ function generate({ audioId, mimeType, knobs, idemKey, analysisTicket }) {
       analysisTicket: analysisTicket || '',
     },
     timeout: 60000,
+    expectedUserId,
   });
 }
 
+function recoverGeneration(idemKey) {
+  return authRequest({ path: '/generate/recovery', header: { 'Idempotency-Key': idemKey } });
+}
+
 function getTask(jobId, shareToken) {
-  const q = shareToken ? `?shareToken=${encodeURIComponent(shareToken)}` : '';
-  return authRequest({ path: `/task/${encodeURIComponent(jobId)}${q}` });
+  const path = `/task/${encodeURIComponent(jobId)}`;
+  if (shareToken) {
+    return request({ path, useSession: false, header: { 'X-Share-Token': shareToken } });
+  }
+  return authRequest({ path });
 }
 
 
 /** 真实 9:16 分享视频：服务器 FFmpeg 合成，高光音频 + 多张同步画面，不扣创作次数。 */
-function renderShareVideo(jobId, index, videoFrames, lyricsComposited) {
+function renderShareVideo(jobId, index, videoFrames, lyricsComposited, variant = 'short') {
   const frames = Array.isArray(videoFrames) ? videoFrames : [];
-  const legacyPoster = typeof videoFrames === 'string' ? videoFrames : (frames[0]?.dataUrl || '');
+  const legacyPoster = typeof videoFrames === 'string' ? videoFrames : '';
   return authRequest({
     method: 'POST',
     path: `/video/${encodeURIComponent(jobId)}/${encodeURIComponent(index || 0)}`,
@@ -242,6 +257,7 @@ function renderShareVideo(jobId, index, videoFrames, lyricsComposited) {
       posterDataUrl: String(legacyPoster || ''),
       videoFrames: frames,
       lyricsComposited: Boolean(lyricsComposited),
+      variant,
     },
     timeout: 180000,
   });
@@ -363,6 +379,7 @@ module.exports = {
   uploadAudio,
   analyzeAudio,
   generate,
+  recoverGeneration,
   getTask,
   renderShareVideo,
   getAccount,

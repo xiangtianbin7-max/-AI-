@@ -1,0 +1,117 @@
+<view class="page">
+  <view wx:if="{{!error}}" class="generator">
+    <view class="generator__head">
+      <view>
+        <view class="generator__eyebrow">哼两句成歌 · 录音棚</view>
+        <view class="generator__title">正在把这段声音录成两首歌</view>
+      </view>
+      <view class="generator__pct">{{progress}}%</view>
+    </view>
+
+    <!-- 四个状态灯：对应真实处理阶段，不宣称虚构 BPM / 专业测量值 -->
+    <view class="lamps">
+      <view class="lamp">
+        <view class="lamp__bezel"><view class="lamp__core lamp__core--green {{stepIndex >= 0 ? 'is-on' : ''}}"></view></view>
+        <text>接收声音</text>
+      </view>
+      <view class="lamp">
+        <view class="lamp__bezel"><view class="lamp__core lamp__core--cyan {{stepIndex >= 1 ? 'is-on' : ''}}"></view></view>
+        <text>理解灵感</text>
+      </view>
+      <view class="lamp">
+        <view class="lamp__bezel"><view class="lamp__core lamp__core--amber {{stepIndex >= 3 ? 'is-on' : ''}}"></view></view>
+        <text>创作歌曲</text>
+      </view>
+      <view class="lamp">
+        <view class="lamp__bezel"><view class="lamp__core lamp__core--red {{stepIndex >= 4 ? 'is-on' : ''}}"></view></view>
+        <text>整理高光</text>
+      </view>
+    </view>
+
+    <!-- Google 新版频谱语言：此处明确是“处理可视化”，真实进度来自后端 -->
+    <view class="spectrum">
+      <view class="spectrum__top">
+        <text>SIGNAL VISUAL</text>
+        <text>PIPELINE STATUS</text>
+      </view>
+      <view class="spectrum__bars">
+        <view wx:for="{{28}}" wx:key="*this" class="spbar spbar--{{index % 7}}"></view>
+        <view class="scanline" style="left: {{progress}}%"></view>
+      </view>
+      <view class="spectrum__scale">
+        <text>UPLOAD</text><text>ANALYZE</text><text>A/B</text><text>HIGHLIGHT</text><text>DONE</text>
+      </view>
+    </view>
+
+    <!-- A/B 双轨 -->
+    <view class="dual">
+      <view class="side {{stepIndex >= 3 ? 'side--active' : ''}}">
+        <view class="reel {{stepIndex >= 3 && !done ? 'reel--spin' : ''}}">
+          <view class="reel__hub"></view>
+        </view>
+        <view class="side__text">
+          <text class="side__name">A 面 · 第一首</text>
+          <text class="side__state">{{done ? '已完成' : (stepIndex >= 3 ? '创作中' : '准备中')}}</text>
+        </view>
+      </view>
+      <view class="side {{stepIndex >= 3 ? 'side--active' : ''}}">
+        <view class="reel {{stepIndex >= 3 && !done ? 'reel--spin reel--slow' : ''}}">
+          <view class="reel__hub"></view>
+        </view>
+        <view class="side__text">
+          <text class="side__name">B 面 · 第二首</text>
+          <text class="side__state">{{done ? '已完成' : (stepIndex >= 3 ? '创作中' : '准备中')}}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="stage">{{stage}}</view>
+    <view class="note">{{note}}</view>
+
+    <view class="progress">
+      <view class="progress__fill" style="width: {{progress}}%"></view>
+      <view class="progress__head" style="left: {{progress}}%"></view>
+    </view>
+
+    <view class="generator__foot">
+      <text>已等待 {{elapsedText}}</text>
+      <text>完成后会自动打开 A / B 两面</text>
+    </view>
+  </view>
+
+  <view wx:if="{{!error}}" class="waiting-copy">
+    <view class="waiting-copy__eyebrow">下一步，就是听见你的歌</view>
+    <view class="waiting-copy__title">{{slow ? '比平时稍久，再给旋律一点时间' : '通常需要 40–90 秒'}}</view>
+    <view class="waiting-copy__body">{{slow ? '暂时还没收到最终结果。你可以先离开，稍后从首页「查看生成进度」回来。' : '这段时间里，AI 会把你录下的声音变成歌曲。完成后会自动打开试听页，A / B 两首都能听。'}}</view>
+    <view wx:if="{{networkNote}}" class="network-note">{{networkNote}}</view>
+    <view class="waiting-copy__return" bindtap="goHome" role="button">先离开，稍后回来查看 ›</view>
+  </view>
+
+  <view wx:if="{{!error}}" class="quick-guide">
+    <view class="quick-guide__head" bindtap="toggleGuide" role="button">
+      <text>四步，把声音变成歌</text><text>{{guideOpen ? '收起 −' : '展开 +'}}</text>
+    </view>
+    <view wx:if="{{guideOpen}}">
+      <view class="guide-flow">
+        <view class="guide-flow__step"><text class="guide-flow__icon">●</text><text>录音</text><text class="guide-flow__note">按住红键</text></view>
+        <text class="guide-flow__arrow">→</text>
+        <view class="guide-flow__step"><text class="guide-flow__icon">✦</text><text>生成</text><text class="guide-flow__note">点生成键</text></view>
+        <text class="guide-flow__arrow">→</text>
+        <view class="guide-flow__step"><text class="guide-flow__icon">▶</text><text>试听</text><text class="guide-flow__note">听 A / B</text></view>
+        <text class="guide-flow__arrow">→</text>
+        <view class="guide-flow__step"><text class="guide-flow__icon">↗</text><text>分享</text><text class="guide-flow__note">发给朋友</text></view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:else class="error-panel">
+    <view class="error-panel__icon">!</view>
+    <view class="error-panel__title">{{errorTitle}}</view>
+    <view class="error-panel__text">{{error}}</view>
+    <view class="error-actions">
+      <view class="error-btn" bindtap="goHome">{{recoverable ? '稍后再看' : '返回首页'}}</view>
+      <view wx:if="{{recoverable}}" class="error-btn error-btn--primary" bindtap="retryStatus">继续查询这次创作</view>
+      <view wx:else class="error-btn error-btn--primary" bindtap="goWorks">看作品库</view>
+    </view>
+  </view>
+</view>

@@ -20,6 +20,7 @@ import {
   getUsageByUser,
   getWork,
   getWorkStats,
+  listWorkTitlesForJob,
   listWorks,
   removeWork,
   renameWork,
@@ -57,7 +58,7 @@ import {
   shareTokenFromRequest,
 } from './server/security/shareToken.js';
 // S0 · 幂等键：连点两次 / 超时重试不该扣两次钱（详见 server/store/idempotencyStore.js）
-import { abandon as abandonIdem, claim as claimIdem, finish as finishIdem, stats as idemStats } from './server/store/idempotencyStore.js';
+import { abandon as abandonIdem, claim as claimIdem, finish as finishIdem, peek as peekIdem, stats as idemStats } from './server/store/idempotencyStore.js';
 // S0 · 两阶段上传：音频先上传拿 audioId，生成请求体从几 MB 降到几十字节
 import {
   deleteUpload,
@@ -1102,6 +1103,25 @@ app.post('/api/v1/wxpay/notify', async (req, res) => {
   }
 });
 
+// Read-only recovery: absence is not proof a timed-out submission never arrived.
+app.get('/api/v1/generate/recovery', async (req, res) => {
+  try {
+    const ownerId = await userIdOf(req, res);
+    if (!ownerId) return;
+    const key = String(req.headers['idempotency-key'] || '').trim();
+    if (!key || key.length > 200) return res.status(400).json({ error: '创作请求标识无效' });
+    res.set('Cache-Control', 'no-store');
+    const record = await peekIdem({ key, userId: ownerId, scope: 'generate' });
+    const jobId = record?.state === 'done' ? String(record.body?.jobId || '') : '';
+    const job = jobId ? peekJob(jobId) : null;
+    if (job && job.userId === ownerId) return res.json({ status: 'found', jobId });
+    return res.json({ status: record ? 'pending' : 'unknown' });
+  } catch (e) {
+    logError('[generate/recovery]', e);
+    return res.status(503).json({ error: '暂时无法查询创作状态' });
+  }
+});
+
 // 阶段1→4：上传音频 → 声音理解 → 歌词扩写 → 提交出歌
 // 注意：**立刻返回 jobId**（202），流水线在服务端后台推进；前端拿 jobId 去 GET /api/task/:id 轮询。
 // 这样前端不必挂一个几十秒的长请求，也能展示真实的阶段进度。
@@ -1327,6 +1347,19 @@ function sharedJobView(job, shareToken) {
   };
 }
 
+function withSavedSongTitles(job, includeWorkId = false) {
+  if (!job.userId || !job.songs?.length) return job;
+  const works = listWorkTitlesForJob(job.userId, job.jobId);
+  return {
+    ...job,
+    songs: job.songs.map((song, index) => {
+      const work = works.find((item) => item.songIndex === index);
+      if (!work) return song;
+      return { ...song, title: work.title || song.title, ...(includeWorkId ? { workId: work.id } : {}) };
+    }),
+  };
+}
+
 // 任务读取：owner 用 Session；好友用只读 Share Token。单独知道 jobId 不构成权限。
 app.get('/api/v1/task/:id', async (req, res) => {
   try {
@@ -1342,13 +1375,13 @@ app.get('/api/v1/task/:id', async (req, res) => {
       if (snapshot.status !== 'success') {
         return res.status(409).json({ error: '分享作品尚未完成', errorCode: 'SHARE_NOT_READY' });
       }
-      return res.json(sharedJobView(snapshot, access.token));
+      return res.json(sharedJobView(withSavedSongTitles(snapshot), access.token));
     }
 
     const job = await getJob(req.params.id);
     if (!job) return res.status(404).json({ error: 'job not found' });
     return res.json({
-      ...job,
+      ...withSavedSongTitles(job, true),
       // owner 每次打开都获得一张新的只读分享凭证。
       shareToken: issueShareToken({ jobId: job.jobId }),
       sharedReadOnly: false,
@@ -1432,7 +1465,7 @@ app.get('/api/v1/download/:jobId/:index', async (req, res) => {
 
 // ───────────────────────── 9:16 分享短视频（程序化 FFmpeg，不扣创作次数） ─────────────────────────
 // 前端把相册照片与同步歌词渲染成多张 9:16 时间片，服务端按各片时长与
-// 当前 A/B 面的真实高光音频合成为 H.264/AAC MP4；兼容旧版单张 posterDataUrl。
+// 当前 A/B 面的高光或完整音频合成为 H.264/AAC MP4；兼容旧版单张 posterDataUrl。
 app.post('/api/v1/video/:jobId/:index', async (req, res) => {
   try {
     const owner = await userIdOf(req, res);
@@ -1446,27 +1479,38 @@ app.post('/api/v1/video/:jobId/:index', async (req, res) => {
 
     const job = peekJob(req.params.jobId);
     if (!job) return res.status(404).json({ error: 'job not found' });
-    if (job.userId && job.userId !== owner) {
+    if (job.userId !== owner) {
       return res.status(403).json({ error: '无权生成该作品的分享视频', errorCode: 'FORBIDDEN' });
     }
 
     const idx = Math.max(0, Number(req.params.index) || 0);
     const song = (job.songs || [])[idx];
     if (!song) return res.status(404).json({ error: 'song not found' });
-    if (!song.short?.audioUrl) {
-      return res.status(409).json({ error: '高光分享版尚未就绪，请稍后再试', errorCode: 'HIGHLIGHT_NOT_READY' });
+    const variant = req.body?.variant ?? 'short';
+    if (variant !== 'short' && variant !== 'full') {
+      return res.status(400).json({ error: '视频版本无效' });
+    }
+    const full = variant === 'full';
+    const audioPublicPath = full ? song.audioUrl : song.short?.audioUrl;
+    const durationSec = Number(full ? song.durationSec || song.duration || job.fullDuration : song.short?.durationSec);
+    if (!audioPublicPath || (full && (!Number.isFinite(durationSec) || durationSec <= 0 || durationSec > 900))) {
+      return res.status(409).json({
+        error: full ? '完整音频或歌曲时长尚未就绪' : '高光音频尚未就绪，请稍后再试',
+        errorCode: full ? 'FULL_AUDIO_NOT_READY' : 'HIGHLIGHT_NOT_READY',
+      });
     }
 
     const posterDataUrl = String(req.body?.posterDataUrl || '');
     const videoFrames = Array.isArray(req.body?.videoFrames) ? req.body.videoFrames : [];
     const result = await renderShareVideo({
-      audioPublicPath: song.short.audioUrl,
+      audioPublicPath,
+      variant,
       posterDataUrl,
       videoFrames,
       lyricsComposited: Boolean(req.body?.lyricsComposited),
-      clipStartSec: Number(song.short.startSec) || 0,
-      clipDurationSec: Number(song.short.durationSec) || 23,
-      chorusLineSpans: song.short.chorusLineSpans || [],
+      clipStartSec: full ? 0 : Number(song.short.startSec) || 0,
+      clipDurationSec: durationSec || 23,
+      chorusLineSpans: full ? song.lyricLineSpans || [] : song.short.chorusLineSpans || [],
     });
 
     if (!result.ok) {

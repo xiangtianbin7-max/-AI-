@@ -57,6 +57,13 @@
 .indicator--on text:first-child { color: #00b894; }
 
 .media-stage { width: 100%; }
+.more-toggle { margin: 24rpx 0; padding: 22rpx; border: 2rpx solid #e5e8e3; border-radius: 18rpx; color: #456159; font-size: 25rpx; text-align: center; background: #f2f7f3; }
+.friend-intro { display:flex; align-items:center; gap:20rpx; margin-bottom:24rpx; padding:20rpx; border-radius:24rpx; background:#17352b; color:#fff; }
+.friend-intro__cover { width:112rpx; height:112rpx; border-radius:16rpx; flex-shrink:0; }
+.friend-intro__copy { flex:1; min-width:0; }
+.friend-intro__title { font-size:28rpx; font-weight:700; }
+.friend-intro__sub { margin-top:8rpx; font-size:22rpx; color:#c3e1ce; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.friend-intro__play { flex-shrink:0; padding:16rpx 20rpx; border-radius:30rpx; background:#bcf2cc; color:#12382a; font-size:23rpx; font-weight:700; }
 .tape-machine,
 .vinyl-stage {
   height: 390rpx;
@@ -187,3 +194,37 @@
 .share-tools { margin-top: 20rpx; display: flex; gap: 10rpx; }
 .share-button { flex: 1; min-width: 0; margin: 0; padding: 18rpx 8rpx; border-radius: 24rpx; background: #1a1a1a; color: #fff; text-align: center; font-size: 20rpx; font-weight: 700; line-height: 1.4; }
 .share-button::after { border: 0; }.share-button--light { background: #fff; color: #2d3436; border: 2rpx solid #eeece6; }
+
+/* Reference cassette: rotating reel cutouts and clock use the actual audio state. */
+.cassette-art { position: relative; width: 100%; height: 0; padding-bottom: 67.0833%; overflow: hidden; border-radius: 18rpx; box-shadow: 0 22rpx 48rpx rgba(23,26,29,.2); }
+.cassette-art__background { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.cassette-art__reel { position: absolute; top: 33.54%; width: 15.83%; height: 0; padding-bottom: 15.83%; overflow: hidden; border-radius: 50%; animation: cassetteReel 8s linear infinite; animation-play-state: paused; }
+.cassette-art__reel--left { left: 22.67%; }
+.cassette-art__reel--right { left: 61.83%; }
+.cassette-art__reel--playing { animation-play-state: running; }
+.cassette-art__reel-image { position: absolute; top: -142.1%; width: 631.58%; height: auto; max-width: none; }
+.cassette-art__reel-image--left { left: -143.16%; }
+.cassette-art__reel-image--right { left: -390.53%; }
+.cassette-art__clock { position: absolute; top: 10%; right: 8%; min-width: 17%; background: #25262a; color: #fff; text-align: right; font-family: monospace; font-size: 39rpx; font-weight: 700; letter-spacing: 2rpx; text-shadow: 0 0 8rpx rgba(255,255,255,.4); line-height: 1; }
+@keyframes cassetteReel { to { transform: rotate(360deg); } }
+
+/* 主流程紧凑排版：保留原有 A/B、真实播放器和更多玩法。 */
+.page { padding: 20rpx 28rpx 32rpx; }
+.side-selection { margin: 8rpx 0 8rpx; }
+.side-selection__hint { margin-bottom: 8rpx; }
+.side-picker { gap: 12rpx; }
+.side-pill { min-height: 94rpx; padding: 10rpx 14rpx; gap: 2rpx; }
+.side-pill__letter { font-size: 27rpx; }
+.side-pill__title { font-size: 21rpx; }
+.status-row { margin: 4rpx 4rpx 8rpx; }
+.indicator { padding: 6rpx 10rpx; }
+.cassette-art { max-width: 620rpx; margin: 0 auto; }
+.song-head { padding: 14rpx 0 10rpx; }
+.song-title { font-size: 33rpx; }
+.player-card { padding: 16rpx 24rpx 12rpx; border-radius: 30rpx; }
+.time-row { margin-top: 10rpx; }
+.player-actions { padding-top: 0; }
+.master-play { width: 88rpx; height: 88rpx; font-size: 34rpx; }
+.action-round { width: 60rpx; height: 60rpx; }
+.share-tools { margin-top: 12rpx; }
+.more-toggle { margin: 12rpx 0; padding: 15rpx; }

@@ -2,6 +2,9 @@ const api = require('../../utils/api.js');
 const fmt = require('../../utils/format.js');
 const audioUtil = require('../../utils/audio.js');
 const voiceConsent = require('../../utils/voiceConsent.js');
+const session = require('../../utils/session.js');
+const pendingSubmission = require('../../utils/pendingSubmission.js');
+const pendingCreation = require('../../utils/pendingCreation.js');
 
 const app = getApp();
 
@@ -9,6 +12,13 @@ const MAX_SEC = 30;
 const MIN_SEC = 5;
 const IDEAL_MIN_SEC = 8;
 const IDEAL_MAX_SEC = 15;
+const IDLE_HINTS = [
+  '想到“这句必须做成歌”，按住红键试一试',
+  '哼两句调子、说句情话，AI 自动谱曲',
+  '录下窗外的雨声、猫咪呼噜，还你一首专属歌',
+  '无论跑调，还是随口唠嗑，都是独一无二的旋律',
+  '旅行到了海边，把这里的声音留下来',
+];
 
 // 与网页端 WorkstationHardware 使用同一套产品语言：曲风 / 情绪 / 配器。
 // 用户第一次不用理解参数——录完后 Qwen 会给三个旋钮推荐落点；熟练后可自己逐个转。
@@ -88,6 +98,9 @@ Page({
 
     playing: false,
     screenHint: '随便录点什么',
+    idleHint: IDLE_HINTS[0],
+    pendingJobId: '',
+    pendingSubmission: false,
     tip: '',
     maxSec: MAX_SEC,
   },
@@ -119,6 +132,15 @@ Page({
   },
 
   onShow() {
+    const pending = pendingCreation.get();
+    this.setData({ pendingJobId: app.globalData.pendingJobId || (pending && pending.jobId) || '', pendingSubmission: !!pendingSubmission.get() });
+    this._clearHints();
+    this._hintTimer = setInterval(() => {
+      // Keep every existing business/error message intact; only the idle copy rotates.
+      if (this.data.recording || this.data.hasTake || this.data.busy || this.data.analyzing || this.data.tip) return;
+      this._hintIndex = ((this._hintIndex || 0) + 1) % IDLE_HINTS.length;
+      this.setData({ idleHint: IDLE_HINTS[this._hintIndex] });
+    }, 4000);
     this._updateClock();
     this._clearClock();
     this._clockTimer = setInterval(() => this._updateClock(), 60000);
@@ -131,6 +153,7 @@ Page({
   },
 
   onHide() {
+    this._clearHints();
     this._clearClock();
     if (this.audioCtx) this.audioCtx.stop();
   },
@@ -146,11 +169,54 @@ Page({
     this._clockTimer = null;
   },
 
+  _clearHints() {
+    if (this._hintTimer) clearInterval(this._hintTimer);
+    this._hintTimer = null;
+  },
+
+  resumeCreation() {
+    if (!this.data.pendingJobId) return;
+    wx.navigateTo({ url: '/pages/generating/generating?jobId=' + encodeURIComponent(this.data.pendingJobId) });
+  },
+
+  async recoverSubmission() {
+    if (this.data.busy) return;
+    const pending = pendingSubmission.get();
+    if (!pending) { this.setData({ pendingSubmission: false }); return; }
+    this.setData({ busy: true, tip: '', screenHint: '正在查询上次创作…' });
+    if (!session.getToken() || !session.getUserId()) await api.ensureSession();
+    if (session.getUserId() !== pending.userId) {
+      this.setData({ busy: false, tip: '请使用发起创作时的微信账号查询。', screenHint: '暂时无法查询' });
+      return;
+    }
+    let r;
+    try { r = await api.recoverGeneration(pending.key); }
+    catch (e) { r = { ok: false }; }
+    if (session.getUserId() !== pending.userId) {
+      this.setData({ busy: false, tip: '登录账号已变化，请使用原账号查询。', screenHint: '暂时无法查询' });
+      return;
+    }
+    if (r.ok && r.data && r.data.status === 'found' && r.data.jobId) {
+      const jobId = r.data.jobId;
+      pendingCreation.remember(jobId);
+      app.globalData.pendingJobId = jobId;
+      pendingSubmission.clear(pending.key);
+      this.setData({ busy: false, pendingSubmission: !!pendingSubmission.get(), pendingJobId: jobId, tip: '' });
+      wx.navigateTo({ url: '/pages/generating/generating?jobId=' + encodeURIComponent(jobId) });
+      return;
+    }
+    const tip = r.ok && r.data && r.data.status === 'pending'
+      ? '上次创作仍在确认中，请稍后再查询。'
+      : '暂时无法确认上次创作，请稍后再查，也可到作品库查看。';
+    this.setData({ busy: false, tip, screenHint: '上次创作待确认' });
+  },
+
   goWorks() {
     wx.switchTab({ url: '/pages/works/works' });
   },
 
   onUnload() {
+    this._clearHints();
     this._clearClock();
     this._analysisSeq += 1;
     this._clearTick();
@@ -221,6 +287,10 @@ Page({
   // ---------------- 录音 ----------------
 
   startRecord() {
+    if (this.data.pendingSubmission || pendingSubmission.get()) {
+      this.setData({ tip: '请先查询上次创作，避免重复提交。' });
+      return;
+    }
     if (this.data.recording || this.data.busy || this.data.analyzing) return;
     this._analysisSeq += 1;
     // 声音/声纹属于敏感个人信息：单独同意必须先于微信麦克风授权。
@@ -375,6 +445,7 @@ Page({
   },
 
   retake() {
+    if (this.data.busy || this.data.pendingSubmission || pendingSubmission.get()) return;
     this._analysisSeq += 1;
     if (this.audioCtx) {
       try { this.audioCtx.stop(); } catch (e) { /* noop */ }
@@ -432,6 +503,7 @@ Page({
   // ---------------- 提交 ----------------
 
   async submit() {
+    if (this.data.pendingSubmission || pendingSubmission.get()) return this.recoverSubmission();
     if (this.data.busy || !this.data.tempFilePath) return;
     if (this.data.analyzing) {
       wx.showToast({ title: 'AI 还在听声音', icon: 'none' });
@@ -463,10 +535,18 @@ Page({
     const mood = MOOD_PRESETS[this.data.moodIndex] || MOOD_PRESETS[0];
     const track = TRACK_PRESETS[this.data.trackIndex] || TRACK_PRESETS[0];
 
-    const gen = await api.generate({
+    const owner = session.getUserId();
+    if (!owner || !pendingSubmission.remember(this._idemKey, owner)) {
+      this.setData({ busy: false, tip: '暂时无法保存创作恢复信息，请检查登录或存储空间后重试。' });
+      return;
+    }
+    this.setData({ pendingSubmission: true });
+    let gen;
+    try { gen = await api.generate({
       audioId,
       mimeType: 'audio/mpeg',
       idemKey: this._idemKey,
+      expectedUserId: owner,
       analysisTicket: this.data.analysisTicket,
       knobs: {
         style: style.sunoTag || style.id,
@@ -474,11 +554,12 @@ Page({
         instruments: track.instruments,
         makeInstrumental: !!track.instrumental,
       },
-    });
+    }); } catch (e) { gen = { ok: false, status: 0 }; }
 
     if (!gen.ok) {
-      this._idemKey = null;
-      this.setData({ busy: false, screenHint: '这次没有成功', tip: gen.error || '生成失败' });
+      const uncertain = !gen.status || gen.status >= 500 || gen.errorCode === 'IDEMPOTENT_IN_FLIGHT';
+      if (!uncertain) { pendingSubmission.clear(this._idemKey); this._idemKey = null; }
+      this.setData({ busy: false, pendingSubmission: !!pendingSubmission.get(), screenHint: uncertain ? '上次创作待确认' : '这次没有成功', tip: uncertain ? '提交结果尚未确认，请先查询上次创作。' : (gen.error || '生成失败') });
       if (gen.errorCode === 'INSUFFICIENT_CREDITS') {
         wx.showModal({
           title: '创作额度不足',
@@ -490,16 +571,19 @@ Page({
     }
 
     const jobId = gen.data && gen.data.jobId;
-    this._idemKey = null;
     if (!jobId) {
-      this.setData({ busy: false, tip: '未拿到任务号，请重试' });
+      this.setData({ busy: false, tip: '暂未收到任务号，请先查询上次创作。' });
       return;
     }
 
     app.globalData.pendingJobId = jobId;
+    pendingCreation.remember(jobId);
+    pendingSubmission.clear(this._idemKey);
+    this._idemKey = null;
     wx.navigateTo({ url: '/pages/generating/generating?jobId=' + encodeURIComponent(jobId) });
     this.setData({
       busy: false,
+      pendingSubmission: !!pendingSubmission.get(),
       hasTake: false,
       tempFilePath: '',
       audioId: '',

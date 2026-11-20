@@ -5,7 +5,7 @@
     <view class="hd__icon">🎬</view>
     <view class="hd__t">
       <view class="hd__title">制作专属 9:16 分享 MV</view>
-      <view class="hd__sub">真实高光音频 · 相册画面 · FFmpeg 程序化合成</view>
+      <view class="hd__sub">照片、音乐与歌词</view>
     </view>
     <view class="hd__close" bindtap="goBack">✕</view>
   </view>
@@ -33,23 +33,27 @@
       <view class="creatorbar__label">MV 创作者</view>
       <input
         class="creatorbar__input"
-        type="nickname"
+        type="nickname" disabled="{{isRendering}}"
         value="{{nicknameInput}}"
-        placeholder="点此选择微信昵称"
+        placeholder="选择微信昵称或填写署名"
         maxlength="24"
         confirm-type="done"
         bindinput="onNicknameInput"
         bindblur="saveCreatorNickname"
         bindconfirm="saveCreatorNickname"
       />
-      <view class="creatorbar__state">{{creatorSynced ? '✓ 已同步' : '待同步'}}</view>
+      <view class="creatorbar__state">{{creatorSynced ? '已填写' : '选填'}}</view>
     </view>
     <view class="creatorbar titlebar">
-      <view class="creatorbar__label">歌曲名</view>
-      <input class="creatorbar__input" value="{{titleInput}}" placeholder="修改歌曲名称" maxlength="30" confirm-type="done" disabled="{{isRendering}}" bindinput="onTitleInput" bindblur="saveSongTitle" bindconfirm="saveSongTitle" />
+      <text class="creatorbar__label">歌曲名</text>
+      <text class="creatorbar__input">{{title}}</text>
     </view>
     </view>
 
+    <view class="modetabs" wx:if="{{hasShort || hasFull}}">
+      <view wx:if="{{hasShort}}" class="modetab {{variant==='short' ? 'modetab--on' : ''}}" data-variant="short" bindtap="chooseVideoVariant">高光版</view>
+      <view wx:if="{{hasFull}}" class="modetab {{variant==='full' ? 'modetab--on' : ''}}" data-variant="full" bindtap="chooseVideoVariant">完整版</view>
+    </view>
     <!-- 9:16 舞台 -->
     <view class="stage">
 
@@ -61,7 +65,7 @@
           <view class="cov__brand">♪ {{brand}}</view>
           <view class="cov__bottom">
             <view class="cov__title">{{title}}</view>
-            <view class="cov__producer">创作者 · @{{nickname}}</view>
+            <view wx:if="{{nickname}}" class="cov__producer">创作者 · @{{nickname}}</view>
             <view class="cov__badge"><ai-badge short="{{true}}" /></view>
           </view>
         </view>
@@ -81,8 +85,8 @@
 
           <view class="vid__top">
             <view class="vid__meta">
-              <view class="vid__name">@{{nickname}}<text class="vid__tag">原声作品</text></view>
-              <view class="vid__song">《{{title}}》· 高光分享版</view>
+              <view wx:if="{{nickname}}" class="vid__name">@{{nickname}}</view>
+              <view class="vid__song">《{{title}}》 · {{variant==='short' ? '高光版' : '完整版'}}</view>
             </view>
           </view>
 
@@ -109,7 +113,7 @@
           <view class="hw__top">
             <view class="hw__left">
               <view class="hw__meta">
-                <view class="hw__name">@{{nickname}}<text class="hw__rec">REC</text></view>
+                <view class="hw__name">{{nickname ? '@' + nickname : ''}}<text class="hw__rec">REC</text></view>
                 <view class="hw__song">《{{title}}》</view>
               </view>
             </view>
@@ -133,13 +137,13 @@
             </view>
             <view class="hw__spec">
               <view><text class="hw__k">STYLE:</text><text class="hw__v">{{styleName}}</text></view>
-              <view><text class="hw__k">HIGHLIGHT:</text><text class="hw__v hw__vc">{{durSecText}}</text></view>
+              <view><text class="hw__k">DURATION:</text><text class="hw__v hw__vc">{{durSecText}}</text></view>
               <view><text class="hw__k">MODE:</text><text class="hw__v">AI ARRANGE</text></view>
             </view>
           </view>
 
           <view class="hw__console">
-            <view class="hw__conhead">LYRIC PREVIEW · 高光歌词预览</view>
+            <view class="hw__conhead">歌词预览</view>
             <view class="hw__conlyr">
               <view class="hw__clyr hw__clyr--sub">{{prevLyric}}</view>
               <view class="hw__clyr hw__clyr--main">{{activeLyric}}</view>
@@ -160,7 +164,6 @@
     <view wx:if="{{stageView==='cover'}}" class="coverops">
       <view class="bigbtn" bindtap="saveCover">保存 9:16 封面（1080×1920）</view>
       <view wx:if="{{coverMsg}}" class="covermsg">{{coverMsg}}</view>
-      <view class="hint">封面要素：顶部 ♪ {{brand}} · 大字歌曲名 · 制作人 @{{nickname}}（导出图自带 AI 生成标注）</view>
     </view>
 
     <!-- 相册照片（custom_photo 模式） -->
@@ -194,18 +197,18 @@
 
     <!-- 合成进度：20%=准备画面，45%=服务端 FFmpeg，100%=真实文件完成 -->
     <view wx:if="{{isRendering}}" class="render">
-      <view class="render__head">⟳ 正在生成真实 9:16 MP4… {{renderProgress}}%</view>
+      <view class="render__head">正在生成视频… {{renderProgress}}%</view>
       <view class="render__bar"><view class="render__fill" style="width: {{renderProgress}}%"></view></view>
-      <view class="hint">正在按歌词时间轴渲染多张相册画面，再与当前高光音频交给 FFmpeg 合成。</view>
+      <view class="hint">正在合成照片、歌词与音乐，请保持页面打开。</view>
     </view>
 
     <!-- 合成成功 -->
     <view wx:if="{{renderSuccess}}" class="success">
-      <view class="success__head">✓ 真实 9:16 MP4 已生成</view>
-      <view class="hint">9:16 高清画质 · {{durSecText}} 高光音频 · {{lyricsBurned ? '已烧录同步歌词' : '画面+真实高光音频'}} · @{{nickname}}</view>
+      <view class="success__head">视频已生成</view>
+      <view class="hint">9:16 · {{variant==='short' ? '高光版' : '完整版'}} · {{durSecText}}{{lyricTiming==='estimated' && lyricsBurned ? ' · 歌词按时长排布' : ''}}</view>
+      <video class="mv-result" src="{{videoUrl}}" controls object-fit="contain" />
       <view class="success__ops">
-        <view class="bigbtn bigbtn--white" bindtap="saveVideoToAlbum">保存真实 MP4</view>
-        <view class="bigbtn" bindtap="shareMv">去分享与发布</view>
+        <view class="bigbtn bigbtn--white" bindtap="saveVideoToAlbum">保存到手机相册</view>
       </view>
     </view>
   </scroll-view>
@@ -213,7 +216,7 @@
   <!-- 底部操作 -->
   <view class="footbar" wx:if="{{!renderSuccess}}">
     <view wx:if="{{!isRendering}}" class="bigbtn bigbtn--green" bindtap="startSynthesize">
-      生成真实 9:16 分享视频
+      生成竖屏视频
     </view>
     <view wx:else class="bigbtn bigbtn--green bigbtn--dis">正在生成 MP4…</view>
     <view class="footbar__note">💡 分享视频是创作结果的附加物料，不额外消耗音乐创作次数</view>

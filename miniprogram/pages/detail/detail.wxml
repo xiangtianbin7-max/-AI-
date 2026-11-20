@@ -1,15 +1,21 @@
 <view class="page">
   <view wx:if="{{error}}" class="empty">{{error}}</view>
+  <view wx:elif="{{loading}}" class="empty">正在准备你的歌曲…</view>
 
   <block wx:else>
-    <view class="visual-switch">
-      <view class="visual-option {{visualMode === 'tape' ? 'visual-option--on' : ''}}" data-mode="tape" bindtap="switchVisual">
-        <text class="visual-icon visual-icon--green">◉</text>
-        <text>磁带机·波形震动</text>
-      </view>
-      <view class="visual-option {{visualMode === 'vinyl' ? 'visual-option--on' : ''}}" data-mode="vinyl" bindtap="switchVisual">
-        <text class="visual-icon">◎</text>
-        <text>经典黑胶唱盘</text>
+    <view wx:if="{{sharedReadOnly}}" class="friend-intro">
+      <image class="friend-intro__cover" src="{{shareCoverUrl}}" mode="aspectFill" binderror="onShareCoverError" />
+      <view class="friend-intro__copy"><view class="friend-intro__title">朋友送你一首歌</view><view class="friend-intro__sub">{{title}} · 点击下方试听</view></view>
+      <view class="friend-intro__play" bindtap="togglePlay">{{playing ? '暂停' : '▶ 试听'}}</view>
+    </view>
+    <view wx:if="{{songCount > 1}}" class="side-selection">
+      <view class="side-selection__hint">一次创作 · 两首专属歌曲，点选试听</view>
+      <view class="side-picker">
+        <view wx:for="{{songs}}" wx:key="taskId" class="side-pill {{songIndex === index ? 'side-pill--on' : ''}}" data-index="{{index}}" bindtap="selectSide">
+          <text class="side-pill__letter">{{index === 0 ? 'A 面' : 'B 面'}}</text>
+          <text class="side-pill__title">{{item.title || (index === 0 ? '第一首专属歌' : '第二首专属歌')}}</text>
+          <text class="side-pill__state">{{songIndex === index && playing ? '● 正在播放' : '点击试听'}}</text>
+        </view>
       </view>
     </view>
 
@@ -20,73 +26,28 @@
       </view>
       <view class="stage-indicators">
         <view class="indicator indicator--on"><text>◉</text><text>磁带转动</text></view>
-        <view class="indicator"><text>〽</text><text>音频波形</text></view>
+        
       </view>
     </view>
 
     <view class="media-stage">
-      <view wx:if="{{visualMode === 'tape'}}" class="tape-machine">
-        <view class="tape-screws"><text>◉</text><text>◉</text></view>
-        <view class="tape-window">
-          <view class="tape-run tape-run--top {{playing ? 'tape-run--moving' : ''}}"></view>
-          <view class="reel reel--left {{playing ? 'is-spinning' : ''}}">
-            <view class="reel__tape" style="width:{{tapeLeftSize * 2}}rpx;height:{{tapeLeftSize * 2}}rpx"></view>
-            <view class="reel__spokes"></view>
-            <view class="reel__hub"></view>
-          </view>
-          <view class="tape-center" bindtap="togglePlay">
-            <view class="tape-brand">HUM2.CN · {{currentTimeText}}</view>
-            <view class="counter">{{sideLabel}}</view>
-            <view class="stage-play">{{playing ? 'Ⅱ' : '▶'}}</view>
-          </view>
-          <view class="reel reel--right {{playing ? 'is-spinning reel--slow' : ''}}">
-            <view class="reel__tape" style="width:{{tapeRightSize * 2}}rpx;height:{{tapeRightSize * 2}}rpx"></view>
-            <view class="reel__spokes"></view>
-            <view class="reel__hub"></view>
-          </view>
-          <view class="tape-run tape-run--bottom {{playing ? 'tape-run--moving' : ''}}"></view>
-          <view class="capstan capstan--left {{playing ? 'is-spinning' : ''}}"></view>
-          <view class="capstan capstan--right {{playing ? 'is-spinning' : ''}}"></view>
-        </view>
-        <view class="wave-window {{playing ? 'wave-window--live' : ''}}">
-          <view wx:for="{{34}}" wx:key="*this" class="wave-bar wave-bar--{{index % 7}} wave-delay--{{index % 6}} {{playing ? 'wave-bar--active' : ''}}"></view>
-          <view class="wave-caption">AI MOTIF STEREO TAPE</view>
-        </view>
-      </view>
-
-      <view wx:else class="vinyl-stage" bindtap="togglePlay">
-        <view class="vinyl-disc {{playing ? 'is-spinning reel--slow' : ''}}">
-          <view class="vinyl-ring"></view>
-          <view class="vinyl-label">{{songIndex === 0 ? 'A' : 'B'}}</view>
-        </view>
-        <view class="vinyl-arm"></view>
-        <view class="vinyl-play">{{playing ? 'Ⅱ' : '▶'}}</view>
-      </view>
-    </view>
-
-    <view wx:if="{{songCount > 1}}" class="side-selection">
-      <view class="side-selection__hint">一次创作 · 两首专属歌曲，点击切换试听</view>
-      <view class="side-picker">
-        <view wx:for="{{songs}}" wx:key="taskId" class="side-pill {{songIndex === index ? 'side-pill--on' : ''}}" data-index="{{index}}" bindtap="selectSide">
-          <text class="side-pill__letter">{{index === 0 ? 'A 面' : 'B 面'}}</text>
-          <text class="side-pill__title">{{item.title || (index === 0 ? '第一首专属歌' : '第二首专属歌')}}</text>
-          <text class="side-pill__state">{{songIndex === index ? '● 当前选择' : '点击试听'}}</text>
-        </view>
+      <view class="cassette-art" bindtap="togglePlay" role="button" aria-label="{{playing ? '暂停播放' : '播放歌曲'}}">
+        <image class="cassette-art__background" src="/assets/cassette-reference.jpg" mode="scaleToFill" />
+        <view class="cassette-art__reel cassette-art__reel--left {{playing ? 'cassette-art__reel--playing' : ''}}"><image class="cassette-art__reel-image cassette-art__reel-image--left" src="/assets/cassette-reference.jpg" mode="widthFix" /></view>
+        <view class="cassette-art__reel cassette-art__reel--right {{playing ? 'cassette-art__reel--playing' : ''}}"><image class="cassette-art__reel-image cassette-art__reel-image--right" src="/assets/cassette-reference.jpg" mode="widthFix" /></view>
+        <view class="cassette-art__clock">{{currentTimeText}}</view>
       </view>
     </view>
 
     <view class="song-head">
       <view class="song-pill">♪ {{styleName}} · {{inputDescription}}</view>
-      <view wx:if="{{!editingTitle}}" class="song-title" bindtap="startEditTitle">《{{title}}》</view>
-      <view wx:else class="title-editor">
-        <input class="title-input" value="{{titleDraft}}" maxlength="30" focus="{{editingTitle}}" bindinput="onTitleInput" bindconfirm="commitTitle" />
-        <text bindtap="commitTitle">保存</text><text bindtap="cancelEditTitle">取消</text>
-      </view>
+      <view class="song-title">《{{title}}》</view>
       <view class="song-date">创作于 {{createdText}}</view>
+      <ai-badge short="{{true}}" />
     </view>
 
     <view class="player-card">
-      <view class="version-switch">
+      <view wx:if="{{moreOpen}}" class="version-switch">
         <view class="version {{variant === 'short' ? 'version--on' : ''}}" data-v="short" bindtap="switchVariant">
           <text class="version-dot version-dot--pink"></text>
           <text>高光片段 [{{highlightDurationText}}]</text>
@@ -110,7 +71,13 @@
       </view>
     </view>
 
-    <view class="lyrics-card">
+    <view class="share-tools">
+      <button wx:if="{{sharedReadOnly}}" open-type="share" class="share-button">继续分享</button>
+      <view wx:else class="share-button" bindtap="goShare">分享这首歌</view>
+    </view>
+    <view class="more-toggle" bindtap="toggleMore" role="button">{{moreOpen ? '收起更多玩法' : '更多玩法：高光、歌词和保存'}} {{moreOpen ? '⌃' : '⌄'}}</view>
+
+    <view wx:if="{{moreOpen}}" class="lyrics-card">
       <view class="lyrics-tabs"><text class="lyrics-tab lyrics-tab--on">AI 专属歌词</text><text class="lyrics-tab">创作理念与背景</text></view>
       <view wx:if="{{lyricLines.length}}" class="lyrics-body">
         <view wx:for="{{lyricLines}}" wx:key="*this" class="lyric-line">{{item}}</view>
@@ -118,11 +85,10 @@
       <view wx:else class="lyrics-empty">这首歌暂时没有歌词</view>
     </view>
 
-    <view class="share-tools">
-      <button wx:if="{{sharedReadOnly}}" open-type="share" class="share-button">继续分享</button>
-      <view wx:else class="share-button" bindtap="goShare">分享这首歌</view>
+    <view wx:if="{{moreOpen}}" class="share-tools">
       <view class="share-button share-button--light" bindtap="saveAudio">保存音频</view>
       <view class="share-button share-button--light" bindtap="goRecord">再录一个</view>
     </view>
+    <image wx:if="{{shareCoverUrl}}" src="{{shareCoverUrl}}" binderror="onShareCoverError" style="position:fixed;left:-9999px;width:1px;height:1px" />
   </block>
 </view>

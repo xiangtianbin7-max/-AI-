@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import { closeAll } from '../server/store/db.js';
+import { recordEvent, listEventsForUser, getPlayCountsForJobs, getAnalyticsSummary, summarizeCreationFunnel, summarizeCampaignSessions } from '../server/store/analyticsStore.js';
+
+const dir = await mkdtemp(path.join(os.tmpdir(), 'hum2-analytics-'));
+assert.equal(path.dirname(path.resolve(dir)), path.resolve(os.tmpdir()));
+process.env.ANALYTICS_STORE_DIR = dir;
+try {
+  const base = { eventId:'ev_1',sessionId:'session_1',type:'visit_start',scene:'1001',campaign:'ad_test',lyrics:'secret',userId:'wrong' };
+  const yesterday = new Date(Date.now() - 86400000);
+  assert.equal(recordEvent('user_1', base, yesterday).ok, true);
+  assert.equal(recordEvent('user_1', base, yesterday).duplicate, true);
+  assert.equal(recordEvent('user_1', { ...base, eventId:'ev_2' }).ok, true);
+  assert.equal(recordEvent('user_1', { ...base, eventId:'ev_3', type:'page_end', page:'not-a-page' }).ok, false);
+  assert.equal(recordEvent('user_1', { ...base, eventId:'ev_4', type:'pay_attempt', remaining:0, sku:'pack_1' }).ok, true);
+  assert.equal(recordEvent('user_2', { ...base, eventId:'ev_5', type:'play_start', jobId:'job_1', songIndex:1 }).ok, true);
+  const rows = listEventsForUser('user_1');
+  assert.equal(rows.length, 3);
+  assert.equal(rows.find(e => e.type === 'pay_attempt').remaining, 0);
+  assert.equal('lyrics' in rows[0], false);
+  assert.equal(listEventsForUser('wrong').length, 0);
+  const summary = getAnalyticsSummary();
+  assert.equal(summary.totalEvents, 4);
+  assert.equal(getPlayCountsForJobs(['job_1'])['job_1:1'], 1);
+  assert.equal(summary.cohorts[0].users, 1);
+  assert.equal(summary.cohorts[0].returned, 1);
+  assert.equal(summary.sources[0].campaign, 'ad_test');
+  const chain = ['visit_start','record_start','generate_accepted','result_seen','play_start','share_attempt'].map((type,i) => ({ userId:'u1',sessionId:'s1',seq:i+1,type,jobId: i >= 2 ? 'job-a' : '' }));
+  assert.deepEqual(summarizeCreationFunnel(chain.reverse()), { visits:1, records:1, accepted:1, results:1, plays:1, shares:1 });
+  const wrongSong = chain.map(e => e.type === 'play_start' ? { ...e, jobId:'job-b' } : e);
+  assert.equal(summarizeCreationFunnel(wrongSong).plays, 0);
+  assert.equal(summarizeCreationFunnel(chain.filter(e => e.type !== 'visit_start')).visits, 0);
+  assert.equal(summarizeCreationFunnel(chain.map(({seq,...e}) => e)).visits, 0);
+  const campaignChain = chain.map(e => e.type === 'visit_start' ? { ...e, scene:'1001',campaign:'ad_test' } : e).concat([{userId:'u1',sessionId:'s1',seq:7,type:'pay_attempt'}]);
+  assert.deepEqual(summarizeCampaignSessions(campaignChain), [{scene:'1001',campaign:'ad_test',visits:1,accepted:1,payAttempts:1}]);
+  console.log('行为记录：去重、白名单、用户隔离、次日回访与推广标识检查通过');
+} finally { closeAll(); await rm(dir, { recursive:true, force:true }); }

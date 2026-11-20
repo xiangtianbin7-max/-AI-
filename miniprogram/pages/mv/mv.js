@@ -2,13 +2,14 @@ const api = require('../../utils/api.js');
 const fmt = require('../../utils/format.js');
 const audioUtil = require('../../utils/audio.js');
 const workContext = require('../../utils/workContext.js');
+const shareCover = require('../../utils/shareCover.js');
 
 const BRAND = 'hum2.cn';
 const AI_TEXT = 'AI 生成';
-const NICK = '声音创作者';
+const NICK = '';
 const CREATOR_STORAGE_KEY = 'hum2_creator_profile_v1';
 const MAX_PHOTOS = 10;
-const MAX_VIDEO_FRAMES = 24;
+const MAX_VIDEO_FRAMES = 72;
 const WAVE = [25, 60, 95, 45, 80, 100, 70, 40, 85, 60, 90, 30, 75, 95, 50, 65, 40];
 
 function fmtSec(s) {
@@ -33,7 +34,6 @@ Page({
     songIndex: 0,
     sideLabel: 'A SIDE',
     title: '未命名',
-    titleInput: '',
     styleName: 'AI 定制',
     inputDescription: '你的哼唱',
     brand: BRAND,
@@ -46,8 +46,12 @@ Page({
     coverPhotoId: '',
     coverPhotoUrl: '',
     isPlayingPreview: false,
-    durationSec: 23,
-    durSecText: '0:23',
+    variant: 'short',
+    hasShort: false,
+    hasFull: false,
+    durationSec: 0,
+    durSecText: '',
+    lyricTiming: '',
     curSecText: '0:00',
     progress: 0,
     activePhotoIdx: -1,
@@ -84,12 +88,16 @@ Page({
         this.setData({ isPlayingPreview: false });
         wx.showToast({ title: '播放失败，请打开媒体音量', icon: 'none' });
       },
-      onCanplay: () => {
-        const d = this.audio.duration || this.data.durationSec;
-        this.setData({ durationSec: d, durSecText: fmtSec(d) });
-        this._sync();
-      },
+      onPlay: () => this.setData({ isPlayingPreview: true }),
+      onPause: () => this.setData({ isPlayingPreview: false }),
+      onStop: () => this.setData({ isPlayingPreview: false }),
       onTimeUpdate: () => {
+        if (!this.data.durationSec && this.audio && this.audio.duration > 0 && this.audio.duration <= 900) {
+          const durationSec = Number(this.audio.duration);
+          const timeline = this._makeLyricTimeline(this._song, this.lyricLines, this.data.variant === 'short', durationSec);
+          this.lyricTimeline = timeline.lines;
+          this.setData({ durationSec, durSecText: fmtSec(durationSec), lyricTiming: timeline.timing });
+        }
         this.setData({ curSecText: fmtSec(this.audio.currentTime) });
         this._sync();
       },
@@ -105,12 +113,20 @@ Page({
     }
   },
 
+  onHide() {
+    if (this.audio) this.audio.pause();
+    this.setData({ isPlayingPreview: false });
+  },
+
   onShareAppMessage() {
-    return {
-      title: `我把一段声音做成了两首歌 · ${this.data.sideLabel}`,
-      path: `/pages/detail/detail?jobId=${encodeURIComponent(this.jobId)}&side=${this.data.songIndex}` +
+    const result = {
+      title: `《${this.data.title}》`,
+      path: `/pages/share/share?jobId=${encodeURIComponent(this.jobId)}&side=${this.data.songIndex}&variant=full` +
         (this.shareToken ? '&shareToken=' + encodeURIComponent(this.shareToken) : ''),
     };
+    const cover = shareCover.resolve(this.jobId, this.data.songIndex, this._song);
+    if (cover) result.imageUrl = cover;
+    return result;
   },
 
   async _load() {
@@ -125,37 +141,64 @@ Page({
         wx.showToast({ title: '所选 A/B 面尚未就绪', icon: 'none' });
         return;
       }
+      this._song = song;
       const saved = workContext.presentation(this.jobId, index);
-      const title = saved.title || song.title || job.aiTitle || job.title || '未命名';
-      const fullSec = Math.round(song.durationSec || song.duration || job.fullDuration || 180);
+      const title = song.title || job.aiTitle || job.title || '未命名';
+      this.fullSec = Number(song.durationSec || song.duration || job.fullDuration) || 0;
       const hasShort = Boolean(song.shortAvailable || song.short?.audioUrl);
       const styleName = job.styleName || song.styleName || 'AI 定制';
       const inputDescription = job.inputDescription || job.prompt || '你的哼唱';
-      this.variant = hasShort ? 'short' : 'full';
-      const lyrics = workContext.lyricLines(song, job);
-      this.lyricLines = lyrics;
-      this.lyricTimeline = this._makeLyricTimeline(song, lyrics, hasShort, hasShort ? (Number(song.short?.durationSec) || 23) : fullSec);
+      this.lyricLines = workContext.lyricLines(song, job);
       this.setData({
         title,
-        titleInput: title,
         coverPhotoUrl: saved.coverPhotoUrl || this.data.coverPhotoUrl,
         stagePhotoUrl: saved.coverPhotoUrl || this.data.stagePhotoUrl,
         styleName,
         inputDescription,
         songIndex: index,
         sideLabel: index === 0 ? 'A SIDE' : 'B SIDE',
-        durationSec: hasShort ? (Number(song.short?.durationSec) || 23) : fullSec,
-        durSecText: fmtSec(hasShort ? (Number(song.short?.durationSec) || 23) : fullSec),
-        activeLyric: lyrics[0] || title,
+        hasShort,
+        hasFull: Boolean(song.audioUrl && this.fullSec > 0 && this.fullSec <= 900),
+        activeLyric: this.lyricLines[0] || title,
       });
-      this.audio.src = api.audioSrc(this.jobId, this.data.songIndex, this.variant, 'mp3', this.shareToken);
+      this._setVideoVariant(hasShort ? 'short' : 'full');
+    } else {
+      this.setData({ renderError: r.error || '歌曲暂时无法加载' });
     }
-
   },
 
-  _sync() {
+  chooseVideoVariant(e) {
+    if (this.data.isRendering) return;
+    const variant = e.currentTarget.dataset.variant;
+    if (variant === this.data.variant) return;
+    this._setVideoVariant(variant);
+  },
+
+  _setVideoVariant(variant) {
+    if (variant === 'short' ? !this.data.hasShort : !this.data.hasFull) return;
+    this.audio?.stop();
+    this.variant = variant;
+    const durationSec = variant === 'short' ? Math.max(0, Number(this._song.short?.durationSec) || 0) : this.fullSec;
+    const { lines, timing } = durationSec > 0 ? this._makeLyricTimeline(this._song, this.lyricLines, variant === 'short', durationSec) : { lines: [], timing: '' };
+    this.lyricTimeline = lines;
+    this.setData({
+      variant,
+      durationSec,
+      durSecText: durationSec > 0 ? fmtSec(durationSec) : '时长待获取',
+      curSecText: '0:00',
+      progress: 0,
+      isPlayingPreview: false,
+      renderSuccess: false,
+      videoUrl: '',
+      renderError: '',
+      lyricTiming: timing,
+    });
+    if (this.audio) this.audio.src = api.audioSrc(this.jobId, this.data.songIndex, variant, 'mp3', this.shareToken);
+    this._sync(0);
+  },
+
+  _sync(t = this.audio?.currentTime || 0) {
     const d = this.data.durationSec || 1;
-    const t = this.audio ? this.audio.currentTime : 0;
     const progress = Math.min(100, Math.max(0, (t / d) * 100));
     const photos = this.data.photos;
     const activePhotoIdx =
@@ -163,13 +206,10 @@ Page({
     const stagePhotoUrl =
       activePhotoIdx >= 0 ? photos[activePhotoIdx].url : this.data.coverPhotoUrl || '';
     const timeline = this.lyricTimeline || [];
-    let idx = timeline.findIndex((line) => t >= line.start && t < line.end);
-    if (idx < 0 && timeline.length) {
-      idx = Math.min(timeline.length - 1, Math.max(0, timeline.findIndex((line) => line.start > t) - 1));
-    }
+    const idx = timeline.findIndex((line) => t >= line.start && t < line.end);
     const prevLyric = timeline[idx - 1]?.text || '…';
     const activeLyric = timeline[idx]?.text || this.data.title;
-    const nextLyric = timeline[idx + 1]?.text || '…';
+    const nextLyric = (idx >= 0 ? timeline[idx + 1] : timeline.find((line) => line.start > t))?.text || '…';
     this.setData({
       progress,
       activePhotoIdx,
@@ -181,11 +221,10 @@ Page({
   },
 
   _makeLyricTimeline(song, lyrics, hasShort, durationSec) {
-    const duration = Math.max(1, Number(durationSec) || 23);
+    const duration = Number(durationSec);
+    if (!Number.isFinite(duration) || duration <= 0) return { lines: [], timing: '' };
     const clipStart = hasShort ? Math.max(0, Number(song?.short?.startSec) || 0) : 0;
-    const source = hasShort && Array.isArray(song?.short?.chorusLineSpans)
-      ? song.short.chorusLineSpans
-      : [];
+    const source = (hasShort ? song?.short?.chorusLineSpans : song?.lyricLineSpans) || [];
     const aligned = source
       .map((line) => ({
         text: String(line?.text || '').trim(),
@@ -193,17 +232,23 @@ Page({
         end: Math.min(duration, Number(line?.end) - clipStart),
       }))
       .filter((line) => line.text && Number.isFinite(line.start) && Number.isFinite(line.end) && line.end > line.start + 0.05);
-    if (aligned.length) return aligned;
+    if (aligned.length) return { lines: aligned, timing: 'aligned' };
 
-    // 上游偶尔没有逐字时间戳：仍保证歌词存在且随旋律时间推进，不再导出无歌词视频。
-    const fallback = (Array.isArray(lyrics) ? lyrics : []).filter(Boolean).slice(0, 12);
-    if (!fallback.length) return [];
-    const slot = duration / fallback.length;
-    return fallback.map((text, index) => ({
-      text,
-      start: index * slot,
-      end: Math.min(duration, (index + 1) * slot),
-    }));
+    const fallback = (Array.isArray(lyrics) ? lyrics : []).filter(Boolean);
+    if (!fallback.length) return { lines: [], timing: '' };
+    const maxLines = 36;
+    const sample = fallback.length <= maxLines ? fallback
+      : Array.from({ length: maxLines }, (_, i) => fallback[Math.round(i * (fallback.length - 1) / (maxLines - 1))]);
+    const songDuration = Math.max(this.fullSec || 0, clipStart + duration);
+    const slot = songDuration / sample.length;
+    return {
+      timing: 'estimated',
+      lines: sample.map((text, index) => ({
+        text,
+        start: Math.max(0, index * slot - clipStart),
+        end: Math.min(duration, (index + 1) * slot - clipStart),
+      })).filter((line) => line.end > line.start),
+    };
   },
 
   _restoreCreatorProfile() {
@@ -218,7 +263,7 @@ Page({
     if (api.getProfile) {
       api.getProfile().then((r) => {
         const nickname = cleanNickname(r?.data?.nickname);
-        if (r.ok && nickname) {
+        if (r.ok && nickname && !this._editedCreator && !this.data.isRendering) {
           this.setData({ nickname, nicknameInput: nickname, creatorSynced: true });
           try { wx.setStorageSync(CREATOR_STORAGE_KEY, { nickname }); } catch (e) { /* noop */ }
         }
@@ -227,33 +272,16 @@ Page({
   },
 
   onNicknameInput(e) {
+    if (this.data.isRendering) return;
+    this._editedCreator = true;
     const nickname = cleanNickname(e?.detail?.value);
     this.setData({
       nickname: nickname || NICK,
       nicknameInput: nickname,
       creatorSynced: Boolean(nickname),
+      renderSuccess: false,
+      videoUrl: '',
     });
-  },
-
-  onTitleInput(e) {
-    this.setData({ titleInput: String(e?.detail?.value || '').slice(0, 30) });
-  },
-
-  async saveSongTitle() {
-    const title = String(this.data.titleInput || '').replace(/\s+/g, ' ').trim().slice(0, 30);
-    if (!title) {
-      this.setData({ titleInput: this.data.title });
-      wx.showToast({ title: '歌名不能为空', icon: 'none' });
-      return;
-    }
-    if (title === this.data.title) return true;
-    if (this.data.workId) {
-      const r = await api.renameWork(this.data.workId, title);
-      if (!r.ok) { wx.showToast({ title: r.error || '歌名保存失败', icon: 'none' }); return false; }
-    }
-    this.setData({ title, titleInput: title, renderSuccess: false, videoUrl: '' });
-    workContext.savePresentation(this.jobId, this.data.songIndex, { title });
-    return true;
   },
 
   _rememberCover() {
@@ -276,6 +304,7 @@ Page({
   },
 
   async saveCreatorNickname(e) {
+    if (this.data.isRendering) return;
     const nickname = cleanNickname(e?.detail?.value || this.data.nicknameInput);
     if (!nickname) {
       this.setData({ nickname: NICK, nicknameInput: '', creatorSynced: false });
@@ -302,25 +331,24 @@ Page({
 
   // ------- 预览播放 -------
   togglePlay() {
-    if (!this.audio) return;
+    if (!this.audio || this.data.isRendering) return;
     if (this.data.isPlayingPreview) {
       this.audio.pause();
       this.setData({ isPlayingPreview: false });
     } else {
       if (!this.audio.src) this.audio.src = api.audioSrc(this.jobId, this.data.songIndex, this.variant, 'mp3', this.shareToken);
       audioUtil.play(this.audio);
-      this.setData({ isPlayingPreview: true });
     }
   },
 
   // ------- 相册照片 -------
   addPhotos() {
+    if (this.data.isRendering) return;
     const room = MAX_PHOTOS - this.data.photos.length;
     if (room <= 0) {
       this.setData({ limitHint: `最多 ${MAX_PHOTOS} 张，已达上限` });
       return;
     }
-    const that = this;
     wx.chooseMedia({
       count: room,
       mediaType: ['image'],
@@ -330,10 +358,11 @@ Page({
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           url: f.tempFilePath,
         }));
+        if (!picked.length || this.data.isRendering) return;
         const merged = this.data.photos.concat(picked).slice(0, MAX_PHOTOS);
         const coverPhotoId = this.data.coverPhotoId || merged[0].id;
         const coverPhotoUrl = this.data.coverPhotoUrl || merged[0].url;
-        this.setData({ photos: merged, coverPhotoId, coverPhotoUrl, limitHint: '' });
+        this.setData({ photos: merged, coverPhotoId, coverPhotoUrl, limitHint: '', renderSuccess: false, videoUrl: '' });
         this._rememberCover();
         this._sync();
       },
@@ -342,16 +371,18 @@ Page({
   },
 
   removePhoto(e) {
+    if (this.data.isRendering) return;
     const id = e.currentTarget.dataset.id;
     const merged = this.data.photos.filter((p) => p.id !== id);
     const coverPhotoId = this.data.coverPhotoId === id ? merged[0] ? merged[0].id : '' : this.data.coverPhotoId;
     const coverPhotoUrl = coverPhotoId ? merged.find((p) => p.id === coverPhotoId).url : '';
-    this.setData({ photos: merged, coverPhotoId, coverPhotoUrl });
+    this.setData({ photos: merged, coverPhotoId, coverPhotoUrl, renderSuccess: false, videoUrl: '' });
     this._rememberCover();
     this._sync();
   },
 
   pickCover(e) {
+    if (this.data.isRendering) return;
     const id = e.currentTarget.dataset.id;
     const photo = this.data.photos.find((p) => p.id === id);
     this.setData({ coverPhotoId: id, coverPhotoUrl: photo ? photo.url : '' });
@@ -362,7 +393,15 @@ Page({
   // 手机端先按「照片变化 + 歌词时间轴」切成多张画面，再由服务端 FFmpeg 精确按时长拼接。
   // 中文歌词由微信 Canvas 使用手机中文字库绘制，彻底避开服务器缺中文字库造成的方框字。
   async startSynthesize() {
-    if (await this.saveSongTitle() === false) return;
+    if (this.data.isRendering) return;
+    if (!this.data.durationSec) {
+      wx.showToast({ title: '请先试听以获取时长', icon: 'none' });
+      return;
+    }
+    if (this.data.mvMode === 'custom_photo' && !this.data.photos.length) {
+      this.addPhotos();
+      return;
+    }
     if (this.data.isPlayingPreview && this.audio) {
       this.audio.pause();
       this.setData({ isPlayingPreview: false });
@@ -371,15 +410,6 @@ Page({
       wx.showToast({ title: '作品任务不存在', icon: 'none' });
       return;
     }
-    if (!this.data.creatorSynced) {
-      wx.showModal({
-        title: '请先同步微信昵称',
-        content: '请点页面上方“MV 创作者”输入框，选择你的微信昵称。同步后，封面和视频左上角会统一显示真实署名。',
-        showCancel: false,
-      });
-      return;
-    }
-
     this.setData({
       isRendering: true,
       renderProgress: 20,
@@ -391,8 +421,6 @@ Page({
     try {
       // 第1阶段：根据照片切换点与歌词时间点，生成同步画面序列。
       const frames = await this._buildVideoFrames();
-      const cover = await this._buildCover();
-      this.generatedCoverPath = cover;
       this.setData({ renderProgress: 48 });
 
       const fs = wx.getFileSystemManager();
@@ -402,7 +430,9 @@ Page({
       }));
 
       // 第2阶段：服务端 FFmpeg + 当前高光音频 + 多张同步画面 → 真 MP4。
-      const r = await api.renderShareVideo(this.jobId, this.data.songIndex, videoFrames, true);
+      const r = await api.renderShareVideo(
+        this.jobId, this.data.songIndex, videoFrames, frames.some((frame) => frame.hasLyric), this.variant,
+      );
       if (!r.ok || !r.data || !r.data.videoUrl) {
         throw new Error(r.error || '服务器未返回视频文件');
       }
@@ -448,7 +478,11 @@ Page({
         wx.saveVideoToPhotosAlbum({
           filePath: res.tempFilePath,
           success: () => {
-            wx.showToast({ title: '已保存到相册', icon: 'success' });
+            wx.showModal({
+              title: '视频已保存到相册',
+              content: '可在微信朋友圈、抖音或小红书里从相册选用这段视频。',
+              showCancel: false,
+            });
           },
           fail: (err) => {
             const msg = (err && err.errMsg) || '';
@@ -478,31 +512,29 @@ Page({
   },
 
   async _buildVideoFrames() {
-    const duration = Math.max(1, Number(this.data.durationSec) || 23);
+    const duration = Number(this.data.durationSec);
+    if (!Number.isFinite(duration) || duration <= 0) throw new Error('未获取到歌曲时长，请先试听');
     const photos = this.data.photos.length ? this.data.photos.map((photo) => photo.url) : [this.data.coverPhotoUrl || ''];
-    const timeline = (this.lyricTimeline || []).slice(0, 12);
-    const boundaries = new Set([0, duration]);
-    for (let i = 1; i < photos.length; i++) boundaries.add((duration * i) / photos.length);
-    for (const line of timeline) {
-      boundaries.add(Math.max(0, Math.min(duration, Number(line.start) || 0)));
-      boundaries.add(Math.max(0, Math.min(duration, Number(line.end) || 0)));
-    }
-    let points = [...boundaries].filter(Number.isFinite).sort((a, b) => a - b);
-    // 防止异常歌词把移动端一次性渲染任务切得过碎。
-    if (points.length - 1 > MAX_VIDEO_FRAMES) {
-      points = Array.from({ length: MAX_VIDEO_FRAMES + 1 }, (_, i) => (duration * i) / MAX_VIDEO_FRAMES);
-    }
+    const timeline = this.lyricTimeline || [];
+    const photoPoints = Array.from({ length: photos.length + 1 }, (_, i) => duration * i / photos.length);
+    const lyricPoints = [...new Set(timeline.flatMap(({ start, end }) => [start, end]))]
+      .filter((point) => point > 0 && point < duration && !photoPoints.includes(point))
+      .sort((a, b) => a - b);
+    const slots = MAX_VIDEO_FRAMES - photos.length;
+    const selected = lyricPoints.length <= slots ? lyricPoints :
+      Array.from({ length: slots }, (_, i) => lyricPoints[Math.floor(i * lyricPoints.length / slots)]);
+    const points = photoPoints.concat(selected).sort((a, b) => a - b);
 
     const frames = [];
     for (let i = 0; i < points.length - 1; i++) {
       const start = points[i];
       const end = points[i + 1];
-      if (end <= start + 0.03) continue;
+      if (end - start < 0.001) continue;
       const at = (start + end) / 2;
       const photoIndex = Math.min(photos.length - 1, Math.floor((at / duration) * photos.length));
       const lyric = timeline.find((line) => at >= line.start && at < line.end)?.text || '';
       const path = await this._buildFrame(photos[photoIndex], lyric, 'jpg');
-      frames.push({ path, durationSec: Math.round((end - start) * 1000) / 1000 });
+      frames.push({ path, durationSec: end - start, hasLyric: Boolean(lyric) });
       this.setData({ renderProgress: Math.min(44, 20 + Math.round(((i + 1) / (points.length - 1)) * 24)) });
     }
     if (!frames.length) {
@@ -521,7 +553,7 @@ Page({
           if (!info || !info.node) return reject(new Error('canvas not found'));
           const canvas = info.node;
           const ctx = canvas.getContext('2d');
-          const dpr = (wx.getWindowInfo && wx.getWindowInfo().pixelRatio) || 2;
+          const dpr = fileType === 'jpg' ? 4 / 3 : 2;
           const W = 540;
           const H = 960;
           canvas.width = W * dpr;
@@ -549,7 +581,7 @@ Page({
             const aiSize = 16;
             ctx.font = `900 ${titleSize}px sans-serif`;
             const lines = this._wrap(ctx, this.data.title, W - pad * 2).slice(0, 3);
-            const blockH = lines.length * lineH + 24 + producerSize + 14 + aiSize;
+            const blockH = lines.length * lineH + 24 + (this.data.nickname ? producerSize + 14 : 0) + aiSize;
             let y = H - pad - blockH;
 
             ctx.fillStyle = '#FFFFFF';
@@ -568,8 +600,10 @@ Page({
             y += 24;
             ctx.fillStyle = 'rgba(255,255,255,0.96)';
             ctx.font = `700 ${producerSize}px sans-serif`;
-            ctx.fillText(`创作者 · @${this.data.nickname}`, pad, y);
-            y += producerSize + 14;
+            if (this.data.nickname) {
+              ctx.fillText(`创作者 · @${this.data.nickname}`, pad, y);
+              y += producerSize + 14;
+            }
             ctx.fillStyle = 'rgba(255,255,255,0.72)';
             ctx.font = `600 ${aiSize}px sans-serif`;
             ctx.fillText(AI_TEXT, pad, y);
@@ -593,7 +627,7 @@ Page({
             wx.canvasToTempFilePath({
               canvas,
               fileType,
-              quality: fileType === 'jpg' ? 0.84 : 1,
+              quality: fileType === 'jpg' ? 0.74 : 1,
               success: (r) => resolve(r.tempFilePath),
               fail: reject,
             });
@@ -673,18 +707,6 @@ Page({
     }
   },
 
-  async saveGeneratedCover() {
-    try {
-      wx.showLoading({ title: '保存中' });
-      const path = this.generatedCoverPath || await this._buildCover();
-      wx.hideLoading();
-      this._saveToAlbum(path, '竖版分享封面已保存到相册');
-    } catch (e) {
-      wx.hideLoading();
-      wx.showToast({ title: '生成失败', icon: 'none' });
-    }
-  },
-
   _saveToAlbum(path, msg) {
     wx.saveImageToPhotosAlbum({
       filePath: path,
@@ -707,19 +729,6 @@ Page({
           wx.showToast({ title: '保存失败', icon: 'none' });
         }
       },
-    });
-  },
-
-  shareMv() {
-    if (this.audio) {
-      this.audio.pause();
-      this.setData({ isPlayingPreview: false });
-    }
-    wx.navigateTo({
-      url:
-        `/pages/share/share?jobId=${encodeURIComponent(this.jobId)}` +
-        `&workId=${encodeURIComponent(this.workId)}` +
-        `&side=${this.data.songIndex}`,
     });
   },
 

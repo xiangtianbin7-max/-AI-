@@ -85,6 +85,17 @@ page {
   flex-shrink: 0;
   overflow: hidden;
 }
+.pcard__image { width: 100%; height: 100%; }
+.share-primary { margin: 24rpx 0 0; background: #00a77f; color: #fff; border-radius: 18rpx; font-size: 28rpx; font-weight: 700; }
+.share-primary::after { border: 0; }
+.share-secondary { margin-top: 12rpx; border-radius: 18rpx; background: #e7f5ef; color: #13654f; font-size: 26rpx; }
+.share-secondary::after { border: 0; }
+.share-customize { display: flex; align-items: center; gap: 20rpx; margin-top: 18rpx; color: #13654f; font-size: 24rpx; }
+.share-customize input { flex: 1; min-width: 0; padding: 8rpx 12rpx; background: #f2f6f4; border-radius: 8rpx; }
+.share-primary[disabled] { opacity: .5; }
+.share-primary__hint { margin-top: 12rpx; text-align: center; color: #636e72; font-size: 21rpx; }
+.simple-share { margin-bottom: 24rpx; }
+.more-toggle { margin: 20rpx 0 28rpx; padding: 22rpx; border: 2rpx solid #e4e9e5; border-radius: 18rpx; color: #456159; background: #f2f7f3; text-align: center; font-size: 25rpx; }
 .pcard__disc {
   width: 86rpx; height: 86rpx;
   border-radius: 50%;

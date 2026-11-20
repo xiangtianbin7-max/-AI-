@@ -12,10 +12,11 @@ App({
     privacyPageOpening: false,
   },
 
-  onLaunch() {
+  onLaunch(options) {
     this._registerPrivacyAuthorization();
     // 先把 deviceId 落下来，后续所有请求都带它
     session.getDeviceId();
+    if (options?.query?.shareToken) return;
     // 会话不阻塞首屏；正式功能请求会自行 await/401 重签。
     api
       .ensureSession()

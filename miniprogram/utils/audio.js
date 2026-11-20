@@ -49,6 +49,8 @@ function createInnerAudioContext(handlers) {
     if (handlers.onError) ctx.onError(handlers.onError);
     if (handlers.onCanplay) ctx.onCanplay(handlers.onCanplay);
     if (handlers.onTimeUpdate) ctx.onTimeUpdate(handlers.onTimeUpdate);
+    if (handlers.onPlay && ctx.onPlay) ctx.onPlay(handlers.onPlay);
+    if (handlers.onPause && ctx.onPause) ctx.onPause(handlers.onPause);
   }
   return ctx;
 }

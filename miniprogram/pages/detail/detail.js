@@ -2,6 +2,7 @@ const api = require('../../utils/api.js');
 const fmt = require('../../utils/format.js');
 const audioUtil = require('../../utils/audio.js');
 const workContext = require('../../utils/workContext.js');
+const shareCover = require('../../utils/shareCover.js');
 
 Page({
   data: {
@@ -11,15 +12,15 @@ Page({
     styleName: 'AI 专属作品',
     inputDescription: '这段声音',
     playing: false,
-    visualMode: 'tape',
-    highlightDurationText: '0:23',
-    highlightDurationSec: 23,
+    highlightDurationText: '',
+    highlightDurationSec: 0,
     fullDurationSec: 180,
     activeDurationSec: 180,
     currentTimeSec: 0,
     currentTimeText: '00:00',
     tapeLeftSize: 64,
     tapeRightSize: 42,
+    tapeAngle: 0,
 
     // 一次创作交付 A/B 两首；songIndex 0=A 面，1=B 面。
     songs: [],
@@ -34,26 +35,31 @@ Page({
     durationText: '',
     createdText: '',
     error: '',
+    loading: true,
+    moreOpen: false,
+    shareCoverUrl: '',
     starred: false,
     sharedReadOnly: false,
 
-    editingTitle: false,
-    titleDraft: '',
   },
 
   onLoad(q) {
     const jobId = (q && q.jobId) || '';
     if (!jobId) {
-      this.setData({ error: '缺少作品标识' });
+      this.setData({ error: '缺少作品标识', loading: false });
       return;
     }
     const requestedSide = Math.max(0, Number(q && q.side) || 0);
     this._requestedSide = requestedSide;
+    this._requestedVariant = q && q.variant === 'full' ? 'full' : 'short';
     this.shareToken = String((q && q.shareToken) || '');
     this.setData({ jobId });
 
     this.audio = audioUtil.createInnerAudioContext({
       onEnded: () => this.setData({ playing: false }),
+      onPlay: () => this.setData({ playing: true }),
+      onPause: () => this.setData({ playing: false }),
+      onStop: () => this.setData({ playing: false }),
       onCanplay: () => this._syncAudioProgress(),
       onTimeUpdate: () => this._syncAudioProgress(),
       onError: (e) => {
@@ -73,31 +79,45 @@ Page({
     }
   },
 
+  onHide() {
+    if (this.audio) this.audio.pause();
+  },
+
+  onShow() {
+    const song = this.data.songs[this.data.songIndex];
+    if (song) {
+      this.setData({ shareCoverUrl: shareCover.resolve(this.data.jobId, this.data.songIndex, song, !this.data.sharedReadOnly) });
+      this._matchWork();
+    }
+  },
+
   // 微信好友/群：分享当前正在听的 A 面或 B 面，落地仍回这个作品页。
   onShareAppMessage() {
-    const source = this.data.inputDescription && this.data.inputDescription !== '这段声音'
-      ? this.data.inputDescription
-      : '刚才随手录的声音';
-    return {
-      title: '我把' + source + '做成了两首歌 · 听听' + (this.data.songIndex === 0 ? 'A面' : 'B面'),
+    const song = this.data.songs[this.data.songIndex] || {};
+    const cover = this.data.shareCoverUrl || shareCover.resolve(this.data.jobId, this.data.songIndex, song, !this.data.sharedReadOnly);
+    const result = {
+      title: '《' + this.data.title + '》',
       path:
-        '/pages/detail/detail?jobId=' + encodeURIComponent(this.data.jobId) +
+        '/pages/share/share?jobId=' + encodeURIComponent(this.data.jobId) +
         '&side=' + this.data.songIndex +
+        '&variant=full' +
         (this.shareToken ? '&shareToken=' + encodeURIComponent(this.shareToken) : ''),
     };
+    if (cover) result.imageUrl = cover;
+    return result;
   },
 
   async _load() {
     const r = await api.getTask(this.data.jobId, this.shareToken);
     if (!r.ok) {
-      this.setData({ error: r.error || '加载失败' });
+      this.setData({ error: r.error || '加载失败', loading: false });
       return;
     }
 
     const job = r.data || {};
     const songs = Array.isArray(job.songs) ? job.songs : [];
     if (!songs.length) {
-      this.setData({ error: '作品还没有准备好' });
+      this.setData({ error: '作品还没有准备好', loading: false });
       return;
     }
 
@@ -105,7 +125,7 @@ Page({
     this.shareToken = String(job.shareToken || this.shareToken || '');
     const songIndex = this._requestedSide || 0;
     if (!Number.isInteger(songIndex) || !songs[songIndex]) {
-      this.setData({ error: '所选 A/B 面尚未就绪，请稍后重试' });
+      this.setData({ error: '所选 A/B 面尚未就绪，请稍后重试', loading: false });
       return;
     }
     const lyricLines = workContext.lyricLines(songs[songIndex], job);
@@ -117,8 +137,9 @@ Page({
       createdText: fmt.fromNow(job.createdAt || job.updatedAt),
       sharedReadOnly: Boolean(job.sharedReadOnly),
       error: '',
+      loading: false,
     });
-    this._applySong(songIndex, 'short');
+    this._applySong(songIndex, this._requestedVariant);
     this._matchWork();
   },
 
@@ -131,27 +152,24 @@ Page({
     const nextVariant = variant === 'short' && hasShort ? 'short' : 'full';
     const title = song.title || job.aiTitle || job.title || '未命名';
     const fullDurationSec = Math.max(1, Number(song.durationSec || song.duration || job.fullDuration || 180));
-    const highlightDurationSec = Math.max(
-      1,
-      Number((song.short && song.short.durationSec) || Math.max(15, Math.min(32, fullDurationSec * 0.125))),
-    );
+    const highlightDurationSec = Math.max(0, Number(song.short && song.short.durationSec) || 0);
 
     this.setData({
       songIndex: i,
+      shareCoverUrl: shareCover.resolve(this.data.jobId, i, song, !this.data.sharedReadOnly),
       sideLabel: i === 0 ? 'A SIDE' : 'B SIDE',
       title,
       styleName: song.styleName || job.styleName || job.style || 'AI 专属作品',
-      titleDraft: '',
-      editingTitle: false,
       variant: nextVariant,
       hasShort,
       durationText: fmt.mmss(fullDurationSec),
-      highlightDurationText: fmt.mmss(highlightDurationSec),
+      highlightDurationText: hasShort ? (highlightDurationSec > 0 ? fmt.mmss(highlightDurationSec) : '时长待获取') : '未就绪',
       fullDurationSec,
       highlightDurationSec,
       activeDurationSec: nextVariant === 'short' ? highlightDurationSec : fullDurationSec,
       currentTimeSec: 0,
       currentTimeText: '00:00',
+      tapeAngle: 0,
       tapeLeftSize: 64,
       tapeRightSize: 42,
       playing: false,
@@ -164,14 +182,21 @@ Page({
 
   selectSide(e) {
     const index = Number(e.currentTarget.dataset.index) || 0;
-    if (index === this.data.songIndex) return;
+    if (index === this.data.songIndex) { this.togglePlay(); return; }
     if (!this.data.songs[index]) {
       wx.showToast({ title: '所选 A/B 面尚未就绪', icon: 'none' });
       return;
     }
     if (this.audio) this.audio.stop();
-    this._applySong(index, 'short');
+    this._applySong(index, this.data.sharedReadOnly ? 'full' : 'short');
     this._matchWork();
+    audioUtil.play(this.audio);
+  },
+
+  toggleMore() { this.setData({ moreOpen: !this.data.moreOpen }); },
+
+  onShareCoverError() {
+    if (this.data.shareCoverUrl !== shareCover.FALLBACK) this.setData({ shareCoverUrl: shareCover.FALLBACK });
   },
 
   async _matchWork() {
@@ -187,7 +212,12 @@ Page({
     );
     // Never bind B to A's work id: starring/renaming would mutate the wrong song.
     const hit = exact;
-    if (hit) this.setData({ workId: hit.id, starred: Boolean(hit.starred) });
+    if (hit) this.setData({
+      workId: hit.id,
+      starred: Boolean(hit.starred),
+      title: hit.title || this.data.title,
+      [`songs[${side}].title`]: hit.title || this.data.title,
+    });
   },
 
   _setSrc(variant) {
@@ -202,6 +232,7 @@ Page({
       activeDurationSec: safeVariant === 'short' ? this.data.highlightDurationSec : this.data.fullDurationSec,
       currentTimeSec: 0,
       currentTimeText: '00:00',
+      tapeAngle: 0,
     });
     this.audio.src = api.audioSrc(this.data.jobId, this.data.songIndex, safeVariant, 'mp3', this.shareToken);
   },
@@ -220,6 +251,7 @@ Page({
       // 真磁带的供带盘逐渐变小、收带盘逐渐变大。
       tapeLeftSize: Math.round(64 - tapeProgress * 22),
       tapeRightSize: Math.round(42 + tapeProgress * 22),
+      tapeAngle: (current * 90) % 360,
     });
   },
 
@@ -234,6 +266,7 @@ Page({
       currentTimeText: fmt.mmss(value),
       tapeLeftSize: Math.round(64 - tapeProgress * 22),
       tapeRightSize: Math.round(42 + tapeProgress * 22),
+      tapeAngle: (value * 90) % 360,
     });
   },
 
@@ -242,11 +275,11 @@ Page({
     try { this.audio.seek(0); } catch (err) { /* noop */ }
     audioUtil.play(this.audio);
     this.setData({
-      playing: true,
       currentTimeSec: 0,
       currentTimeText: '00:00',
       tapeLeftSize: 64,
       tapeRightSize: 42,
+      tapeAngle: 0,
     });
   },
 
@@ -257,25 +290,21 @@ Page({
       this.setData({ playing: false });
     } else {
       audioUtil.play(this.audio);
-      this.setData({ playing: true });
     }
   },
 
   switchVariant(e) {
     const v = e.currentTarget.dataset.v;
     if (v === this.data.variant) return;
+    if (v === 'short' && !this.data.hasShort) {
+      wx.showToast({ title: '高光片段尚未就绪', icon: 'none' });
+      return;
+    }
     const wasPlaying = this.data.playing;
     this._setSrc(v);
     if (wasPlaying) {
       audioUtil.play(this.audio);
-      this.setData({ playing: true });
     }
-  },
-
-  switchVisual(e) {
-    const mode = e.currentTarget.dataset.mode;
-    if (mode !== 'tape' && mode !== 'vinyl') return;
-    this.setData({ visualMode: mode });
   },
 
   /**
@@ -333,42 +362,6 @@ Page({
     }
   },
 
-  // ------- 歌名编辑 -------
-  startEditTitle() {
-    if (this.data.sharedReadOnly) {
-      wx.showToast({ title: '好友分享页为只读', icon: 'none' });
-      return;
-    }
-    this.setData({ editingTitle: true, titleDraft: this.data.title });
-  },
-
-  onTitleInput(e) {
-    this.setData({ titleDraft: (e && e.detail && e.detail.value) || '' });
-  },
-
-  cancelEditTitle() {
-    this.setData({ editingTitle: false, titleDraft: '' });
-  },
-
-  async commitTitle() {
-    if (this.data.sharedReadOnly) {
-      wx.showToast({ title: '好友分享页为只读', icon: 'none' });
-      return;
-    }
-    const clean = String(this.data.titleDraft || '').replace(/\s+/g, ' ').trim().slice(0, 30);
-    if (!clean) {
-      wx.showToast({ title: '歌名不能为空', icon: 'none' });
-      return;
-    }
-    this.setData({ editingTitle: false, title: clean });
-    if (!this.data.workId) {
-      wx.showToast({ title: '已改名（入库后同步）', icon: 'none' });
-      return;
-    }
-    const r = await api.renameWork(this.data.workId, clean);
-    if (!r.ok) wx.showToast({ title: r.error || '改名失败', icon: 'none' });
-  },
-
   goReport() {
     wx.showModal({
       title: '举报',
@@ -400,7 +393,8 @@ Page({
       url:
         '/pages/share/share?jobId=' + encodeURIComponent(this.data.jobId) +
         '&workId=' + encodeURIComponent(this.data.workId) +
-        '&side=' + this.data.songIndex,
+        '&side=' + this.data.songIndex +
+        '&variant=' + this.data.variant,
     });
   },
 

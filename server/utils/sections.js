@@ -196,18 +196,20 @@ export function locateChorus(lyrics, alignment) {
     sectionIndex: s.index,
   })).filter((s) => Number.isFinite(s.start));
 
-  const chorusLineSpans = lines
-    .filter((line) => line.isChorus)
+  const lyricLineSpans = lines
     .map((line, lineIndex) => ({
       ...timeSpan(line.startChar, line.endChar),
       text: line.text,
       sectionIndex: line.sectionIndex,
       sectionLabel: line.sectionLabel,
       lineIndex,
+      isChorus: line.isChorus,
     }))
     .filter((line) => Number.isFinite(line.start) && Number.isFinite(line.end) && line.end >= line.start);
 
   if (!chorusSpans.length) return fail('副歌时间均为无效值');
+  const chorusLineSpans = lyricLineSpans.filter((line) => line.isChorus)
+    .map(({ isChorus, ...line }, lineIndex) => ({ ...line, lineIndex }));
 
   const starts = chorusSpans.map((s) => s.start).sort((a, b) => a - b);
   // 起点必须严格递增（有些对齐会把重复副歌对到同一处）
@@ -218,6 +220,7 @@ export function locateChorus(lyrics, alignment) {
     chorusStarts: uniq,
     chorusSpans,
     chorusLineSpans,
+    lyricLineSpans: lyricLineSpans.map(({ text, start, end }) => ({ text, start, end })),
     anchor: 'chorus',
     matched: alignLen === chars.length,
     chars: chars.length,

@@ -470,6 +470,7 @@ async function resolveChorusAnchor({ lyrics, customId, durationSec, provider, jo
     chorusStarts: located.chorusStarts,
     chorusSpans: located.chorusSpans,
     chorusLineSpans: located.chorusLineSpans,
+    lyricLineSpans: located.lyricLineSpans,
     note: `副歌 ${located.chorusStarts.length} 处（${located.matched ? '精确' : '比例'}对齐，${located.alignedChars}/${located.chars} 字）`,
   };
 }
@@ -1178,6 +1179,7 @@ async function doAdvanceUpstream(jobId) {
               userId: job.userId,
             });
             s.chorusAnchor = { ok: anchorInfo.ok, note: anchorInfo.note, starts: anchorInfo.chorusStarts };
+            if (anchorInfo.lyricLineSpans?.length) s.lyricLineSpans = anchorInfo.lyricLineSpans;
             s.short = await buildShortVariant(saved.publicPath, fullSec, anchorInfo);
             // 本地产物齐了：此处是唯一的「这首歌已经可用」标记点，
             // 终态判定与下次轮询的跳过都以此为准（详见 isLocallyDone 注释）
