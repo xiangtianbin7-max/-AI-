@@ -1,22 +1,45 @@
 const api = require('../../utils/api.js');
 const pendingCreation = require('../../utils/pendingCreation.js');
-const mvPhotos = require('../../utils/mvPhotos.js');
+const tracker = require('../../utils/track.js');
 const app = getApp();
 const POLL_MS = 2000;
 const MAX_POLLS = 150;
 const TIP_MS = 6000;
 const SLOW_SEC = 120;
 
-// 等待小课堂：只讲"接下来能做什么"，帮用户把等待变成准备，而不是重复刚做过的步骤。
+// 等待小课堂：只讲"接下来能做什么"，帮用户把等待变成准备。每条一句话，一眼看完。
 const TIPS = [
-  { icon: 'A/B', tone: 'green', title: '同一段声音，两种编曲', body: '做好后会有 A、B 两首。各听一下最好听的部分，再决定发哪一首。' },
-  { icon: '⚡', tone: 'amber', title: '一键跳到高潮', body: '结果页点「跳到高潮」，直接听整首歌最抓耳的那一段。' },
-  { icon: '▶', tone: 'red', title: '照片 + 高潮 = 短视频', body: '挑几张手机里的照片，配上副歌，自动做成 9:16 竖屏视频，能发朋友圈、视频号和抖音。' },
-  { icon: '✉', tone: 'blue', title: '好友点开就能听', body: '发给微信好友，对方不用下载任何 App，点开小程序就能听完整首歌。' },
-  { icon: '✎', tone: 'gray', title: '歌名可以改', body: 'AI 先起了一个歌名，不满意的话，分享前改成你想要的名字。' },
-  { icon: '◉', tone: 'red', title: '下次录得更好', body: '找个安静的地方，手机离嘴 20 厘米左右，哼 8–15 秒，旋律越清楚 AI 越懂你。' },
-  { icon: '★', tone: 'amber', title: '作品自动保存', body: '每首歌都会留在「我的作品」里，随时回听；喜欢的点个星标。' },
+  { icon: 'A/B', title: '同一段声音，两种编曲', body: '做好后有 A、B 两首，各听一下再挑。' },
+  { icon: '⚡', title: '一键跳到高潮', body: '结果页点「跳到高潮」，直接听最抓耳的一段。' },
+  { icon: '▶', title: '照片 + 高潮 = 短视频', body: '选几张照片配上副歌，做成竖屏视频；没照片就用随歌生成的封面。' },
+  { icon: '✉', title: '好友点开就能听', body: '发给微信好友，点开小程序就能听完整首。' },
+  { icon: '✎', title: '歌名可以改', body: '不满意 AI 起的名字，分享前改掉就行。' },
+  { icon: '◉', title: '下次录得更好', body: '安静一点，手机离嘴 20 厘米，哼 8–15 秒。' },
+  { icon: '★', title: '作品自动保存', body: '每首歌都在「我的作品」里，随时回听。' },
 ];
+
+/** 可用高度折算成 rpx 后不足 1240 视为矮屏（与首页、结果页同一标准）。 */
+function isShortScreen() {
+  try {
+    const info = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync();
+    return Boolean(info && info.windowWidth && (info.windowHeight * 750) / info.windowWidth < 1240);
+  } catch (e) {
+    return false;
+  }
+}
+
+// 四个阶段对应后端 stage 的 index 区间（写词谱曲包含 A/B 编曲录制）
+const STAGES = [
+  { no: '01', name: '接收声音', lo: 0, hi: 0 },
+  { no: '02', name: '听懂灵感', lo: 1, hi: 1 },
+  { no: '03', name: '写词谱曲', lo: 2, hi: 3 },
+  { no: '04', name: '剪出高潮', lo: 4, hi: 4 },
+];
+const TICKS = Array.from({ length: 41 }, (_, i) => i);
+
+// 首页可理解度小问卷：放在等待页问一次（2026-12 从结果页挪过来），答过或关掉就不再出现
+const SURVEY_KEY = 'hum2song_survey_home_clarity';
+const SURVEY_ANSWERS = ['clear', 'took_time', 'confused'];
 
 Page({
   data: {
@@ -24,8 +47,8 @@ Page({
     note: '同一段声音，为你创作 A / B 两个版本', stepIndex: 0,
     error: '', errorTitle: '', recoverable: false, done: false,
     elapsedText: '0 秒', slow: false, networkNote: '',
-    tips: TIPS, tipIndex: 0,
-    photos: [], maxPhotos: mvPhotos.MAX,
+    tips: TIPS, tipIndex: 0, stages: STAGES, ticks: TICKS,
+    surveyAsk: false, surveyThanks: false, compact: false,
   },
 
   onLoad(q) {
@@ -40,7 +63,9 @@ Page({
     }
     app.globalData.pendingJobId = jobId;
     this._startedAt = pendingCreation.remember(jobId).startedAt;
-    this.setData({ jobId, photos: mvPhotos.get(jobId) });
+    let answered = '';
+    try { answered = wx.getStorageSync(SURVEY_KEY) || ''; } catch (e) { /* noop */ }
+    this.setData({ jobId, surveyAsk: !answered, compact: isShortScreen() });
     this._updateElapsed();
   },
 
@@ -160,52 +185,31 @@ Page({
 
   // ---------------- 等待小课堂 ----------------
 
-  _advanceTip() {
-    this.setData({ tipIndex: (this.data.tipIndex + 1) % TIPS.length });
+  _advanceTip(step) {
+    const n = TIPS.length;
+    this.setData({ tipIndex: (this.data.tipIndex + (step || 1) + n) % n });
   },
 
-  nextTip() {
+  _flipTip(step) {
     // 手动翻页后重新计时，避免刚点完就自动跳走
     if (this._tipTimer) clearInterval(this._tipTimer);
     this._tipTimer = null;
-    this._advanceTip();
+    this._advanceTip(step);
     if (this._visible && !this.data.error && !this.data.done) {
       this._tipTimer = setInterval(() => this._advanceTip(), TIP_MS);
     }
   },
 
-  // ---------------- 趁等待先挑照片 ----------------
+  nextTip() { this._flipTip(1); },
+  prevTip() { this._flipTip(-1); },
 
-  pickPhotos() {
-    const left = mvPhotos.MAX - this.data.photos.length;
-    if (left <= 0) {
-      wx.showToast({ title: '最多 ' + mvPhotos.MAX + ' 张', icon: 'none' });
-      return;
-    }
-    wx.chooseMedia({
-      count: left,
-      mediaType: ['image'],
-      sourceType: ['album', 'camera'],
-      sizeType: ['compressed'],
-      success: (res) => {
-        const picked = (res.tempFiles || []).map((f) => f.tempFilePath).filter(Boolean);
-        if (!picked.length) return;
-        const photos = mvPhotos.set(this.data.jobId, this.data.photos.concat(picked));
-        this.setData({ photos });
-        wx.showToast({ title: '已选 ' + photos.length + ' 张，歌好了就能做视频', icon: 'none' });
-      },
-      fail: (err) => {
-        const msg = String((err && err.errMsg) || '');
-        if (msg.indexOf('cancel') >= 0) return;
-        wx.showToast({ title: '没有打开相册，可在歌做好后再选', icon: 'none' });
-      },
-    });
-  },
-
-  removePhoto(e) {
-    const index = Number(e.currentTarget.dataset.index);
-    const next = this.data.photos.filter((_, i) => i !== index);
-    this.setData({ photos: mvPhotos.set(this.data.jobId, next) });
+  answerSurvey(e) {
+    const a = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.a;
+    const ok = SURVEY_ANSWERS.includes(a);
+    if (ok) tracker.track('survey_answer', { q: 'home_clarity', a, page: 'generating' });
+    try { wx.setStorageSync(SURVEY_KEY, a || 'dismissed'); } catch (err) { /* noop */ }
+    this.setData({ surveyAsk: false, surveyThanks: ok });
+    if (ok) setTimeout(() => this.setData({ surveyThanks: false }), 2400);
   },
 
   _stageMeta(job) {

@@ -709,6 +709,8 @@
     renderPage(page);
     try { page.onShow && page.onShow(); } catch (e) { showError(e); }
     renderPage(page);
+    // 真机在首次渲染完成后调用 onReady
+    setTimeout(() => { try { page.__root && page.onReady && page.onReady(); } catch (e) { showError(e); } }, 0);
     return page;
   }
   const nav = {

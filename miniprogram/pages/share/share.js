@@ -828,7 +828,7 @@ Page({
       fail: () => {
         wx.showModal({
           title: '去做一首自己的歌',
-          content: '点屏幕下方「前往小程序」，按住红键哼两句就可以开始。',
+          content: '点屏幕下方「前往小程序」，按住录音键哼两句就可以开始。',
           showCancel: false,
           confirmText: '好的',
         });

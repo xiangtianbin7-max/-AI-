@@ -21,6 +21,9 @@
       </view>
     </view>
 
+    <!-- 第三版：屏幕和状态条装进同一块铝面板（alu-slab），屏幕嵌在凹槽（oled-well）里 -->
+    <view class="alu-slab">
+    <view class="oled-well">
     <!-- OLED / CRT 信息屏 -->
     <view class="oled crt-screen {{recording ? 'oled--rec' : ''}}">
       <view class="oled__scan crt-scanlines"></view>
@@ -36,7 +39,7 @@
       <!-- 三步引导：当前步骤点亮，完成的步骤打勾 -->
       <view class="steps">
         <view class="steps__item {{hasTake || busy ? 'is-done' : 'is-now'}}">
-          <text class="steps__no">{{hasTake || busy ? '✓' : '1'}}</text><text>按住红键录音</text>
+          <text class="steps__no">{{hasTake || busy ? '✓' : '1'}}</text><text>按住录音键</text>
         </view>
         <view class="steps__line {{hasTake || busy ? 'is-done' : ''}}"></view>
         <view class="steps__item {{busy ? 'is-done' : (hasTake ? 'is-now' : '')}}">
@@ -74,6 +77,7 @@
         <view class="rec-meter__legend"><text>5 秒可用</text><text>8–15 秒最佳</text><text>30 秒</text></view>
       </view>
     </view>
+    </view>
 
     <!-- 状态窗 + 扬声器孔阵 -->
     <view class="signal-strip">
@@ -86,6 +90,7 @@
           <view wx:for="{{38}}" wx:key="index" class="speaker__hole cnc-micro-hole"></view>
         </view>
       </view>
+    </view>
     </view>
 
     <!-- 原设计统一硬件盒：三旋钮与下方三列按键严格同列。 -->

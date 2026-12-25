@@ -17,13 +17,13 @@ const IDEAL_MAX_SEC = 15;
 // 解决"不知道要按住"的新用户一点就松、录音只有零点几秒的问题。
 const TAP_MS = 450;
 
-const IDLE_HEADLINE = '按住红键，哼两句';
+const IDLE_HEADLINE = '按住录音键，哼两句';
 const IDLE_HINTS = [
   '哼一段调子、说句心里话，AI 帮你谱成歌',
   '录下窗外的雨声、猫咪呼噜，还你一首专属歌',
   '跑调也没关系，随口唠嗑也能变成旋律',
   '旅行到了海边，把这里的声音留下来',
-  '想到“这句必须做成歌”，就按住红键试一试',
+  '想到“这句必须做成歌”，就按住录音键试一试',
 ];
 
 // 与网页端 WorkstationHardware 使用同一套产品语言：曲风 / 情绪 / 配器。
@@ -78,7 +78,7 @@ function recordingHint(s) {
 
 const READY_SUBLINE = '点右侧「生成」，AI 会写成两首歌';
 
-/** 可用窗口高度换算成 rpx；矮屏用紧凑布局，避免红键掉到首屏以下。 */
+/** 可用窗口高度换算成 rpx；矮屏用紧凑布局，避免录音键掉到首屏以下。 */
 function isCompactScreen() {
   try {
     const info = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync();
@@ -131,7 +131,7 @@ Page({
     pendingSubmission: false,
     tip: '',
     maxSec: MAX_SEC,
-    // 矮屏（如 iPhone SE / 8，可用高度 < 1240rpx）收紧布局，保证红键在首屏可见
+    // 矮屏（如 iPhone SE / 8，可用高度 < 1240rpx）收紧布局，保证录音键在首屏可见
     compact: false,
   },
 
@@ -154,7 +154,7 @@ Page({
         captureProgress: 0,
         tip: '',
         headline: recordingHint(0),
-        subline: tapMode ? '点按模式 · 再点一下红键结束' : '松开红键就结束录音',
+        subline: tapMode ? '点按模式 · 再点一下录音键结束' : '松开录音键就结束录音',
         aiState: 'REC',
       });
       try { wx.vibrateShort && wx.vibrateShort({ type: 'medium' }); } catch (e) { /* 震动不可用不影响录音 */ }
@@ -169,7 +169,7 @@ Page({
         tapMode: false,
         aiState: 'AI READY',
         headline: '录音没有开始',
-        subline: '请确认麦克风未被其他应用占用，再按住红键试一次',
+        subline: '请确认麦克风未被其他应用占用，再按住录音键试一次',
         tip: '录音失败：' + ((err && err.errMsg) || '未知错误'),
       });
     });
@@ -299,7 +299,7 @@ Page({
   togglePlay() {
     tracker.track('home_action', { action: 'play_take' });
     if (!this.data.tempFilePath) {
-      wx.showToast({ title: '先按住红键录一段', icon: 'none' });
+      wx.showToast({ title: '先按住录音键录一段', icon: 'none' });
       return;
     }
     const ctx = this._audioCtx();
@@ -364,7 +364,7 @@ Page({
     this._holding = false;
     if (!wasHolding || !this.data.recording) return; // 尚未开始：onStart 会自动进入点按模式
     if (held < TAP_MS) {
-      this.setData({ tapMode: true, subline: '点按模式 · 再点一下红键结束' });
+      this.setData({ tapMode: true, subline: '点按模式 · 再点一下录音键结束' });
       return;
     }
     this.stopRecord();
@@ -461,7 +461,7 @@ Page({
       playing: false,
       aiState: 'AI READY',
       headline: tooShort ? '太短了，再录一点' : '✓ 录好了 · ' + d + ' 秒',
-      subline: tooShort ? ('至少 ' + MIN_SEC + ' 秒 · 推荐 8–15 秒，可以点一下红键再录') : '正在听你的声音，马上调好旋钮…',
+      subline: tooShort ? ('至少 ' + MIN_SEC + ' 秒 · 推荐 8–15 秒，可以点一下录音键再录') : '正在听你的声音，马上调好旋钮…',
       tip: '',
     });
 
@@ -551,7 +551,7 @@ Page({
 
   retake() {
     if (!this.data.hasTake) {
-      wx.showToast({ title: '还没有录音，直接按住红键就好', icon: 'none' });
+      wx.showToast({ title: '还没有录音，直接按住录音键就好', icon: 'none' });
       return;
     }
     if (this.data.busy || this.data.pendingSubmission || pendingSubmission.get()) return;
@@ -573,7 +573,7 @@ Page({
       playing: false,
       tip: '',
       headline: IDLE_HEADLINE,
-      subline: '已清空 · 准备好就按住红键重新录',
+      subline: '已清空 · 准备好就按住录音键重新录',
     });
   },
 
@@ -624,7 +624,7 @@ Page({
     if (this.data.pendingSubmission || pendingSubmission.get()) return this.recoverSubmission();
     if (this.data.busy) return;
     if (!this.data.tempFilePath) {
-      wx.showToast({ title: '先按住红键录一段声音', icon: 'none' });
+      wx.showToast({ title: '先按住录音键录一段声音', icon: 'none' });
       return;
     }
     if (this.data.analyzing) {
@@ -723,7 +723,7 @@ Page({
       captureProgress: 0,
       tip: '',
       headline: IDLE_HEADLINE,
-      subline: '想再来一首？按住红键继续录',
+      subline: '想再来一首？按住录音键继续录',
     });
   },
 });

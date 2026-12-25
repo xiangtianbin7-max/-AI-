@@ -1,160 +1,95 @@
-<view class="spage {{recipient ? 'spage--friend' : ''}}">
-  <!-- 氛围背景：封面模糊；没有封面时用这首歌的专属配色 -->
-  <view class="bg" style="background: {{bgGrad}}">
-    <image wx:if="{{coverPhotoUrl && coverPhotoUrl !== fallbackCover}}" class="bg__img" src="{{coverPhotoUrl}}" mode="aspectFill" />
-    <view class="bg__shade"></view>
+<!-- 分享页（第三版 2026-12-26）：和首页同一台机器。
+     好友打开：大封面 + 播放 + 「我也哼两句」；主人打开：改名、署名、下载。
+     海报和短视频统一在「短视频 · 海报」页做。 -->
+<view class="page alu-page">
+  <view wx:if="{{loadError}}" class="alu state">
+    <view class="state__t">{{loadError}}</view>
+    <view class="key state__btn" hover-class="key--down" bindtap="_load">重试</view>
+  </view>
+  <view wx:elif="{{!displayTitle}}" class="alu state">
+    <view class="state__spinner"></view>
+    <view class="state__t">正在加载歌曲…</view>
   </view>
 
-  <view class="wrap">
-    <view wx:if="{{loadError}}" class="state">
-      <view>{{loadError}}</view>
-      <view class="state__btn" bindtap="_load">重试</view>
+  <!-- ───────── 好友打开 ───────── -->
+  <block wx:elif="{{recipient}}">
+    <view class="friend-tag">朋友哼了两句，AI 写成了这首歌</view>
+    <view class="alu player">
+      <view class="well cover-well" bindtap="togglePreview">
+        <image wx:if="{{coverPhotoUrl && coverPhotoUrl !== fallbackCover}}" class="cover" src="{{coverPhotoUrl}}" mode="aspectFill" />
+        <view wx:else class="cover cover--gen" style="background: {{bgGrad}}"></view>
+        <view class="cover__ai">AI 生成</view>
+        <view class="cover__play"><view class="ik {{isPlayingPreview ? 'ik-pause-w' : 'ik-play-w'}} cover__play-ic"></view></view>
+      </view>
+      <view class="info">
+        <view class="info__title">{{displayTitle}}</view>
+        <view class="info__meta">{{styleName}} · {{shareMode === 'short' ? shortSecText : fullSecText}}</view>
+      </view>
+      <view class="groove"></view>
+      <view class="listen" bindtap="togglePreview" role="button">
+        <view class="key listen__key" hover-class="key--down"><view class="ik {{isPlayingPreview ? 'ik-pause' : 'ik-play'}}"></view></view>
+        <text class="listen__t">{{isPlayingPreview ? '正在播放' : '听整首歌'}}</text>
+        <view wx:if="{{isPlayingPreview}}" class="eq"><view class="eq__bar"></view><view class="eq__bar"></view><view class="eq__bar"></view><view class="eq__bar"></view></view>
+      </view>
     </view>
-    <view wx:elif="{{!displayTitle}}" class="state">
-      <view class="state__spinner"></view>
-      <view>正在加载歌曲…</view>
+    <view class="friend-cta">
+      <button class="cta friend-cta__btn" bindtap="goCreate" hover-class="cta--down">我也哼两句，做一首我的歌</button>
+      <view class="friend-cta__d">随便哼一段，1–2 分钟收到两首完整的歌</view>
+    </view>
+  </block>
+
+  <!-- ───────── 主人打开：改名 · 署名 · 下载 ───────── -->
+  <block wx:else>
+    <view class="alu head">
+      <view class="head__cover" bindtap="choosePosterCover" role="button" aria-label="换封面">
+        <image wx:if="{{coverPhotoUrl && coverPhotoUrl !== fallbackCover}}" class="head__img" src="{{coverPhotoUrl}}" mode="aspectFill" />
+        <view wx:else class="head__img" style="background: {{bgGrad}}"></view>
+        <text class="head__swap">换封面</text>
+      </view>
+      <view class="head__text">
+        <view wx:if="{{!editingTitle}}" class="head__title-row" bindtap="onTitleTap" role="button" aria-label="改歌名">
+          <text class="head__title">{{displayTitle}}</text>
+          <view class="ik ik-pen-g head__pen"></view>
+        </view>
+        <view wx:else class="head__edit">
+          <input class="head__input" value="{{titleDraft}}" maxlength="30" focus="{{editingTitle}}" disabled="{{savingTitle}}" placeholder="给这首歌起个名字" placeholder-class="ph" bindinput="onTitleInput" bindconfirm="commitTitle" />
+          <view class="key head__ok" hover-class="key--down" bindtap="commitTitle" role="button" aria-label="保存歌名"><view class="ik ik-check"></view></view>
+        </view>
+        <view class="head__meta">{{styleName}} · AI 生成</view>
+        <view class="head__sign">
+          <text class="head__sign-k">署名</text>
+          <input class="head__sign-input" type="nickname" maxlength="24" value="{{creatorDraft}}" placeholder="写上你的名字" placeholder-class="ph" bindinput="onCreatorInput" bindblur="saveCreator" bindconfirm="saveCreator" />
+        </view>
+      </view>
     </view>
 
-    <block wx:else>
-      <view wx:if="{{recipient}}" class="friend-tag"><view class="ic ic-sparkles-w friend-tag__ic"></view>朋友哼了两句，AI 写成了这首歌</view>
-
-      <!-- 封面：主人可以换成自己的照片；好友点封面直接播放 -->
-      <view class="hero">
-        <view class="hero__art" bindtap="onHeroTap">
-          <cover-art src="{{coverPhotoUrl !== fallbackCover ? coverPhotoUrl : ''}}" title="{{displayTitle}}" seed="{{coverSeed}}" size="{{recipient ? 520 : 420}}" radius="{{28}}">
-            <view wx:if="{{!recipient}}" class="hero__swap"><view class="ic ic-camera-w hero__swap-ic"></view>换封面</view>
-            <view wx:else class="hero__play"><view class="ic {{isPlayingPreview ? 'ic-pause-k' : 'ic-play-k'}} hero__play-ic {{isPlayingPreview ? '' : 'nudge'}}"></view></view>
-          </cover-art>
-        </view>
-        <!-- 隐藏的图片：只用来确认封面可读，驱动分享卡片生成 -->
-        <image wx:if="{{coverPhotoUrl}}" class="probe" src="{{coverPhotoUrl}}" bindload="onCoverLoad" binderror="onCoverError" />
+    <view id="download" class="alu dl">
+      <view class="well vers" role="tablist">
+        <view wx:if="{{hasShort}}" class="vers__i {{shareMode === 'short' ? 'key--down' : ''}}" bindtap="pickShort" role="tab">高光版 <text class="mono vers__s">{{shortSecText}}</text></view>
+        <view class="vers__i {{shareMode === 'full' ? 'key--down' : ''}}" bindtap="pickFull" role="tab">完整版 <text class="mono vers__s">{{fullSecText}}</text></view>
       </view>
-
-      <!-- 歌名（主人可改名，只改一次的地方） -->
-      <view class="title">
-        <block wx:if="{{!editingTitle}}">
-          <view class="title__row" bindtap="onTitleTap">
-            <text class="title__text">{{displayTitle}}</text>
-            <view wx:if="{{!recipient}}" class="title__pen"><view class="ic ic-pencil-w"></view></view>
-          </view>
-        </block>
-        <view wx:else class="title__edit">
-          <input class="title__input" value="{{titleDraft}}" maxlength="30" focus="{{editingTitle}}" disabled="{{savingTitle}}" placeholder="给这首歌起个名字" placeholder-class="title__ph" bindinput="onTitleInput" bindconfirm="commitTitle" />
-          <view class="title__ok" bindtap="commitTitle"><view class="ic ic-check-k"></view></view>
-        </view>
-        <view class="title__meta">
-          <text>{{styleName}}</text>
-          <block wx:if="{{!recipient}}"><text class="dot">·</text><text class="title__src">来自“{{inputDescription}}”</text></block>
-          <ai-badge short="{{true}}" dark="{{true}}" />
-        </view>
+      <view class="rows">
+        <view class="row" bindtap="togglePreview" role="button"><view class="ik {{isPlayingPreview ? 'ik-pause' : 'ik-play'}} row__ic"></view><text class="row__t">{{isPlayingPreview ? '正在试听' : '试听'}}</text></view>
+        <view class="row" bindtap="downloadAudio" role="button"><view class="ik {{downloadToast ? 'ik-check' : 'ik-down'}} row__ic"></view><text class="row__t">下载 MP3</text></view>
+        <view class="row" bindtap="shareAudioFile" role="button"><view class="ik ik-send row__ic"></view><text class="row__t">把音频文件发给好友</text></view>
+        <view class="row" bindtap="downloadLyrics" role="button"><view class="ik ik-lines row__ic"></view><text class="row__t">下载歌词（.txt）</text></view>
+        <view class="row row--last" bindtap="copyLink" role="button"><view class="ik {{copied ? 'ik-check' : 'ik-copy'}} row__ic"></view><text class="row__t">{{copied ? '已复制分享文案' : '复制分享文案'}}</text></view>
       </view>
-
-      <!-- 试听 -->
-      <view class="listen {{isPlayingPreview ? 'listen--on' : ''}}" bindtap="togglePreview" role="button">
-        <view class="listen__btn"><view class="ic {{isPlayingPreview ? 'ic-pause-k' : 'ic-play-k'}} listen__ic {{isPlayingPreview ? '' : 'nudge'}}"></view></view>
-        <view class="listen__t">{{isPlayingPreview ? '正在播放' : (shareMode === 'short' ? '试听高光片段' : '试听整首歌')}}</view>
-        <view wx:if="{{isPlayingPreview}}" class="listen__eq"><view class="listen__bar"></view><view class="listen__bar"></view><view class="listen__bar"></view><view class="listen__bar"></view></view>
-        <view class="listen__sec">{{shareMode === 'short' ? shortSecText : fullSecText}}</view>
+      <view wx:if="{{sharedToast}}" class="note">已调起文件转发</view>
+      <view wx:if="{{downloadToast}}" class="note">{{downloadHint || '已下载'}}</view>
+      <view wx:if="{{copyFallback}}" class="copyfallback">
+        <text class="note">自动复制受限，长按下面的文字复制：</text>
+        <textarea class="copyfallback__area" value="{{copyFallback}}" auto-height></textarea>
       </view>
+    </view>
 
-      <!-- 好友打开：听完之后给一个「我也做一首」的入口 -->
-      <view wx:if="{{recipient}}" class="rcta">
-        <view class="rcta__t">你也可以，只要哼两句</view>
-        <view class="rcta__d">按住红键哼一段，1–2 分钟收到 A / B 两首完整的歌。不会唱也没关系，哼、念、吹口哨都行。</view>
-        <button class="rcta__btn" bindtap="goCreate" hover-class="is-pressed"><view class="ic ic-mic-w"></view>我也要把声音变成歌</button>
-      </view>
+    <view class="foot">
+      <button class="cta foot__btn" open-type="share" disabled="{{!shareReady || savingTitle}}" hover-class="cta--down">发给微信好友</button>
+      <view class="foot__d">{{shareReady ? '好友点开就能听整首' : '分享暂不可用，请返回后重试'}}</view>
+    </view>
+  </block>
 
-      <block wx:if="{{!recipient}}">
-        <!-- 署名：会出现在分享卡片和视频里 -->
-        <view class="sign">
-          <text class="sign__label">署名</text>
-          <input class="sign__input" type="nickname" maxlength="24" value="{{creatorDraft}}" placeholder="写上你的名字，朋友一眼认出是你" placeholder-class="sign__ph" bindinput="onCreatorInput" bindblur="saveCreator" bindconfirm="saveCreator" />
-        </view>
-
-        <button class="primary" open-type="share" disabled="{{!shareReady || savingTitle}}" hover-class="is-pressed">
-          <view class="ic ic-wechat-w primary__ic"></view>发给微信好友
-        </button>
-        <view class="pair">
-          <view class="pair__btn {{shareReady && !savingTitle ? '' : 'is-off'}}" bindtap="showTimelineHelp" role="button"><view class="ic ic-moments-w"></view>分享到朋友圈</view>
-          <view class="pair__btn pair__btn--mv" bindtap="goMv" role="button"><view class="ic ic-clapper-w"></view>做成短视频</view>
-        </view>
-        <view class="hint">{{shareReady ? '好友和朋友圈都能直接听整首歌' : '分享暂不可用，请返回后重试'}}</view>
-
-        <view class="more-toggle" bindtap="toggleMore" role="button">
-          <text>{{moreOpen ? '收起' : '海报 · 下载音频 · 歌词'}}</text>
-          <view class="ic ic-chevron-g more-toggle__ic {{moreOpen ? 'is-up' : ''}}"></view>
-        </view>
-
-        <view wx:if="{{moreOpen}}">
-          <!-- 海报 -->
-          <view id="poster" class="panel">
-            <view class="panel__head">
-              <view class="panel__t">分享海报</view>
-              <view class="panel__d">竖版 9:16 · 适合朋友圈与小红书</view>
-            </view>
-            <view class="themes">
-              <view wx:for="{{themeKeys}}" wx:key="*this" class="themes__chip {{posterTheme === item ? 'themes__chip--on' : ''}}" data-theme="{{item}}" bindtap="pickPosterTheme">{{themeNames[item]}}</view>
-            </view>
-            <!-- 预览与导出（_drawPoster）同一布局：420rpx 对应画布 540px -->
-            <view class="poster-preview poster-preview--{{posterTheme}}">
-              <block wx:if="{{coverPhotoUrl && coverPhotoUrl !== fallbackCover}}">
-                <image class="poster-preview__photo" src="{{coverPhotoUrl}}" mode="aspectFill" />
-                <view class="poster-preview__shade poster-preview__shade--{{posterTheme}}"></view>
-              </block>
-              <view class="poster-preview__brand">♪ 哼两句成歌 · hum2.cn</view>
-              <view class="poster-preview__ai">AI 生成</view>
-              <view class="poster-preview__cover">
-                <cover-art src="{{coverPhotoUrl !== fallbackCover ? coverPhotoUrl : ''}}" title="{{displayTitle}}" seed="{{coverSeed}}" size="{{327}}" radius="{{19}}" />
-              </view>
-              <view class="poster-preview__text">
-                <view class="poster-preview__title">{{displayTitle}}</view>
-                <view class="poster-preview__desc">{{creatorName ? creatorName + ' · ' : ''}}{{styleName}} · 来自“{{inputDescription}}”</view>
-                <view class="poster-preview__quote">“{{highlightLyric}}”</view>
-              </view>
-              <view class="poster-preview__foot"><view>用微信打开作品卡片，听完整首歌</view><view class="poster-preview__foot2">{{sideLabel}} · 随便哼两句，AI 还你一首歌</view></view>
-            </view>
-            <view class="panel__actions">
-              <view class="act act--light" bindtap="savePosterAlbum"><view class="ic {{posterSaved ? 'ic-check-k' : 'ic-download-k'}}"></view>{{posterSaved ? '已存相册' : '保存海报'}}</view>
-              <view class="act" bindtap="copyCaption"><view class="ic {{captionCopied ? 'ic-check-w' : 'ic-send-w'}}"></view>{{captionCopied ? '已复制' : '复制文案'}}</view>
-            </view>
-          </view>
-
-          <!-- 下载 -->
-          <view id="download" class="panel">
-            <view class="panel__head">
-              <view class="panel__t">下载与转发</view>
-              <view class="panel__d">MP3 保存在小程序里；需要 WAV 可前往 hum2.cn 网页端</view>
-            </view>
-            <view class="vers">
-              <view class="vers__item {{shareMode === 'short' ? 'vers__item--on' : ''}}" bindtap="pickShort">
-                <view class="vers__name"><view class="ic ic-zap-w vers__ic"></view>高光版</view>
-                <view class="vers__sec">{{shortSecText}}</view>
-              </view>
-              <view class="vers__item {{shareMode === 'full' ? 'vers__item--on' : ''}}" bindtap="pickFull">
-                <view class="vers__name"><view class="ic ic-music-w vers__ic"></view>完整版</view>
-                <view class="vers__sec">{{fullSecText}}</view>
-              </view>
-            </view>
-            <view class="rows">
-              <view class="row" bindtap="downloadAudio"><view class="row__ic"><view class="ic {{downloadToast ? 'ic-check-w' : 'ic-download-w'}}"></view></view><view class="row__t">下载 MP3 · {{shareMode === 'short' ? '高光版' : '完整版'}}</view><view class="ic ic-chevron-g row__go"></view></view>
-              <view class="row" bindtap="shareAudioFile"><view class="row__ic"><view class="ic ic-send-w"></view></view><view class="row__t">把音频文件发给好友</view><view class="ic ic-chevron-g row__go"></view></view>
-              <view class="row" bindtap="downloadLyrics"><view class="row__ic"><view class="ic ic-lyrics-w"></view></view><view class="row__t">下载完整歌词（.txt）</view><view class="ic ic-chevron-g row__go"></view></view>
-              <view class="row" bindtap="copyLink"><view class="row__ic"><view class="ic {{copied ? 'ic-check-w' : 'ic-pencil-w'}}"></view></view><view class="row__t">{{copied ? '已复制分享文案' : '复制分享文案'}}</view><view class="ic ic-chevron-g row__go"></view></view>
-            </view>
-            <view wx:if="{{sharedToast}}" class="note">已调起微信文件转发</view>
-            <view wx:if="{{downloadToast}}" class="note note--ok">{{downloadHint || '已下载到小程序'}}</view>
-            <view wx:if="{{copyFallback}}" class="copyfallback">
-              <text class="copyfallback__t">自动复制受限，长按下方文案复制：</text>
-              <textarea class="copyfallback__area" value="{{copyFallback}}" auto-height></textarea>
-            </view>
-          </view>
-          <view class="foot">一次创作交付 A / B 两首完整歌 · 每首都有高光分享版</view>
-        </view>
-      </block>
-    </block>
-  </view>
-
-  <!-- 海报画布（离屏） -->
-  <canvas type="2d" id="posterCanvas" class="poster-canvas"></canvas>
-  <canvas type="2d" id="shareCardCanvas" class="poster-canvas"></canvas>
+  <!-- 分享卡片画布（离屏） -->
+  <canvas type="2d" id="posterCanvas" class="off-canvas"></canvas>
+  <canvas type="2d" id="shareCardCanvas" class="off-canvas"></canvas>
 </view>

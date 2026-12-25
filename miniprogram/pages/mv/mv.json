@@ -1,7 +1,8 @@
 {
-  "navigationBarTitleText": "做成短视频",
-  "navigationBarBackgroundColor": "#0C0E10",
-  "navigationBarTextStyle": "white",
-  "backgroundColor": "#0C0E10",
-  "usingComponents": {}
+  "navigationBarTitleText": "短视频 · 海报",
+  "navigationBarBackgroundColor": "#D6D4CF",
+  "navigationBarTextStyle": "black",
+  "backgroundColor": "#C7C5C0",
+  "usingComponents": {},
+  "backgroundTextStyle": "dark"
 }

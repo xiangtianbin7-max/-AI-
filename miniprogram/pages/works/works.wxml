@@ -29,7 +29,7 @@
       <view class="empty__mic"><view class="ic ic-mic-w"></view></view>
     </view>
     <view class="empty__t">还没有属于你的歌</view>
-    <view class="empty__d">按住红键哼两句、说句话，或录下窗外的雨声，1–2 分钟收到 A / B 两首完整的歌。</view>
+    <view class="empty__d">按住录音键哼两句、说句话，或录下窗外的雨声，1–2 分钟收到 A / B 两首完整的歌。</view>
     <view class="empty__btn" bindtap="goCreate" hover-class="is-pressed"><text class="empty__dot"></text>去哼两句</view>
   </view>
 

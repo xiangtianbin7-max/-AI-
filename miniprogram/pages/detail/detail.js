@@ -7,9 +7,8 @@ const mvPhotos = require('../../utils/mvPhotos.js');
 const coverArt = require('../../utils/coverArt.js');
 const tracker = require('../../utils/track.js');
 
-// 首页可理解度小问卷：第一次拿到歌后问一次，答过或关掉就不再出现
-const SURVEY_KEY = 'hum2song_survey_home_clarity';
-const SURVEY_ANSWERS = ['clear', 'took_time', 'confused'];
+// 黑屏进度刻度：46 根，每 5 根一根长刻度（首页可理解度小问卷已挪到等待页）
+const TICKS = Array.from({ length: 46 }, (_, i) => i);
 
 const IDLE_LYRIC = '♪ 点播放，听听你的歌';
 
@@ -74,6 +73,7 @@ Page({
     sharedReadOnly: false,
     // 矮屏（如 375×667）：缩小磁带，让「发给好友 / 做成短视频」留在首屏
     compact: false,
+    ticks: TICKS,
     prePickedCount: 0,
     creditHint: '',
     noCredits: false,
@@ -133,11 +133,6 @@ Page({
 
   onShow() {
     tracker.enter('detail');
-    if (!this.data.sharedReadOnly && !this._openedViaShare && !this.data.surveyAsk) {
-      let answered = '';
-      try { answered = wx.getStorageSync(SURVEY_KEY) || ''; } catch (e) { /* noop */ }
-      if (!answered) this.setData({ surveyAsk: true });
-    }
     const song = this.data.songs[this.data.songIndex];
     if (song) {
       this.setData({
@@ -471,12 +466,37 @@ Page({
     }
   },
 
-  answerSurvey(e) {
-    const a = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.a;
-    if (SURVEY_ANSWERS.includes(a)) tracker.track('survey_answer', { q: 'home_clarity', a });
-    try { wx.setStorageSync(SURVEY_KEY, a || 'dismissed'); } catch (err) { /* noop */ }
-    this.setData({ surveyAsk: false, surveyThanks: SURVEY_ANSWERS.includes(a) });
-    if (SURVEY_ANSWERS.includes(a)) setTimeout(() => this.setData({ surveyThanks: false }), 2400);
+  noop() {},
+
+  // 改歌名：就地弹一个输入框，不再跳到分享页
+  renameSong() {
+    if (this.data.sharedReadOnly) return;
+    wx.showModal({
+      title: '改歌名',
+      editable: true,
+      placeholderText: '给这首歌起个名字',
+      content: this.data.title,
+      confirmText: '保存',
+      success: async (res) => {
+        if (!res || !res.confirm) return;
+        const clean = String(res.content || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+        if (!clean || clean === this.data.title) return;
+        if (!this.data.workId) await this._matchWork();
+        const workId = this.data.workId;
+        if (!workId) {
+          wx.showToast({ title: '作品还没入库，请稍后重试', icon: 'none' });
+          return;
+        }
+        const r = await api.renameWork(workId, clean);
+        if (!r.ok) {
+          wx.showToast({ title: r.error || '改名失败', icon: 'none' });
+          return;
+        }
+        const side = this.data.songIndex;
+        this.setData({ title: clean, [`songs[${side}].title`]: clean });
+        wx.showToast({ title: '已改名', icon: 'success' });
+      },
+    });
   },
 
   showTimelineHelp() {
@@ -532,7 +552,7 @@ Page({
         // 朋友圈单页模式不能跳转：提示用户进入完整小程序
         wx.showModal({
           title: '去做一首自己的歌',
-          content: '点屏幕下方「前往小程序」，按住红键哼两句就可以开始。',
+          content: '点屏幕下方「前往小程序」，按住录音键哼两句就可以开始。',
           showCancel: false,
           confirmText: '好的',
         });

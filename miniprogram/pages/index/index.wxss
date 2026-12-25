@@ -242,3 +242,133 @@
 .page--compact .knob-label { margin-top: 4rpx; font-size: 22rpx; }
 .page--compact .hardware-actions { height: 216rpx; }
 .page--compact .record-zone { transform: scale(.92); margin-bottom: -4rpx; }
+
+/* ───────── 2026-12-26 第三版（样稿已确认）：浅色阳极氧化铝机身 + 黑屏浅色字 ─────────
+ * 布局不变，只换材质和颜色：
+ * ① 机身：浅色细拉丝铝 + 斜向反光 + 倒角高光；屏幕和按键嵌在凹槽里。
+ * ② 屏幕字一律浅色；绿色只留给声波、计时和录音刻度（约占屏幕文字两成）。
+ * ③ 橙色只给录音键；录好后「生成」用墨色键提示下一步，不再发绿光。 */
+page { background: #C7C5C0; }
+.page.metal-chassis-bg { color: #1B1B1B; background: linear-gradient(180deg,#D6D4CF 0%,#C7C5C0 100%); box-shadow: none; }
+
+/* 铝面板 / 凹槽 / 按键 三种材质 */
+.alu-slab, .hardware-panel {
+  background:
+    repeating-linear-gradient(0deg,rgba(255,255,255,.05) 0 2rpx,rgba(0,0,0,.022) 2rpx 4rpx,rgba(255,255,255,0) 4rpx 8rpx),
+    linear-gradient(104deg,rgba(255,255,255,0) 18%,rgba(255,255,255,.42) 44%,rgba(255,255,255,0) 70%),
+    linear-gradient(180deg,#F0EFEC 0%,#E1E0DC 52%,#D6D5D0 100%);
+  box-shadow: inset 0 2rpx 0 rgba(255,255,255,.95), inset 0 -2rpx 0 rgba(0,0,0,.14), 0 2rpx 2rpx rgba(0,0,0,.10), 0 0 0 2rpx rgba(0,0,0,.07), 0 24rpx 48rpx -20rpx rgba(0,0,0,.42);
+}
+.alu-slab { flex: 1; display: flex; flex-direction: column; padding: 18rpx; border-radius: 40rpx; }
+.oled-well { flex: 1; display: flex; padding: 6rpx; border-radius: 26rpx; background: #CBC9C4; box-shadow: inset 0 4rpx 10rpx rgba(0,0,0,.32), inset 0 -2rpx 0 rgba(255,255,255,.75); }
+
+/* 铭牌行 */
+.machine-badge { padding: 0 4rpx; background: none; border: 0; box-shadow: none; color: #1B1B1B; font: 600 22rpx monospace; letter-spacing: 3rpx; }
+.status-dot { background: #8D9490; box-shadow: none; }
+.status-dot--rec { background: #FF5B1F; box-shadow: 0 0 10rpx rgba(255,91,31,.7); }
+.status-dot--listen { background: #E0A100; box-shadow: none; }
+.machine-free { padding: 8rpx 16rpx; border-radius: 10rpx; color: #3C3A37; font: 22rpx monospace; background: #CBC9C4; box-shadow: inset 0 4rpx 10rpx rgba(0,0,0,.32), inset 0 -2rpx 0 rgba(255,255,255,.75); }
+.machine-music { width: 88rpx; height: 88rpx; font-size: 34rpx; color: #1B1B1B; border: 0; background: radial-gradient(120% 90% at 50% 12%,#FFFFFF 0%,#EFEEEB 42%,#D8D7D2 100%); box-shadow: inset 0 2rpx 0 #FFF, inset 0 -4rpx 6rpx rgba(0,0,0,.10), 0 0 0 2rpx #A8A69F, 0 6rpx 0 #ABA9A3, 0 12rpx 20rpx -4rpx rgba(0,0,0,.32); }
+.resume-creation { color: #1B1B1B; background: #CBC9C4; box-shadow: inset 0 4rpx 10rpx rgba(0,0,0,.28), inset 0 -2rpx 0 rgba(255,255,255,.75); }
+.resume-creation text:last-child { color: #1B1B1B; font-weight: 600; }
+
+/* 屏幕：中性黑底 + 点阵，字是浅色 */
+.oled.crt-screen { flex: 1; min-height: 0; border: 0; border-radius: 22rpx; color: #F1F3F2; background: radial-gradient(120% 90% at 50% 0%,#1B1E1D 0%,#101211 58%,#090A0A 100%); box-shadow: inset 0 0 0 2rpx #000, inset 0 8rpx 28rpx rgba(0,0,0,.85); }
+.oled--rec.crt-screen { box-shadow: inset 0 0 0 2rpx #000, inset 0 8rpx 28rpx rgba(0,0,0,.85), inset 0 0 0 4rpx rgba(255,91,31,.45); }
+.oled__scan.crt-scanlines { opacity: 1; background: radial-gradient(circle,rgba(0,0,0,0) 2rpx,rgba(0,0,0,.26) 2.8rpx), linear-gradient(160deg,rgba(255,255,255,.08),rgba(255,255,255,0) 38%); background-size: 6rpx 6rpx, 100% 100%; }
+.oled__top { border-bottom-color: rgba(255,255,255,.09); }
+.oled__rec { color: #F1F3F2; font-weight: 500; }
+.oled__clock { color: #A3AAA6; }
+.oled__dot { background: #8D9490; box-shadow: none; }
+.oled__dot--on { background: #FF5B1F; box-shadow: 0 0 10rpx #FF5B1F; }
+.oled__ai { background: none; border-color: rgba(255,255,255,.3); color: #F1F3F2; }
+.steps__item { color: #6F7672; }
+.steps__line { background: rgba(255,255,255,.14); }
+.steps__line.is-done { background: rgba(255,255,255,.4); }
+.steps__item.is-now { color: #F1F3F2; text-shadow: none; }
+.steps__item.is-now .steps__no { background: #F1F3F2; color: #0A0B0B; border-color: #F1F3F2; box-shadow: none; }
+.steps__item.is-done { color: #A3AAA6; }
+.steps__item.is-done .steps__no { background: rgba(255,255,255,.10); }
+/* 绿色 ①：声波 */
+.signal__bar { background: #4FD98C; box-shadow: 0 0 8rpx rgba(98,255,166,.45); }
+.signal--active .signal__bar, .signal--play .signal__bar { background: #62FFA6; box-shadow: 0 0 12rpx rgba(98,255,166,.55); }
+.signal__cursor, .signal__cursor-dot { background: #62FFA6; box-shadow: 0 0 10rpx #62FFA6; }
+.signal--active .signal__cursor, .signal--active .signal__cursor-dot { background: #FF5B1F; box-shadow: 0 0 10rpx #FF5B1F; }
+.oled__message.pixel-green-glow { color: #F1F3F2; text-shadow: 0 0 12rpx rgba(255,255,255,.2); font-family: inherit; font-weight: 600; }
+.oled__start { color: #A3AAA6; }
+.oled__bottom { border-top-color: rgba(255,255,255,.09); }
+.oled__selection { color: #F1F3F2; font-weight: 500; text-shadow: none; }
+/* 绿色 ②：跳动的计时 */
+.oled__time { color: #62FFA6; text-shadow: 0 0 4rpx rgba(98,255,166,.85), 0 0 20rpx rgba(98,255,166,.35); }
+/* 绿色 ③：录音刻度 */
+.rec-meter { background: rgba(255,255,255,.08); }
+.rec-meter__fill { background: #62FFA6; box-shadow: 0 0 8rpx rgba(98,255,166,.5); }
+.rec-meter__mark--min { background: rgba(255,255,255,.5); }
+.rec-meter__zone { background: rgba(255,255,255,.07); border-left-color: rgba(255,255,255,.3); border-right-color: rgba(255,255,255,.3); }
+.rec-meter__legend { color: #6F7672; }
+
+/* 小屏 + 扬声器孔 */
+.signal-strip { margin: 16rpx 0 0; padding: 0; }
+.mini-status { border: 0; color: #A3AAA6; font: 20rpx monospace; background: #0E100F; box-shadow: inset 0 0 0 2rpx #000, 0 0 0 6rpx #CBC9C4; }
+.mini-status__track.slider-groove { border-color: rgba(255,255,255,.18); background: rgba(255,255,255,.06); box-shadow: none; }
+.mini-status__fill { background: #62FFA6; box-shadow: none; }
+.speaker { border: 0; background: #D7D6D1; box-shadow: inset 0 2rpx 6rpx rgba(0,0,0,.22), inset 0 -2rpx 0 rgba(255,255,255,.7); }
+.speaker__hole.cnc-micro-hole { background: #3A3834; box-shadow: 0 1rpx 0 rgba(255,255,255,.85); }
+
+/* 控制面板：一整块铝，旋钮和按键直接立在上面 */
+.hardware-panel { border: 0; border-radius: 40rpx; padding: 6rpx 10rpx 14rpx; overflow: visible; }
+.control-panel, .hardware-actions { background: transparent; gap: 0; }
+.control-panel { margin-bottom: 0; border-top: 2rpx solid rgba(0,0,0,.13); border-bottom: 2rpx solid rgba(0,0,0,.13); }
+.knob-cell.metal-tile-bg, .action-cell.metal-tile-bg, .stack-action.metal-tile-bg { background: transparent; box-shadow: none; }
+.knob-caption { background: transparent; color: #4F4D49; font-size: 22rpx; }
+.knob-dot { background: #6E6C67; opacity: 1; box-shadow: none; }
+.knob.precision-aluminum-knob {
+  border: 8rpx solid transparent;
+  background:
+    repeating-radial-gradient(circle,rgba(0,0,0,.04) 0 2rpx,rgba(255,255,255,.05) 2rpx 4rpx) padding-box,
+    conic-gradient(from 15deg,#FBFBF9,#C4C2BC 12%,#F3F2EF 25%,#BCBAB4 38%,#FBFBF9 50%,#C4C2BC 62%,#F3F2EF 75%,#BCBAB4 88%,#FBFBF9) padding-box,
+    repeating-conic-gradient(#B7B5AF 0deg 3deg,#F4F3F0 3deg 6deg) border-box;
+  box-shadow: 0 2rpx 0 #8F8D87, 0 10rpx 18rpx -4rpx rgba(0,0,0,.42), inset 0 2rpx 2rpx #FFFFFF, inset 0 -2rpx 4rpx rgba(0,0,0,.22);
+}
+.knob__mark.vermilion-indicator-dot { top: 6rpx; width: 4rpx; height: 20rpx; margin-left: -2rpx; border-radius: 2rpx; background: #1B1B1B; box-shadow: 2rpx 0 0 rgba(255,255,255,.7); }
+.knob-label { color: #1B1B1B; font-size: 28rpx; font-weight: 500; }
+.knob-en { color: #4F4D49; }
+.knob-cell--ai .knob { box-shadow: 0 0 0 4rpx rgba(98,255,166,.5), 0 10rpx 18rpx -4rpx rgba(0,0,0,.42); }
+
+/* 按键：浅色凸键；图标和字用墨色 */
+.metal-button.tactile-key-raised, .stack-icon.raised-metal-key { border: 0; color: #4F4D49; background: radial-gradient(120% 90% at 50% 12%,#FFFFFF 0%,#EFEEEB 42%,#D8D7D2 100%); box-shadow: inset 0 2rpx 0 #FFF, inset 0 -4rpx 6rpx rgba(0,0,0,.10), 0 0 0 2rpx #A8A69F, 0 6rpx 0 #ABA9A3, 0 12rpx 20rpx -4rpx rgba(0,0,0,.32); }
+.metal-button.tactile-key-raised { border-radius: 24rpx; }
+.stack-icon.raised-metal-key { width: 80rpx; height: 80rpx; border-radius: 20rpx; font-size: 30rpx; }
+.icon-play { border-left-color: #4F4D49; filter: none; }
+.icon-pause { border-left-color: #4F4D49; border-right-color: #4F4D49; }
+.action-label, .stack-label { color: #1B1B1B; font-size: 28rpx; font-weight: 500; }
+.action-en, .stack-en, .stack-action:first-child .stack-en { color: #4F4D49; font-weight: 400; text-shadow: none; }
+.action-en--rec { color: #4F4D49; text-shadow: none; }
+.is-sleep .action-label, .is-sleep .stack-label { color: #4F4D49; }
+.stack-icon--synth { color: #4F4D49; text-shadow: none; }
+
+/* 唯一的橙色：录音键（橙色圆盘嵌在方形按键座里） */
+.record-zone { width: 152rpx; height: 152rpx; border-radius: 36rpx; background: radial-gradient(120% 90% at 50% 12%,#FFFFFF 0%,#EFEEEB 42%,#D8D7D2 100%); box-shadow: inset 0 2rpx 0 #FFFFFF, inset 0 -4rpx 6rpx rgba(0,0,0,.10), 0 0 0 2rpx #A8A69F, 0 8rpx 0 #ABA9A3, 0 16rpx 24rpx -4rpx rgba(0,0,0,.32); }
+.record-key { width: 108rpx; height: 108rpx; border: 0; background: radial-gradient(circle at 50% 28%,#FF9A70 0%,#FF6A2E 46%,#E2470F 100%); box-shadow: inset 0 2rpx 2rpx rgba(255,255,255,.6), inset 0 -4rpx 6rpx rgba(0,0,0,.25), 0 2rpx 4rpx rgba(0,0,0,.35); }
+.record-key--pressed, .record-key--on { transform: translateY(2rpx); background: radial-gradient(circle at 50% 28%,#FF8A5A 0%,#F25A1F 50%,#D2400C 100%); box-shadow: inset 0 4rpx 6rpx rgba(0,0,0,.25), 0 0 32rpx rgba(255,91,31,.65); }
+.record-mic { border-color: #1B1B1B; }
+.record-mic__body { border-color: #1B1B1B; background: #FF6A2E; }
+.record-mic__stand, .record-mic__stand::after, .record-stop { background: #1B1B1B; }
+.record-halo { border-radius: 36rpx; border-color: rgba(255,106,46,.75); }
+.record-ring { left: -6rpx; top: -6rpx; width: 164rpx; height: 164rpx; border-radius: 40rpx; border-color: rgba(255,91,31,.85); box-shadow: 0 0 20rpx rgba(255,91,31,.6); }
+.action-label--rec { color: #1B1B1B; font-weight: 600; }
+
+/* 录好后「生成」：墨色键 + 轻微上浮，告诉用户下一步（不再用绿光，橙色留给录音键） */
+.stack-action--cta { background: transparent; box-shadow: none; animation: none; }
+.stack-action--cta .stack-icon.raised-metal-key { color: #FFFFFF; background: radial-gradient(120% 90% at 50% 12%,#4A4844 0%,#2A2926 60%,#1B1B1B 100%); box-shadow: inset 0 2rpx 0 rgba(255,255,255,.25), 0 0 0 2rpx #1B1B1B, 0 6rpx 0 #000, 0 12rpx 20rpx -4rpx rgba(0,0,0,.4); animation: inkCue 1.3s ease-in-out infinite alternate; }
+.stack-action--cta .stack-icon--synth { color: #FFFFFF; text-shadow: none; }
+.stack-action--cta .stack-label { color: #1B1B1B; font-weight: 700; }
+@keyframes inkCue { from { transform: translateY(0); } to { transform: translateY(-3rpx); } }
+
+/* 第三版首屏适配：390×844 一屏放下（铝面板加了内边距，其余处收紧） */
+.machine-head { margin-bottom: 8rpx; }
+.alu-slab { padding: 12rpx; }
+.signal-strip { margin-top: 12rpx; }
+.hardware-panel { margin-top: 14rpx; padding: 2rpx 10rpx 6rpx; }
+.page--compact .alu-slab { padding: 10rpx; }
+.page--compact .hardware-panel { margin-top: 12rpx; }
