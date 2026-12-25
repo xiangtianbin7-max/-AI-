@@ -3,6 +3,7 @@ const fmt = require('../../utils/format.js');
 const audioUtil = require('../../utils/audio.js');
 const workContext = require('../../utils/workContext.js');
 const shareCover = require('../../utils/shareCover.js');
+const coverArt = require('../../utils/coverArt.js');
 
 const BRAND = 'hum2.cn';
 const AI_SHORT = 'AI 生成';
@@ -63,6 +64,11 @@ Page({
     savingTitle: false,
     moreOpen: false,
     highlightLyric: '我的专属歌曲',
+    // 视觉：没有真实封面时（=打包的默认分享图）页面上改画生成式封面
+    fallbackCover: shareCover.FALLBACK,
+    coverSeed: '',
+    bgGrad: '',
+    themeKeys: ['warm', 'dark', 'emerald'],
   },
 
   onLoad(q) {
@@ -71,8 +77,16 @@ Page({
     this.jobId = jobId;
     this.songIndex = songIndex;
     this.shareToken = String((q && q.shareToken) || '');
-    this.setData({ jobId, songIndex, recipient: Boolean(this.shareToken), sideLabel: songIndex === 0 ? 'A SIDE' : 'B SIDE' });
+    // 结果页的「改歌名 / 海报 / 下载」直接定位到对应功能
+    this._focus = String((q && q.focus) || '');
+    this.setData({
+      jobId, songIndex, recipient: Boolean(this.shareToken), sideLabel: songIndex === 0 ? 'A SIDE' : 'B SIDE',
+      coverSeed: jobId + '_' + songIndex,
+      bgGrad: coverArt.palette(jobId + '_' + songIndex).gradient,
+    });
     wx.hideShareMenu?.();
+    // 好友第一次打开时还不认识这个小程序：导航栏显示品牌名，而不是「分享与下载」
+    if (this.data.recipient && wx.setNavigationBarTitle) wx.setNavigationBarTitle({ title: '哼两句成歌' });
     if (!this.data.recipient) this._loadCreator();
     this.audio = audioUtil.createInnerAudioContext({
       onEnded: () => this.setData({ isPlayingPreview: false }),
@@ -186,6 +200,33 @@ Page({
     });
     this._setSrc('full');
     if (this.data.shareReady) wx.showShareMenu?.({ menus: ['shareAppMessage', 'shareTimeline'] });
+    if (this._focus && !this.data.recipient) {
+      const focus = this._focus;
+      this._focus = '';
+      this._applyFocus(focus);
+    }
+  },
+
+  _applyFocus(focus) {
+    if (focus === 'rename') {
+      this.startEditTitle();
+      return;
+    }
+    if (focus !== 'poster' && focus !== 'download') return;
+    this.setData({ moreOpen: true });
+    setTimeout(() => {
+      if (wx.pageScrollTo) wx.pageScrollTo({ selector: '#' + focus, offsetTop: -16, duration: 300 });
+    }, 120);
+  },
+
+  // 主人点封面＝换封面；好友点封面＝播放
+  onHeroTap() {
+    if (this.data.recipient) this.togglePreview();
+    else this.choosePosterCover();
+  },
+
+  onTitleTap() {
+    if (!this.data.recipient) this.startEditTitle();
   },
 
   _setSrc(mode) {
@@ -539,7 +580,8 @@ Page({
         ctx.scale(dpr, dpr);
 
         let photo = null;
-        if (that.data.coverPhotoUrl) {
+        // 打包的默认分享图不当封面用：没有真实封面时画生成式封面（与页面一致）
+        if (that.data.coverPhotoUrl && that.data.coverPhotoUrl !== shareCover.FALLBACK) {
           try {
             photo = await new Promise((resolve, reject) => {
               const img = canvas.createImage();
@@ -572,106 +614,112 @@ Page({
       });
   },
 
-  // 绘制竖版海报（对齐网页端 ShareExportPage：主题渐变 + 品牌 + 风格 + 唱片 + 歌词 + 扫码）
+  // 竖版分享海报（2026-12-25 改版）：大封面 + 歌名 + 署名 + 一句歌词，参考音乐 App 的「分享卡片」。
+  // 预览（share.wxss .poster-preview）按 420rpx / 540px 等比还原同一布局。
   _drawPoster(ctx, W, H, themeKey, photo) {
     const theme = POSTER_THEMES[themeKey] || POSTER_THEMES.warm;
     const fg = theme.fg;
+    const pad = 60;
 
-    // 主题渐变底
+    // 底：主题渐变；有封面照片时铺满并压暗，保证文字可读
     const g = ctx.createLinearGradient(0, 0, 0, H);
     for (const [stop, color] of theme.stops) g.addColorStop(stop, color);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
     if (photo) {
-      const scale = Math.max(W / photo.width, H / photo.height);
+      const scale = Math.max(W / photo.width, H / photo.height) * 1.15;
+      ctx.globalAlpha = 0.55;
       ctx.drawImage(photo, (W - photo.width * scale) / 2, (H - photo.height * scale) / 2, photo.width * scale, photo.height * scale);
-      ctx.globalAlpha = 0.42;
+      ctx.globalAlpha = 0.78;
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, W, H);
       ctx.globalAlpha = 1;
     }
 
-    // 顶部：品牌 + 风格 chip
+    // 顶部：品牌 + AI 生成标识
     ctx.textBaseline = 'alphabetic';
-    ctx.fillStyle = fg;
-    ctx.font = '600 24px sans-serif';
-    ctx.fillText(`♪ ${BRAND}`, 48, 72);
-    const styleText = this.data.styleName || 'AI 定制';
-    ctx.font = '600 20px sans-serif';
-    const sw = ctx.measureText(styleText).width + 28;
-    ctx.fillStyle = theme.chip;
-    this._roundRect(ctx, W - 48 - sw, 48, sw, 40, 20);
-    ctx.fill();
-    ctx.fillStyle = fg;
-    ctx.fillText(styleText, W - 48 - sw + 14, 74);
-
-    // 中心：唱片圆 + 标题
-    const cx = W / 2;
-    const cy = 360;
-    ctx.fillStyle = 'rgba(255,255,255,0.10)';
-    ctx.beginPath();
-    ctx.arc(cx, cy, 130, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 130, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = fg;
-    ctx.font = '700 56px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('♪', cx, cy + 20);
     ctx.textAlign = 'left';
+    ctx.fillStyle = fg;
+    ctx.font = '700 20px sans-serif';
+    ctx.fillText(`♪ 哼两句成歌 · ${BRAND}`, pad, 70);
+    ctx.font = '600 18px sans-serif';
+    const aw = ctx.measureText(AI_SHORT).width + 28;
+    ctx.fillStyle = theme.chip;
+    this._roundRect(ctx, W - pad - aw, 46, aw, 34, 17);
+    ctx.fill();
+    ctx.fillStyle = fg;
+    ctx.fillText(AI_SHORT, W - pad - aw + 14, 69);
+
+    // 封面
+    const cs = W - pad * 2;
+    const cy = 112;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = 40;
+    ctx.shadowOffsetY = 18;
+    ctx.fillStyle = '#000';
+    this._roundRect(ctx, pad, cy, cs, cs, 24);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    this._roundRect(ctx, pad, cy, cs, cs, 24);
+    ctx.clip();
+    if (photo) {
+      const s = Math.max(cs / photo.width, cs / photo.height);
+      ctx.drawImage(photo, pad + (cs - photo.width * s) / 2, cy + (cs - photo.height * s) / 2, photo.width * s, photo.height * s);
+    } else {
+      // 没有封面：与页面上 cover-art 组件相同的生成式封面
+      const p = coverArt.palette(this.data.coverSeed || this.data.displayTitle);
+      const cg = ctx.createLinearGradient(pad, cy, pad + cs, cy + cs);
+      cg.addColorStop(0, p.a);
+      cg.addColorStop(1, p.b);
+      ctx.fillStyle = cg;
+      ctx.fillRect(pad, cy, cs, cs);
+      const orb = ctx.createRadialGradient(pad + cs * 0.9, cy + cs * 0.2, 0, pad + cs * 0.9, cy + cs * 0.2, cs * 0.45);
+      orb.addColorStop(0, p.orb);
+      orb.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = orb;
+      ctx.fillRect(pad, cy, cs, cs);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 44px sans-serif';
+      this._wrap(ctx, this.data.displayTitle || '未命名', cs * 0.78).slice(0, 2)
+        .forEach((ln, i) => ctx.fillText(ln, pad + cs * 0.1, cy + cs * 0.1 + 44 + i * 52));
+    }
+    ctx.restore();
 
     // 歌名
-    const pad = 48;
-    const titleSize = 58;
-    const lineH = Math.round(titleSize * 1.2);
+    let y = cy + cs + 72;
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = `900 ${titleSize}px sans-serif`;
-    ctx.shadowColor = 'rgba(0,0,0,0.8)';
-    ctx.shadowBlur = 20;
-    ctx.shadowOffsetY = 5;
-    const titleLines = this._wrap(ctx, this.data.displayTitle || '未命名', W - pad * 2).slice(0, 2);
-    let y = cy + 130 + lineH;
+    ctx.font = '800 44px sans-serif';
+    const titleLines = this._wrap(ctx, this.data.displayTitle || '未命名', cs).slice(0, 2);
     for (const ln of titleLines) {
       ctx.fillText(ln, pad, y);
-      y += lineH;
-    }
-    ctx.shadowColor = 'transparent';
-    ctx.shadowBlur = 0;
-    ctx.shadowOffsetY = 0;
-
-    // 原声采样描述
-    y += 12;
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
-    ctx.font = '500 24px sans-serif';
-    ctx.fillText(`原声采样：${this.data.inputDescription || '你的哼唱'}`, pad, y);
-
-    // 歌词引用卡
-    y += 44;
-    const qY = y;
-    ctx.fillStyle = 'rgba(255,255,255,0.10)';
-    this._roundRect(ctx, pad, qY, W - pad * 2, 110, 18);
-    ctx.fill();
-    ctx.fillStyle = fg;
-    ctx.font = '600 26px sans-serif';
-    const quoteLines = this._wrap(ctx, `“${this.data.highlightLyric || ''}”`, W - pad * 2 - 36).slice(0, 2);
-    let qy = qY + 44;
-    for (const ln of quoteLines) {
-      ctx.fillText(ln, pad + 18, qy);
-      qy += 40;
+      y += 54;
     }
 
-    // 底部：不画“装饰二维码”。当前真实打开方式是微信作品卡片。
-    const by = H - 96;
+    // 署名 · 风格
+    y += 0;
+    ctx.fillStyle = 'rgba(255,255,255,0.68)';
+    ctx.font = '500 22px sans-serif';
+    const by = this.data.creatorName ? `${this.data.creatorName} · ` : '';
+    ctx.fillText(`${by}${this.data.styleName || 'AI 定制'} · 来自“${this.data.inputDescription || '你的哼唱'}”`, pad, y, cs);
+
+    // 一句歌词
+    y += 52;
+    ctx.font = '600 24px sans-serif';
+    const quote = this._wrap(ctx, `“${this.data.highlightLyric || ''}”`, cs - 24).slice(0, 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.fillRect(pad, y - 24, 3, 32 + (quote.length - 1) * 34);
     ctx.fillStyle = fg;
-    ctx.font = '700 24px sans-serif';
-    ctx.fillText('微信内转发作品卡片 · 打开听完整歌曲', pad, by);
-    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    // 全角左引号的字形偏右，悬挂半个字宽，让引号贴近竖线、正文对齐
+    quote.forEach((ln, i) => ctx.fillText(ln, pad + 18 - (ln.charAt(0) === '“' ? 11 : 0), y + i * 34));
+
+    // 底部：不画装饰二维码，当前真实打开方式是微信作品卡片
+    ctx.fillStyle = 'rgba(255,255,255,0.62)';
     ctx.font = '500 18px sans-serif';
-    ctx.fillText(`${this.data.sideLabel} · ${BRAND} · 随便录点什么，AI 还你一首歌`, pad, by + 30);
-    ctx.fillText(AI_SHORT, pad, by + 58);
+    ctx.fillText('用微信打开作品卡片，听完整首歌', pad, H - 58);
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.fillText(`${this.data.sideLabel} · 随便哼两句，AI 还你一首歌`, pad, H - 30);
   },
 
   _roundRect(ctx, x, y, w, h, r) {
@@ -727,19 +775,51 @@ Page({
     });
   },
 
+  // 按字符折行，遵守中文避头尾：句读与右引号不放行首，左引号不留在行尾
   _wrap(ctx, text, maxWidth) {
+    const NO_HEAD = '，。、！？；：,.!?;:”’」』）)》〉…';
+    const NO_TAIL = '“‘「『（(《〈';
     const lines = [];
     let cur = '';
     for (const ch of String(text || '')) {
       if (cur && ctx.measureText(cur + ch).width > maxWidth) {
+        if (NO_HEAD.indexOf(ch) >= 0) {
+          lines.push(cur + ch);
+          cur = '';
+          continue;
+        }
+        let carry = '';
+        while (cur.length > 1 && NO_TAIL.indexOf(cur.slice(-1)) >= 0) {
+          carry = cur.slice(-1) + carry;
+          cur = cur.slice(0, -1);
+        }
         lines.push(cur);
-        cur = ch;
+        cur = carry + ch;
       } else {
         cur += ch;
       }
     }
     if (cur) lines.push(cur);
     return lines;
+  },
+
+  /** 好友视角：去首页录一首自己的歌（朋友圈单页模式无法跳转时给出提示）。 */
+  goCreate() {
+    if (this.audio) {
+      this.audio.pause();
+      this.setData({ isPlayingPreview: false });
+    }
+    wx.switchTab({
+      url: '/pages/index/index',
+      fail: () => {
+        wx.showModal({
+          title: '去做一首自己的歌',
+          content: '点屏幕下方「前往小程序」，按住红键哼两句就可以开始。',
+          showCancel: false,
+          confirmText: '好的',
+        });
+      },
+    });
   },
 
   goMv() {

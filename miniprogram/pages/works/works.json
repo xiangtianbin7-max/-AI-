@@ -1,8 +1,12 @@
 {
-  "navigationBarTitleText": "我的作品",
+  "navigationBarTitleText": "",
+  "navigationBarBackgroundColor": "#F6F5F2",
+  "navigationBarTextStyle": "black",
+  "backgroundColor": "#F6F5F2",
   "enablePullDownRefresh": true,
   "usingComponents": {
     "audio-export": "/components/audio-export/audio-export",
-    "ai-badge": "/components/ai-badge/ai-badge"
+    "ai-badge": "/components/ai-badge/ai-badge",
+    "cover-art": "/components/cover-art/cover-art"
   }
 }

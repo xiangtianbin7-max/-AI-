@@ -1,5 +1,8 @@
 {
-  "navigationBarTitleText": "创作额度",
+  "navigationBarTitleText": "",
+  "navigationBarBackgroundColor": "#F6F5F2",
+  "navigationBarTextStyle": "black",
+  "backgroundColor": "#F6F5F2",
   "usingComponents": {
     "ai-badge": "/components/ai-badge/ai-badge"
   }

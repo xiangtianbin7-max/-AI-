@@ -30,6 +30,10 @@ vm.runInNewContext(fs.readFileSync(path.join(root, 'miniprogram/utils/shareCover
   module: coverModule, require: name => name.includes('api') ? api : contextUtil,
 });
 const cover = coverModule.exports;
+const coverArtModule = { exports: {} };
+vm.runInNewContext(fs.readFileSync(path.join(root, 'miniprogram/utils/coverArt.js'), 'utf8'), {
+  module: coverArtModule, require: name => name.includes('api') ? api : contextUtil, Math,
+});
 function pageHarness(name) {
   let definition;
   const events = {};
@@ -37,7 +41,8 @@ function pageHarness(name) {
     stop() { events.onStop?.(); }, pause() { events.onPause?.(); }, destroy() {}, seek(t) { this.currentTime = t; } };
   const util = { createInnerAudioContext(h) { Object.assign(events, h); return audio; }, play(a) { a.playCalls++; } };
   const modules = { 'api.js': api, 'format.js': { mmss: s => String(s), fromNow: () => '' }, 'audio.js': util,
-    'workContext.js': contextUtil, 'shareCover.js': cover };
+    'workContext.js': contextUtil, 'shareCover.js': cover, 'coverArt.js': coverArtModule.exports,
+    'mvPhotos.js': { get: () => [], set() {}, MAX: 9 } };
   const wx = { showToast() {}, showModal() {}, navigateTo() {}, switchTab() {} };
   vm.runInNewContext(fs.readFileSync(path.join(root, `miniprogram/pages/${name}/${name}.js`), 'utf8'), {
     Page: p => { definition = p; }, require: n => modules[n.split('/').pop()], wx, console, setTimeout,
@@ -56,10 +61,10 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   detail.page.onLoad({ jobId: 'j', side: '1', variant: 'full' });
   await flush();
   assert.equal(detail.page.data.songIndex, 1);
-  assert.equal(detail.page.data.moreOpen, false, 'extra tools start collapsed');
-  detail.page.toggleMore();
-  assert.equal(detail.page.data.moreOpen, true);
-  detail.page.toggleMore();
+  assert.equal(detail.page.data.lyricsOpen, false, 'full lyrics start collapsed');
+  detail.page.toggleLyrics();
+  assert.equal(detail.page.data.lyricsOpen, true);
+  detail.page.toggleLyrics();
   assert.equal(detail.page.data.variant, 'full');
   assert.match(detail.page.onShareAppMessage().path, /side=1&variant=full/);
   assert.equal(detail.page.onShareAppMessage().imageUrl, 'https://hum2.cn/covers/b.jpg');
@@ -69,7 +74,11 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   detail.events.onPlay();
   assert.equal(detail.page.data.playing, true);
   detail.page.seekAudio({ detail: { value: 10 } });
-  assert.equal(detail.page.data.tapeAngle, 180);
+  assert.equal(detail.page.data.currentTimeSec, 10);
+  detail.page.selectSide({ currentTarget: { dataset: { index: 1 } } });
+  assert.equal(detail.page.data.variant, 'full', 'switching sides keeps the full song');
+  assert.equal(detail.audio.currentTime, 52, 'switching sides starts at the climax inside the full song');
+  assert.equal(Math.round(detail.page.data.chorusLeft), 40, 'the climax band sits at 52s of 130s');
   detail.page.onHide();
   assert.equal(detail.page.data.playing, false);
 
@@ -128,16 +137,27 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   const mv = pageHarness('mv');
   mv.page.onLoad({ jobId: 'j', side: '1' });
   await flush();
-  assert.equal(mv.page.data.variant, 'short');
+  assert.equal(mv.page.data.variant, 'short', 'short video defaults to the climax clip');
+  assert.equal(mv.page.data.tpl, 'pure', 'the first video uses the default template');
   assert.equal(mv.page.data.durationSec, 22);
   mv.page.chooseVideoVariant({ currentTarget: { dataset: { variant: 'full' } } });
   assert.equal(mv.page.data.durationSec, 130);
   assert.match(mv.audio.src, /1\/full/);
-  mv.page.setData({ photos: [{ url: 'first' }, { url: 'second' }] });
-  mv.page._buildFrame = async (photo) => photo;
+  mv.page.setData({ photos: [{ id: 'a', url: 'first' }, { id: 'b', url: 'second' }] });
+  let drawn = null;
+  mv.page._canvas = async () => ({ width: 0, height: 0, getContext: () => ({ scale() {} }) });
+  mv.page._loadImage = async (_canvas, url) => url;
+  mv.page._drawFrame = (_ctx, frame) => { drawn = frame; };
+  mv.page._export = async () => drawn.img + (drawn.blendImg ? '>' + drawn.blendImg : '');
   const frames = await mv.page._buildVideoFrames();
-  assert.equal(frames.map((frame) => frame.path).join(','), 'first,second');
-  assert.equal(frames.reduce((sum, frame) => sum + frame.durationSec, 0), 130);
+  const paths = frames.map((frame) => frame.path);
+  assert.equal(paths[0], 'first');
+  assert.equal(paths.at(-1), 'second');
+  assert.ok(paths.includes('first>second'), 'photo changes cross-fade');
+  assert.ok(frames.length <= 72, 'the server accepts at most 72 frames');
+  assert.ok(Math.abs(frames.reduce((sum, frame) => sum + frame.durationSec, 0) - 130) < 1e-6);
+  mv.page.chooseTemplate({ currentTarget: { dataset: { id: 'pop' } } });
+  assert.equal(mv.page.data.tpl, 'pop');
 
   const priorDuration = job.songs[1].short.durationSec;
   delete job.songs[1].short.durationSec;
@@ -152,6 +172,8 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   assert.equal(unknownMv.page.data.durSecText, '时长待获取');
   await assert.rejects(() => unknownMv.page._buildVideoFrames(), /未获取到歌曲时长/);
   unknownMv.audio.duration = 37;
+  // 没有照片时点画面会打开相册，所以先放一张照片再试听
+  unknownMv.page.setData({ photos: [{ id: 'a', url: 'first' }] });
   unknownMv.page.togglePlay();
   unknownMv.events.onTimeUpdate();
   assert.equal(unknownMv.page.data.durationSec, 37);

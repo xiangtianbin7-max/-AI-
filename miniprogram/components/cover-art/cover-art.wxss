@@ -1,0 +1,15 @@
+.ca { position: relative; overflow: hidden; flex: none; background: #1c1e22; transform: translateZ(0); }
+.ca--block { width: 100%; height: 0; padding-top: 100%; }
+.ca__in { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.ca__img { width: 100%; height: 100%; display: block; }
+.ca--dim .ca__img, .ca--dim .ca__gen { filter: grayscale(1); opacity: 0.55; }
+.ca__gen { position: absolute; left: 0; top: 0; right: 0; bottom: 0; overflow: hidden; }
+.ca__orb { position: absolute; width: 90%; height: 90%; right: -22%; top: -24%; border-radius: 50%; }
+.ca__ring { position: absolute; width: 120%; height: 120%; left: -30%; bottom: -78%; border-radius: 50%; border: 2rpx solid rgba(255, 255, 255, 0.22); box-shadow: 0 0 0 18rpx rgba(255, 255, 255, 0.05); }
+.ca__title {
+  position: absolute; left: 10%; right: 12%; top: 10%;
+  color: #fff; font-weight: 800; line-height: 1.18; letter-spacing: 1rpx;
+  text-shadow: 0 2rpx 12rpx rgba(0, 0, 0, 0.18);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.ca__glyph { position: absolute; left: 50%; top: 50%; width: 40%; height: 40%; transform: translate(-50%, -50%); opacity: 0.9; }

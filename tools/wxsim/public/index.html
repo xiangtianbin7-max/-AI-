@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>哼两句 · 本地模拟器</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --pw: 390px; --ph: 844px; --rpx: calc(var(--pw) / 750); }
+  html, body { margin: 0; height: 100%; background: #dfe3e6; font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  body { display: flex; gap: 28px; align-items: flex-start; justify-content: center; padding: 24px; box-sizing: border-box; }
+  .sim-phone { position: relative; width: var(--pw); height: var(--ph); background: #000; border-radius: 46px; padding: 0; box-shadow: 0 0 0 10px #1b1d20, 0 30px 60px rgba(0,0,0,.35); overflow: hidden; display: flex; flex-direction: column; flex: none; }
+  .sim-phone--se { border-radius: 28px; }
+  .sim-phone--se .sim-status { height: 20px; padding: 0 14px 2px; font-size: 12px; }
+  .sim-phone--se #sim-tabbar { padding-bottom: 0; }
+  .sim-phone--se::after { display: none; }
+  .sim-phone.buzz { animation: buzz .18s linear 2; }
+  .sim-shot body { padding: 0; display: block; background: #000; }
+  .sim-shot body > :not(.sim-phone):not(script) { display: none !important; }
+  .sim-shot .sim-phone { border-radius: 0; box-shadow: none; }
+  .sim-shot .sim-phone::after { display: none; }
+  @keyframes buzz { 25% { transform: translateX(-2px); } 75% { transform: translateX(2px); } }
+  .sim-status { height: 47px; display: flex; align-items: flex-end; justify-content: space-between; padding: 0 28px 6px; font-size: 15px; font-weight: 600; box-sizing: border-box; flex: none; }
+  #sim-nav { flex: none; display: flex; flex-direction: column; }
+  .sim-navbar { height: 44px; position: relative; display: flex; align-items: center; justify-content: center; }
+  #sim-nav-title { font-size: 17px; font-weight: 600; }
+  #sim-back { position: absolute; left: 6px; top: 0; height: 44px; width: 44px; border: 0; background: none; color: inherit; font-size: 26px; cursor: pointer; }
+  #sim-capsule { position: absolute; right: 7px; top: 6px; width: 87px; height: 32px; border-radius: 16px; border: .5px solid rgba(0,0,0,.12); background: rgba(255,255,255,.6); display: flex; align-items: center; justify-content: space-around; cursor: pointer; font-size: 17px; color: #000; box-sizing: border-box; }
+  #sim-capsule i { width: 1px; height: 18px; background: rgba(0,0,0,.15); }
+  /* sim-viewport 带 transform：页面里 position: fixed 的元素以「手机可视区」为准，而不是浏览器窗口 */
+  #sim-viewport { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; transform: translateZ(0); overflow: hidden; }
+  #sim-screen { position: relative; flex: 1; overflow-y: auto; overflow-x: hidden; background: #F4F4F1; scrollbar-width: none; }
+  #sim-screen::-webkit-scrollbar { display: none; }
+  #sim-tabbar { flex: none; height: 50px; padding-bottom: 30px; background: #fff; display: none; border-top: .5px solid rgba(0,0,0,.06); }
+  .sim-phone:not(.has-tab) #sim-screen { padding-bottom: 0; }
+  .sim-phone:not(.has-tab)::after { content: ''; position: absolute; bottom: 8px; left: 50%; width: 134px; height: 5px; border-radius: 3px; background: rgba(0,0,0,.85); transform: translateX(-50%); z-index: 30; pointer-events: none; }
+  #sim-tabbar button { position: relative; flex: 1; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #B8C0C4; font-size: 10px; cursor: pointer; }
+  #sim-tabbar img { width: 24px; height: 24px; }
+  #sim-tabbar .i1, #sim-tabbar .on .i0 { display: none; }
+  #sim-tabbar .on .i1 { display: block; }
+  #sim-tabbar .on { color: #171A1D; }
+  #sim-tabbar [data-badge]::after { content: attr(data-badge); position: absolute; top: 3px; left: 56%; background: #fa5151; color: #fff; font-size: 10px; border-radius: 8px; padding: 0 5px; line-height: 16px; }
+
+  /* 微信内置组件的默认样式（只给最低优先级，页面样式覆盖） */
+  .wx-page { min-height: 100%; font-size: 16px; color: #000; line-height: 1.4; -webkit-font-smoothing: antialiased; }
+  .wx-page *, .wx-page *::before, .wx-page *::after { box-sizing: border-box; }
+  :where(.wx-view) { display: block; }
+  :where(.wx-text) { display: inline; white-space: pre-line; }
+  :where(.wx-image) { display: inline-block; width: 320px; height: 240px; overflow: hidden; }
+  .wx-image--aspectFill { object-fit: cover; }
+  .wx-image--aspectFit { object-fit: contain; }
+  .wx-image--scaleToFill { object-fit: fill; }
+  .wx-image--widthFix { height: auto !important; }
+  .wx-image--heightFix { width: auto !important; }
+  :where(.wx-button) { position: relative; display: block; margin: 0 auto; padding: 0 14px; font-size: 18px; text-align: center; line-height: 2.5555; border-radius: 5px; overflow: hidden; color: #000; background: #f8f8f8; width: 184px; font-weight: 700; border: 0; font-family: inherit; cursor: pointer; }
+  :where(.wx-button)::after { content: ' '; width: 200%; height: 200%; position: absolute; top: 0; left: 0; border: 1px solid rgba(0,0,0,.2); transform: scale(.5); transform-origin: 0 0; border-radius: 10px; pointer-events: none; }
+  :where(.wx-button)[disabled] { opacity: .6; cursor: default; }
+  :where(.wx-input), :where(.wx-textarea) { display: block; border: 0; outline: 0; background: transparent; font: inherit; color: inherit; height: 1.4rem; min-height: 1.4rem; padding: 0; width: 100%; }
+  :where(.wx-textarea) { height: 150px; resize: none; }
+  :where(.wx-slider) { display: block; margin: 10px 18px; width: calc(100% - 36px); }
+  :where(.wx-canvas) { display: block; width: 300px; height: 150px; }
+  :where(.wx-video) { display: block; width: 300px; height: 225px; background: #000; position: relative; overflow: hidden; }
+  :where(.wx-navigator) { display: block; color: inherit; text-decoration: none; }
+  :where(.wx-checkbox) { display: inline-block; position: relative; width: 22px; height: 22px; border: 1px solid #d1d1d1; border-radius: 3px; background: #fff; vertical-align: middle; margin-right: 5px; cursor: pointer; }
+  .wx-checkbox--checked::after { content: '✓'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--wx-check, #09bb07); font-size: 17px; font-weight: 700; }
+  :where(.wx-label) { cursor: pointer; }
+  .wx-scroll-x { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  .wx-scroll-y { overflow-y: auto; scrollbar-width: none; }
+  .wx-hidden { display: none !important; }
+  [class*="wx-"] { -webkit-tap-highlight-color: transparent; }
+  .wx-page button, .wx-page [class*="key"], .wx-page [bindtap] { cursor: pointer; }
+
+  /* 模拟提示层 */
+  .sim-toast { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); background: rgba(17,17,17,.78); color: #fff; font-size: 15px; padding: 10px 16px; border-radius: 8px; max-width: 70%; text-align: center; z-index: 60; opacity: 0; pointer-events: none; transition: opacity .15s; }
+  .sim-toast.show { opacity: 1; }
+  .sim-toast--icon { min-width: 120px; padding: 18px 16px 14px; }
+  .sim-toast__icon { font-size: 34px; line-height: 1; margin-bottom: 8px; }
+  .sim-spin { display: inline-block; animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .sim-modal { position: absolute; inset: 0; background: rgba(0,0,0,.55); z-index: 50; display: none; align-items: center; justify-content: center; }
+  .sim-modal.show { display: flex; }
+  .sim-modal--sheet { align-items: flex-end; }
+  .sim-modal__box { width: 80%; background: #fff; border-radius: 12px; overflow: hidden; text-align: center; }
+  .sim-modal__t { font-weight: 700; font-size: 17px; padding: 26px 22px 8px; }
+  .sim-modal__c { color: #555; font-size: 15px; padding: 8px 22px 24px; line-height: 1.5; }
+  .sim-modal__btns { display: flex; border-top: .5px solid #eee; }
+  .sim-modal__btns button, .sim-sheet button { flex: 1; height: 54px; border: 0; background: #fff; font-size: 17px; color: #000; cursor: pointer; font-family: inherit; }
+  .sim-modal__btns button + button { border-left: .5px solid #eee; }
+  .sim-modal__btns .ok { color: #576b95; font-weight: 700; }
+  .sim-sheet { width: 100%; background: #f7f7f7; border-radius: 12px 12px 0 0; overflow: hidden; display: flex; flex-direction: column; gap: .5px; padding-bottom: 28px; }
+  .sim-sheet .cancel { margin-top: 8px; }
+  .sim-picker { position: absolute; inset: 0; background: #111; color: #fff; display: flex; flex-direction: column; }
+  .sim-picker__head { display: flex; justify-content: space-between; align-items: center; padding: 58px 16px 12px; font-size: 15px; }
+  .sim-picker__head span { color: #999; font-size: 13px; }
+  .sim-picker__grid { flex: 1; overflow-y: auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; align-content: start; }
+  .sim-picker__item { position: relative; aspect-ratio: 1; cursor: pointer; }
+  .sim-picker__item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .sim-picker__item span { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid #fff; background: rgba(0,0,0,.2); font-size: 13px; display: flex; align-items: center; justify-content: center; }
+  .sim-picker__item.on span { background: #07c160; border-color: #07c160; }
+  .sim-picker__item.on img { opacity: .75; }
+  .sim-picker__foot { display: flex; justify-content: space-between; padding: 12px 16px 36px; }
+  .sim-picker__foot button { border: 0; border-radius: 6px; padding: 8px 18px; background: #333; color: #fff; font-size: 15px; cursor: pointer; }
+  .sim-picker__foot .ok { background: #07c160; }
+  .sim-share { width: 82%; background: #fff; border-radius: 12px; padding: 18px; text-align: left; }
+  .sim-share__t { font-weight: 700; margin-bottom: 12px; }
+  .sim-share__card { border: .5px solid #e5e5e5; border-radius: 6px; padding: 10px; }
+  .sim-share__title { font-size: 15px; margin-bottom: 8px; line-height: 1.4; }
+  .sim-share__card img, .sim-share__ph { width: 100%; aspect-ratio: 5 / 4; object-fit: cover; border-radius: 3px; background: #eee; display: flex; align-items: center; justify-content: center; color: #999; font-size: 13px; }
+  .sim-share__foot { margin-top: 8px; font-size: 12px; color: #999; }
+  .sim-share__path { font-size: 11px; color: #aaa; margin: 10px 0; word-break: break-all; }
+  .sim-share button { width: 100%; height: 42px; border: 0; border-radius: 6px; background: #07c160; color: #fff; font-size: 15px; cursor: pointer; }
+  .sim-vplayer { position: absolute; inset: 0; background: #000; }
+  .sim-vplayer img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .sim-vplayer__bar { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: linear-gradient(transparent, rgba(0,0,0,.7)); color: #fff; font-size: 12px; }
+  .sim-vplayer__bar button { border: 0; background: none; color: #fff; font-size: 15px; cursor: pointer; }
+  .sim-vplayer__bar input { flex: 1; }
+  .sim-vplayer__tag { position: absolute; top: 8px; left: 8px; font-size: 10px; color: #fff; background: rgba(0,0,0,.45); padding: 2px 6px; border-radius: 4px; }
+  #sim-error { display: none; position: absolute; left: 8px; right: 8px; bottom: 90px; z-index: 70; background: #fff1f0; color: #a8071a; border: 1px solid #ffa39e; border-radius: 8px; padding: 8px; font: 11px/1.4 ui-monospace, Consolas, monospace; max-height: 40%; overflow: auto; white-space: pre-wrap; cursor: pointer; }
+
+  /* 控制台 */
+  .sim-side { width: 300px; background: #fff; border-radius: 14px; padding: 18px; box-shadow: 0 10px 30px rgba(0,0,0,.08); font-size: 13px; color: #333; flex: none; }
+  .sim-side h1 { font-size: 16px; margin: 0 0 4px; }
+  .sim-side .note { color: #8a6d00; background: #fffbe6; border: 1px solid #ffe58f; border-radius: 8px; padding: 8px 10px; line-height: 1.5; margin: 10px 0 14px; }
+  .sim-side h2 { font-size: 12px; color: #888; font-weight: 600; margin: 16px 0 8px; letter-spacing: .04em; }
+  .sim-side .row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .sim-side button, .sim-side select { border: 1px solid #d9d9d9; background: #fafafa; border-radius: 7px; padding: 6px 10px; font-size: 12px; cursor: pointer; font-family: inherit; }
+  .sim-side button:hover { border-color: #888; }
+  .sim-side button.on { background: #171a1d; color: #fff; border-color: #171a1d; }
+  #sim-route { font: 11px ui-monospace, Consolas, monospace; color: #666; word-break: break-all; margin-top: 6px; }
+</style>
+</head>
+<body>
+  <div class="sim-phone">
+    <div id="sim-nav">
+      <div class="sim-status"><span>9:41</span><span>●●● ⌁ ▮</span></div>
+      <div class="sim-navbar">
+        <button id="sim-back" aria-label="返回">‹</button>
+        <span id="sim-nav-title"></span>
+        <div id="sim-capsule" title="右上角菜单（转发/朋友圈）"><span>···</span><i></i><span>◉</span></div>
+      </div>
+    </div>
+    <div id="sim-viewport"><div id="sim-screen"></div></div>
+    <div id="sim-tabbar"></div>
+    <div id="sim-toast" class="sim-toast"></div>
+    <div id="sim-modal" class="sim-modal"></div>
+    <pre id="sim-error" title="点击关闭" onclick="this.style.display='none'"></pre>
+  </div>
+
+  <div class="sim-side">
+    <h1>哼两句 · 本地模拟器</h1>
+    <div class="note">只用于看界面和交互。录音、AI 分析、生成、歌曲、视频合成、分享、支付都是<b>本地模拟</b>，不连 hum2.cn，也不代表真实生成效果。示例歌曲是本地合成的旋律。</div>
+    <div id="sim-route"></div>
+
+    <h2>屏幕</h2>
+    <div class="row">
+      <button data-w="390" class="on">390 × 844</button>
+      <button data-w="375">375 × 667</button>
+    </div>
+
+    <h2>生成耗时（模拟）</h2>
+    <div class="row">
+      <button data-gen="12">12 秒</button>
+      <button data-gen="30" class="on">30 秒</button>
+      <button data-gen="90">90 秒</button>
+    </div>
+
+    <h2>创作额度（模拟）</h2>
+    <div class="row">
+      <button data-credit="trial">首次免费</button>
+      <button data-credit="3">剩 3 次</button>
+      <button data-credit="0">用完了</button>
+    </div>
+
+    <h2>直接打开页面</h2>
+    <div class="row">
+      <button data-go="/pages/index/index">首页</button>
+      <button data-go="generating">生成中</button>
+      <button data-go="/pages/detail/detail?jobId=job_demo&side=0">结果页</button>
+      <button data-go="/pages/mv/mv?jobId=job_demo&side=0&workId=w_job_demo_0">短视频</button>
+      <button data-go="/pages/share/share?jobId=job_demo&side=0&workId=w_job_demo_0">分享页</button>
+      <button data-go="/pages/works/works">作品</button>
+      <button data-go="/pages/mine/mine">额度</button>
+      <button data-go="/pages/detail/detail?jobId=job_demo&side=0&shareToken=sim_share_job_demo">好友视角</button>
+    </div>
+
+    <h2>数据</h2>
+    <div class="row">
+      <button id="reset">清空全部模拟数据并重启</button>
+    </div>
+  </div>
+
+<script src="/sim/wxml.js"></script>
+<script src="/sim/runtime.js"></script>
+<script>
+(function () {
+  const params = new URLSearchParams(location.search);
+  // ?shot=1：截图模式，只显示手机屏幕（去掉面板、边框和外边距），便于 1:1 走查
+  if (params.get('shot')) document.documentElement.classList.add('sim-shot');
+  const w = params.get('w') || localStorage.getItem('wxsim_w') || '390';
+  const setW = (v) => {
+    if (window.__simW && window.__simW !== v) { localStorage.setItem('wxsim_w', v); location.reload(); return; }
+    window.__simW = v;
+    document.documentElement.style.setProperty('--pw', v + 'px');
+    document.documentElement.style.setProperty('--ph', (v === '375' ? 667 : 844) + 'px');
+    document.querySelector('.sim-phone').classList.toggle('sim-phone--se', v === '375');
+    document.querySelectorAll('[data-w]').forEach((b) => b.classList.toggle('on', b.dataset.w === v));
+    localStorage.setItem('wxsim_w', v);
+  };
+  setW(w);
+  document.querySelectorAll('[data-w]').forEach((b) => (b.onclick = () => setW(b.dataset.w)));
+
+  const sim = window.__simBackend;
+  const s0 = sim.get(); sim.save(s0);
+  const markGen = () => document.querySelectorAll('[data-gen]').forEach((b) => b.classList.toggle('on', Number(b.dataset.gen) === sim.get().genSeconds));
+  const markCredit = () => {
+    const s = sim.get();
+    const k = s.trial ? 'trial' : String(s.remaining);
+    document.querySelectorAll('[data-credit]').forEach((b) => b.classList.toggle('on', b.dataset.credit === k));
+  };
+  markGen(); markCredit();
+  document.querySelectorAll('[data-gen]').forEach((b) => (b.onclick = () => { const s = sim.get(); s.genSeconds = Number(b.dataset.gen); sim.save(s); markGen(); }));
+  document.querySelectorAll('[data-credit]').forEach((b) => (b.onclick = () => {
+    const s = sim.get();
+    if (b.dataset.credit === 'trial') { s.trial = true; s.remaining = 0; } else { s.trial = false; s.remaining = Number(b.dataset.credit); }
+    sim.save(s); markCredit();
+  }));
+  setInterval(markCredit, 1500);
+
+  document.querySelectorAll('[data-go]').forEach((b) => (b.onclick = async () => {
+    let url = b.dataset.go;
+    if (url === 'generating') {
+      const s = sim.get();
+      const jobId = 'job_' + Date.now().toString(36);
+      s.jobs[jobId] = { createdAt: Date.now(), genSeconds: s.genSeconds };
+      sim.save(s);
+      url = '/pages/generating/generating?jobId=' + jobId;
+    }
+    const route = url.split('?')[0];
+    const tabs = ['/pages/index/index', '/pages/works/works', '/pages/mine/mine'];
+    if (tabs.includes(route)) await window.__simNav.tab(url);
+    else { await window.__simNav.tab('/pages/index/index'); await window.__simNav.push(url); }
+  }));
+
+  document.getElementById('reset').onclick = () => {
+    localStorage.removeItem('wxsim_storage_v1');
+    localStorage.removeItem('wxsim_backend_v1');
+    location.href = location.pathname;
+  };
+
+  const screen = document.getElementById('sim-screen');
+  const syncVh = () => document.documentElement.style.setProperty('--vh', (screen.clientHeight / 100) + 'px');
+  new ResizeObserver(syncVh).observe(screen);
+  syncVh();
+  window.__simBoot(params.get('page') || '');
+  // ?scroll=<px>：加载后把模拟屏滚到指定位置（截图长页面用）
+  if (params.get('scroll')) setTimeout(() => { const sc = document.querySelector('#sim-screen'); const y = Number(params.get('scroll')) || 0; if (sc) sc.scrollTop = y; if (sc) sc.querySelectorAll('.wx-scroll-y').forEach((el) => { el.scrollTop = y; }); }, 1800);
+})();
+</script>
+</body>
+</html>

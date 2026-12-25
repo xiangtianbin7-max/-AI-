@@ -1,5 +1,6 @@
-<view class="page metal-chassis-bg">
-  <!-- 唯一视觉基线：AI Studio 6cc617f / WorkstationHardware.tsx；仅替换业务状态和事件。 -->
+<view class="page metal-chassis-bg {{(compact || pendingJobId || pendingSubmission) ? 'page--compact' : ''}}">
+  <!-- 视觉基线：AI Studio 6cc617f / WorkstationHardware.tsx（金属机身、旋钮、红键）。
+       2026-12-25 体验升级：一眼看懂"按红键 → 点生成 → 听两首"，其余控件按步骤逐个点亮。 -->
   <view class="workstation">
     <view wx:if="{{pendingSubmission}}" class="resume-creation" bindtap="recoverSubmission" role="button">
       <text>上次创作还在确认</text><text>{{busy ? '查询中…' : '查询创作 ›'}}</text>
@@ -16,13 +17,12 @@
       </view>
       <view class="machine-free">{{creditLabel}}</view>
       <view class="machine-perks">
-        <view class="machine-source">✨ 灵感原声</view>
-        <view class="machine-music" bindtap="goWorks">♫</view>
+        <view class="machine-music" bindtap="goWorks" role="button" aria-label="我的作品">♫</view>
       </view>
     </view>
 
     <!-- OLED / CRT 信息屏 -->
-    <view class="oled crt-screen">
+    <view class="oled crt-screen {{recording ? 'oled--rec' : ''}}">
       <view class="oled__scan crt-scanlines"></view>
       <view class="oled__top">
         <view class="oled__rec">
@@ -33,20 +33,45 @@
         <text class="oled__ai">● {{analyzing ? 'AI LISTENING' : aiState}}</text>
       </view>
 
+      <!-- 三步引导：当前步骤点亮，完成的步骤打勾 -->
+      <view class="steps">
+        <view class="steps__item {{hasTake || busy ? 'is-done' : 'is-now'}}">
+          <text class="steps__no">{{hasTake || busy ? '✓' : '1'}}</text><text>按住红键录音</text>
+        </view>
+        <view class="steps__line {{hasTake || busy ? 'is-done' : ''}}"></view>
+        <view class="steps__item {{busy ? 'is-done' : (hasTake ? 'is-now' : '')}}">
+          <text class="steps__no">{{busy ? '✓' : '2'}}</text><text>点「生成」</text>
+        </view>
+        <view class="steps__line {{busy ? 'is-done' : ''}}"></view>
+        <view class="steps__item {{busy ? 'is-now' : ''}}">
+          <text class="steps__no">3</text><text>听两首歌</text>
+        </view>
+      </view>
+
       <!-- 视觉化信号窗：只做状态反馈，不伪造专业测量值 -->
       <view class="signal {{recording ? 'signal--active' : ''}} {{playing ? 'signal--play' : ''}}">
         <view wx:for="{{idleWave}}" wx:key="index" class="signal__bar" style="height: {{item}}rpx"></view>
         <view class="signal__cursor"><view class="signal__cursor-dot"></view></view>
       </view>
 
-      <view class="oled__message pixel-green-glow">{{!recording && !hasTake && !busy && !analyzing && !tip && screenHint === '随便录点什么' ? idleHint : screenHint}}</view>
-      <view wx:if="{{!recording && !hasTake && !busy && !analyzing}}" class="oled__start">按住下方红键录音 · 推荐 8–15 秒</view>
+      <!-- 主提示：空闲时固定告诉用户做什么；录音/录好/出错时显示真实状态 -->
+      <view class="oled__message pixel-green-glow">{{headline}}</view>
+      <!-- AI 推荐理由 / 出错原因：放在屏幕里，不再落到首屏以下看不见 -->
+      <view wx:if="{{tip}}" class="oled__tip" role="alert">{{tip}}</view>
+      <view class="oled__start">{{subline}}</view>
 
       <view class="oled__bottom">
         <view class="oled__selection">
-          <text>{{styles[styleIndex].name}}</text>
+          <text>{{styles[styleIndex].name}} · {{moods[moodIndex].name}}</text>
           <text class="oled__time">{{timeText}}</text>
         </view>
+        <!-- 录音时长刻度：5 秒起可用，8–15 秒最佳 -->
+        <view class="rec-meter {{recording || hasTake ? 'rec-meter--on' : ''}}">
+          <view class="rec-meter__fill" style="width: {{captureProgress}}%"></view>
+          <view class="rec-meter__mark rec-meter__mark--min"></view>
+          <view class="rec-meter__zone"></view>
+        </view>
+        <view class="rec-meter__legend"><text>5 秒可用</text><text>8–15 秒最佳</text><text>30 秒</text></view>
       </view>
     </view>
 
@@ -65,8 +90,9 @@
 
     <!-- 原设计统一硬件盒：三旋钮与下方三列按键严格同列。 -->
     <view class="hardware-panel">
+    <view class="knob-caption"><text>AI 录完会自动调好 · 也可以点旋钮自己换</text></view>
     <view class="control-panel">
-      <view class="knob-cell metal-tile-bg" bindtap="rotateStyle">
+      <view class="knob-cell metal-tile-bg {{analyzing ? 'knob-cell--ai' : ''}}" bindtap="rotateStyle">
         <view class="knob-well">
           <view class="knob-dots">
             <view wx:for="{{12}}" wx:key="*this" class="knob-dot knob-dot--{{index}}"></view>
@@ -76,10 +102,10 @@
           </view>
         </view>
         <view class="knob-label">{{styles[styleIndex].name}}</view>
-        <view class="knob-en">{{styles[styleIndex].enName}}</view>
+        <view class="knob-en">曲风 · {{styles[styleIndex].enName}}</view>
       </view>
 
-      <view class="knob-cell metal-tile-bg" bindtap="rotateMood">
+      <view class="knob-cell metal-tile-bg {{analyzing ? 'knob-cell--ai' : ''}}" bindtap="rotateMood">
         <view class="knob-well">
           <view class="knob-dots">
             <view wx:for="{{12}}" wx:key="*this" class="knob-dot knob-dot--{{index}}"></view>
@@ -89,10 +115,10 @@
           </view>
         </view>
         <view class="knob-label">{{moods[moodIndex].name}}</view>
-        <view class="knob-en">{{moods[moodIndex].enName}}</view>
+        <view class="knob-en">情绪 · {{moods[moodIndex].enName}}</view>
       </view>
 
-      <view class="knob-cell metal-tile-bg" bindtap="rotateTrack">
+      <view class="knob-cell metal-tile-bg {{analyzing ? 'knob-cell--ai' : ''}}" bindtap="rotateTrack">
         <view class="knob-well">
           <view class="knob-dots">
             <view wx:for="{{12}}" wx:key="*this" class="knob-dot knob-dot--{{index}}"></view>
@@ -102,13 +128,13 @@
           </view>
         </view>
         <view class="knob-label">{{tracks[trackIndex].name}}</view>
-        <view class="knob-en">{{tracks[trackIndex].enName}}</view>
+        <view class="knob-en">配器 · {{tracks[trackIndex].enName}}</view>
       </view>
     </view>
 
-    <!-- 物理控制区 -->
+    <!-- 物理控制区：录音前只有红键是亮的；录好后「生成」亮起 -->
     <view class="hardware-actions">
-      <view class="action-cell metal-tile-bg" bindtap="togglePlay">
+      <view class="action-cell metal-tile-bg {{hasTake ? '' : 'is-sleep'}}" bindtap="togglePlay">
         <view class="metal-button tactile-key-raised">
           <view class="{{playing ? 'icon-pause' : 'icon-play'}}"></view>
         </view>
@@ -117,31 +143,38 @@
       </view>
 
       <view class="action-cell action-cell--rec metal-tile-bg">
-        <view
-          class="record-key {{recording ? 'record-key--on' : ''}}"
-          bindtouchstart="startRecord"
-          bindtouchend="stopRecord"
-          bindtouchcancel="stopRecord"
-          hover-class="record-key--pressed"
-          hover-start-time="0"
-          hover-stay-time="0"
-        >
-          <view wx:if="{{recording}}" class="record-stop"></view>
-          <view wx:else class="record-mic"><view class="record-mic__body"></view><view class="record-mic__stand"></view></view>
+        <view class="record-zone">
+          <view wx:if="{{!recording && !hasTake && !busy}}" class="record-halo"></view>
+          <view wx:if="{{!recording && !hasTake && !busy}}" class="record-halo record-halo--late"></view>
+          <view wx:if="{{recording}}" class="record-ring"></view>
+          <view
+            class="record-key {{recording ? 'record-key--on' : ''}}"
+            bindtouchstart="onRecTouchStart"
+            bindtouchend="onRecTouchEnd"
+            bindtouchcancel="onRecTouchEnd"
+            hover-class="record-key--pressed"
+            hover-start-time="0"
+            hover-stay-time="0"
+            role="button"
+            aria-label="{{recording ? '结束录音' : '按住录音'}}"
+          >
+            <view wx:if="{{recording}}" class="record-stop"></view>
+            <view wx:else class="record-mic"><view class="record-mic__body"></view><view class="record-mic__stand"></view></view>
+          </view>
         </view>
-        <text class="action-label">{{recording ? '松开结束' : '按住录音'}}</text>
-        <text class="action-en action-en--rec">REC / HOLD</text>
+        <text class="action-label action-label--rec">{{recording ? (tapMode ? '点一下结束' : '松开结束') : (hasTake ? '按住重录' : '按住录音')}}</text>
+        <text class="action-en action-en--rec">{{recording ? recSecondsText : 'REC / HOLD'}}</text>
       </view>
 
       <view class="action-stack">
-        <view class="stack-action metal-tile-bg {{busy ? 'stack-action--muted' : ''}}" bindtap="submit" hover-class="stack-action--pressed" hover-start-time="0" hover-stay-time="0">
+        <view class="stack-action metal-tile-bg {{busy ? 'stack-action--muted' : ''}} {{hasTake && !busy && !analyzing ? 'stack-action--cta' : ''}} {{hasTake || busy ? '' : 'is-sleep'}}" bindtap="submit" hover-class="stack-action--pressed" hover-start-time="0" hover-stay-time="0">
           <view class="stack-icon stack-icon--synth raised-metal-key">✦</view>
           <view>
-            <view class="stack-label">{{busy ? '处理中' : '生成'}}</view>
+            <view class="stack-label">{{busy ? '提交中' : (analyzing ? 'AI 在听' : '生成')}}</view>
             <view class="stack-en">SYNTH</view>
           </view>
         </view>
-        <view class="stack-action metal-tile-bg" bindtap="retake" hover-class="stack-action--pressed" hover-start-time="0" hover-stay-time="0">
+        <view class="stack-action metal-tile-bg {{hasTake ? '' : 'is-sleep'}}" bindtap="retake" hover-class="stack-action--pressed" hover-start-time="0" hover-stay-time="0">
           <view class="stack-icon raised-metal-key">↶</view>
           <view>
             <view class="stack-label">重录</view>
@@ -152,8 +185,4 @@
     </view>
     </view>
   </view>
-
-  <!-- 首次用户不需要学参数：AI先帮转；熟练后可直接转三个旋钮 -->
-  <!-- 错误/建议进入原屏幕提示，不在原设计下方增添一块重设计说明区。 -->
-  <view wx:if="{{tip}}" class="tip" role="alert">{{tip}}</view>
 </view>

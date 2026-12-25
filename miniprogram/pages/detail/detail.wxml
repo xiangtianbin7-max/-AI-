@@ -1,94 +1,152 @@
-<view class="page">
-  <view wx:if="{{error}}" class="empty">{{error}}</view>
-  <view wx:elif="{{loading}}" class="empty">正在准备你的歌曲…</view>
+<view class="page {{compact ? 'page--compact' : ''}}">
+  <!-- 氛围背景：封面放大模糊；没有封面时用这首歌的专属配色 -->
+  <view class="bg" style="background: {{bgGrad}}">
+    <image wx:if="{{coverSrc}}" class="bg__img" src="{{coverSrc}}" mode="aspectFill" binderror="onCoverError" />
+    <view class="bg__shade"></view>
+  </view>
 
-  <block wx:else>
-    <view wx:if="{{sharedReadOnly}}" class="friend-intro">
-      <image class="friend-intro__cover" src="{{shareCoverUrl}}" mode="aspectFill" binderror="onShareCoverError" />
-      <view class="friend-intro__copy"><view class="friend-intro__title">朋友送你一首歌</view><view class="friend-intro__sub">{{title}} · 点击下方试听</view></view>
-      <view class="friend-intro__play" bindtap="togglePlay">{{playing ? '暂停' : '▶ 试听'}}</view>
+  <view class="wrap">
+    <view wx:if="{{error}}" class="empty">
+      <view class="empty__icon">!</view>
+      <view>{{error}}</view>
+      <view class="empty__btn" bindtap="goRecord">回到首页</view>
     </view>
-    <view wx:if="{{songCount > 1}}" class="side-selection">
-      <view class="side-selection__hint">一次创作 · 两首专属歌曲，点选试听</view>
-      <view class="side-picker">
-        <view wx:for="{{songs}}" wx:key="taskId" class="side-pill {{songIndex === index ? 'side-pill--on' : ''}}" data-index="{{index}}" bindtap="selectSide">
-          <text class="side-pill__letter">{{index === 0 ? 'A 面' : 'B 面'}}</text>
-          <text class="side-pill__title">{{item.title || (index === 0 ? '第一首专属歌' : '第二首专属歌')}}</text>
-          <text class="side-pill__state">{{songIndex === index && playing ? '● 正在播放' : '点击试听'}}</text>
-        </view>
+    <view wx:elif="{{loading}}" class="empty">
+      <view class="empty__spinner"></view>
+      <view>正在准备你的歌曲…</view>
+    </view>
+
+    <block wx:else>
+      <!-- 好友打开：先告诉 TA 这是什么 -->
+      <view wx:if="{{sharedReadOnly}}" class="friend-tag">
+        <view class="ic ic-sparkles-w friend-tag__ic"></view>
+        <text>朋友哼了两句，AI 写成了这首歌</text>
       </view>
-    </view>
 
-    <view class="status-row">
-      <view class="status-copy">
-        <view class="status-main"><text class="status-dot"></text>{{playing ? 'PLAYING' : 'PAUSED · READY'}}</view>
-        <view class="status-song">{{styleName}} · {{inputDescription}}</view>
-      </view>
-      <view class="stage-indicators">
-        <view class="indicator indicator--on"><text>◉</text><text>磁带转动</text></view>
-        
-      </view>
-    </view>
-
-    <view class="media-stage">
-      <view class="cassette-art" bindtap="togglePlay" role="button" aria-label="{{playing ? '暂停播放' : '播放歌曲'}}">
-        <image class="cassette-art__background" src="/assets/cassette-reference.jpg" mode="scaleToFill" />
-        <view class="cassette-art__reel cassette-art__reel--left {{playing ? 'cassette-art__reel--playing' : ''}}"><image class="cassette-art__reel-image cassette-art__reel-image--left" src="/assets/cassette-reference.jpg" mode="widthFix" /></view>
-        <view class="cassette-art__reel cassette-art__reel--right {{playing ? 'cassette-art__reel--playing' : ''}}"><image class="cassette-art__reel-image cassette-art__reel-image--right" src="/assets/cassette-reference.jpg" mode="widthFix" /></view>
-        <view class="cassette-art__clock">{{currentTimeText}}</view>
-      </view>
-    </view>
-
-    <view class="song-head">
-      <view class="song-pill">♪ {{styleName}} · {{inputDescription}}</view>
-      <view class="song-title">《{{title}}》</view>
-      <view class="song-date">创作于 {{createdText}}</view>
-      <ai-badge short="{{true}}" />
-    </view>
-
-    <view class="player-card">
-      <view wx:if="{{moreOpen}}" class="version-switch">
-        <view class="version {{variant === 'short' ? 'version--on' : ''}}" data-v="short" bindtap="switchVariant">
-          <text class="version-dot version-dot--pink"></text>
-          <text>高光片段 [{{highlightDurationText}}]</text>
-        </view>
-        <view class="version {{variant === 'full' ? 'version--on' : ''}}" data-v="full" bindtap="switchVariant">
-          <text class="version-dot version-dot--green"></text>
-          <text>播放完整版 [{{durationText}}]</text>
+      <!-- A / B 两首：分段切换，正在播的那首有跳动音柱 -->
+      <view wx:if="{{songCount > 1}}" class="ab">
+        <view wx:for="{{songs}}" wx:key="workId" class="ab__seg {{songIndex === index ? 'ab__seg--on' : ''}}" data-index="{{index}}" bindtap="selectSide" role="button" aria-label="{{index === 0 ? 'A 面' : 'B 面'}}">
+          <text class="ab__letter">{{index === 0 ? 'A' : 'B'}}</text>
+          <text class="ab__title">{{item.title || (index === 0 ? '第一首' : '第二首')}}</text>
+          <view wx:if="{{songIndex === index && playing}}" class="eq"><view class="eq__bar"></view><view class="eq__bar"></view><view class="eq__bar"></view></view>
         </view>
       </view>
 
-      <view class="time-row">
-        <text>{{currentTimeText}}</text>
-        <text class="time-mode">{{variant === 'short' ? '副歌高潮' : '完整歌曲'}} <text class="time-total">{{variant === 'short' ? highlightDurationText : durationText}}</text></text>
+      <!-- 磁带：点击播放/暂停，转盘与计时跟随真实音频 -->
+      <view class="deck">
+        <view class="cassette-art" bindtap="togglePlay" role="button" aria-label="{{playing ? '暂停播放' : '播放歌曲'}}">
+          <image class="cassette-art__background" src="/assets/cassette-reference.jpg" mode="scaleToFill" />
+          <view class="cassette-art__reel cassette-art__reel--left {{playing ? 'cassette-art__reel--playing' : ''}}"><image class="cassette-art__reel-image cassette-art__reel-image--left" src="/assets/cassette-reference.jpg" mode="widthFix" /></view>
+          <view class="cassette-art__reel cassette-art__reel--right {{playing ? 'cassette-art__reel--playing' : ''}}"><image class="cassette-art__reel-image cassette-art__reel-image--right" src="/assets/cassette-reference.jpg" mode="widthFix" /></view>
+          <view class="cassette-art__clock">{{currentTimeText}}</view>
+          <view wx:if="{{!playing && currentTimeSec < 0.5}}" class="cassette-art__hint"><view class="ic ic-play-w cassette-art__hint-ic"></view>点击播放</view>
+        </view>
       </view>
-      <slider class="timeline" min="0" max="{{activeDurationSec}}" value="{{currentTimeSec}}" step="0.5" block-size="14" activeColor="#1A1A1A" backgroundColor="#E0DED7" bindchange="seekAudio" />
 
-      <view class="player-actions">
-        <view class="action-round action-round--like {{starred ? 'action-round--liked' : ''}}" bindtap="toggleStar">♥</view>
-        <view class="master-play" bindtap="togglePlay">{{playing ? 'Ⅱ' : '▶'}}</view>
-        <view class="action-round" bindtap="restartAudio">↻</view>
+      <!-- 歌名行：封面 + 歌名 + 收藏 -->
+      <view class="info">
+        <cover-art src="{{coverSrc}}" title="{{title}}" seed="{{coverSeed}}" size="{{108}}" radius="{{16}}" />
+        <view class="info__text">
+          <view class="info__title">{{title}}</view>
+          <view class="info__meta">
+            <text>{{styleName}}</text><text class="info__dot">·</text><text>{{durationText}}</text><ai-badge short="{{true}}" dark="{{true}}" />
+          </view>
+        </view>
+        <view wx:if="{{!sharedReadOnly}}" class="info__like" bindtap="toggleStar" role="button" aria-label="{{starred ? '取消收藏' : '收藏'}}">
+          <view class="ic {{starred ? 'ic-heart-fill-r' : 'ic-heart-w'}} info__like-ic"></view>
+        </view>
       </view>
-    </view>
 
-    <view class="share-tools">
-      <button wx:if="{{sharedReadOnly}}" open-type="share" class="share-button">继续分享</button>
-      <view wx:else class="share-button" bindtap="goShare">分享这首歌</view>
-    </view>
-    <view class="more-toggle" bindtap="toggleMore" role="button">{{moreOpen ? '收起更多玩法' : '更多玩法：高光、歌词和保存'}} {{moreOpen ? '⌃' : '⌄'}}</view>
-
-    <view wx:if="{{moreOpen}}" class="lyrics-card">
-      <view class="lyrics-tabs"><text class="lyrics-tab lyrics-tab--on">AI 专属歌词</text><text class="lyrics-tab">创作理念与背景</text></view>
-      <view wx:if="{{lyricLines.length}}" class="lyrics-body">
-        <view wx:for="{{lyricLines}}" wx:key="*this" class="lyric-line">{{item}}</view>
+      <!-- 跟唱歌词：当前句大字，下一句淡出 -->
+      <view class="lyric {{playing ? 'lyric--on' : ''}} {{inChorus ? 'lyric--chorus' : ''}}">
+        <view class="lyric__now">{{liveLyric}}</view>
+        <view class="lyric__next">{{liveLyricNext}}</view>
       </view>
-      <view wx:else class="lyrics-empty">这首歌暂时没有歌词</view>
-    </view>
 
-    <view wx:if="{{moreOpen}}" class="share-tools">
-      <view class="share-button share-button--light" bindtap="saveAudio">保存音频</view>
-      <view class="share-button share-button--light" bindtap="goRecord">再录一个</view>
-    </view>
-    <image wx:if="{{shareCoverUrl}}" src="{{shareCoverUrl}}" binderror="onShareCoverError" style="position:fixed;left:-9999px;width:1px;height:1px" />
-  </block>
+      <!-- 进度：红色段＝高潮在整首歌里的位置，点一下直接跳过去 -->
+      <view class="progress">
+        <view wx:if="{{chorusWidth > 0}}" class="chorus" bindtap="jumpToClimax">
+          <view class="chorus__band {{inChorus ? 'chorus__band--on' : ''}}" style="left: {{chorusLeft}}%; width: {{chorusWidth}}%"></view>
+        </view>
+        <slider class="timeline" min="0" max="{{activeDurationSec}}" value="{{currentTimeSec}}" step="0.5" block-size="12" block-color="#FFFFFF" activeColor="#FFFFFF" backgroundColor="rgba(255,255,255,0.18)" bindchange="seekAudio" />
+        <view class="time-row">
+          <text>{{currentTimeText}}</text>
+          <text wx:if="{{chorusWidth > 0 && chorusLeft > 12 && chorusLeft < 78}}" class="time-row__chorus" style="left: {{chorusLeft}}%">⚡ 高潮</text>
+          <text>{{variant === 'short' ? '高潮片段 ' + highlightDurationText : durationText}}</text>
+        </view>
+      </view>
+
+      <view class="transport">
+        <view class="tbtn" bindtap="restartAudio" role="button" aria-label="从头播放">
+          <view class="ic ic-restart-w tbtn__ic"></view>
+          <text class="tbtn__t">从头</text>
+        </view>
+        <view class="play {{playing ? 'play--on' : ''}}" bindtap="togglePlay" role="button" aria-label="{{playing ? '暂停' : '播放'}}">
+          <view class="ic {{playing ? 'ic-pause-k' : 'ic-play-k'}} play__ic {{playing ? '' : 'play__ic--nudge'}}"></view>
+        </view>
+        <view class="tbtn {{inChorus ? 'tbtn--hot' : ''}}" bindtap="jumpToClimax" role="button" aria-label="跳到高潮">
+          <view class="ic {{inChorus ? 'ic-zap-fill-y' : 'ic-zap-w'}} tbtn__ic"></view>
+          <text class="tbtn__t">跳到高潮</text>
+        </view>
+      </view>
+
+      <!-- 主操作：发给好友 + 做成短视频 -->
+      <block wx:if="{{!sharedReadOnly}}">
+        <view class="dock">
+          <button class="dock__btn dock__btn--wechat" open-type="share" hover-class="dock__btn--pressed">
+            <view class="dock__ic"><view class="ic ic-wechat-w"></view></view>
+            <view class="dock__txt">
+              <view class="dock__t">发给好友</view>
+              <view class="dock__d">点开就能听整首</view>
+            </view>
+          </button>
+          <view class="dock__btn dock__btn--mv" bindtap="goMv" hover-class="dock__btn--pressed" role="button">
+            <view class="dock__ic"><view class="ic ic-clapper-w"></view></view>
+            <view class="dock__txt">
+              <view class="dock__t">做成短视频</view>
+              <view class="dock__d">{{prePickedCount ? '已选好 ' + prePickedCount + ' 张照片' : '相册照片 + 高潮'}}</view>
+            </view>
+          </view>
+        </view>
+        <view class="more">
+          <view class="more__item" bindtap="showTimelineHelp" role="button"><view class="more__ic"><view class="ic ic-moments-w"></view></view><text>朋友圈</text></view>
+          <view class="more__item" data-focus="rename" bindtap="goShare" role="button"><view class="more__ic"><view class="ic ic-pencil-w"></view></view><text>改歌名</text></view>
+          <view class="more__item" data-focus="poster" bindtap="goShare" role="button"><view class="more__ic"><view class="ic ic-image-w"></view></view><text>海报</text></view>
+          <view class="more__item" data-focus="download" bindtap="goShare" role="button"><view class="more__ic"><view class="ic ic-download-w"></view></view><text>下载</text></view>
+        </view>
+      </block>
+      <view wx:else class="friend-cta">
+        <view class="friend-cta__btn" bindtap="goRecord" hover-class="dock__btn--pressed" role="button">
+          <view class="ic ic-mic-w"></view>
+          <text>我也哼两句，做一首我的歌</text>
+        </view>
+        <view class="friend-cta__d">随便哼一段，AI 帮你写成两首完整的歌</view>
+        <button class="friend-cta__share" open-type="share">转发给更多朋友</button>
+      </view>
+
+      <!-- 歌词：默认收起，展开后高亮当前句 -->
+      <view wx:if="{{lyricLines.length}}" class="glass lyrics">
+        <view class="lyrics__head" bindtap="toggleLyrics" role="button">
+          <view class="lyrics__t"><view class="ic ic-lyrics-w lyrics__ic"></view>歌词</view>
+          <text class="lyrics__more">{{lyricsOpen ? '收起' : '展开全部'}}</text>
+        </view>
+        <view wx:if="{{lyricsOpen}}" class="lyrics__body">
+          <view wx:for="{{lyricLines}}" wx:key="index" class="lyrics__line {{item === liveLyric && playing ? 'lyrics__line--on' : ''}}">{{item}}</view>
+        </view>
+        <view wx:else class="lyrics__peek">{{lyricLines[0]}}{{lyricLines[1] ? ' / ' + lyricLines[1] : ''}}</view>
+      </view>
+
+      <!-- 再录一首：在听完最开心的时候，告诉用户还剩几次 -->
+      <view wx:if="{{!sharedReadOnly}}" class="glass again" bindtap="goRecord" role="button">
+        <view class="again__body">
+          <view class="again__t">再哼一段，写一首新歌</view>
+          <view class="again__d">{{creditHint || '换个心情、换段旋律，就是另一首歌'}}</view>
+        </view>
+        <view class="again__btn"><text class="again__dot"></text>去录音</view>
+      </view>
+      <view wx:if="{{!sharedReadOnly && noCredits}}" class="credit-link" bindtap="goCredits" role="button">创作额度用完了 · 查看创作额度 ›</view>
+
+      <image wx:if="{{shareCoverUrl}}" src="{{shareCoverUrl}}" binderror="onShareCoverError" style="position:fixed;left:-9999px;width:1px;height:1px" />
+    </block>
+  </view>
 </view>

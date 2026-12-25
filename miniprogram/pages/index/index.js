@@ -12,12 +12,17 @@ const MAX_SEC = 30;
 const MIN_SEC = 5;
 const IDEAL_MIN_SEC = 8;
 const IDEAL_MAX_SEC = 15;
+// 按下不到这个时长就松开，视为"点按"：保持录音，再点一下结束。
+// 解决"不知道要按住"的新用户一点就松、录音只有零点几秒的问题。
+const TAP_MS = 450;
+
+const IDLE_HEADLINE = '按住红键，哼两句';
 const IDLE_HINTS = [
-  '想到“这句必须做成歌”，按住红键试一试',
-  '哼两句调子、说句情话，AI 自动谱曲',
+  '哼一段调子、说句心里话，AI 帮你谱成歌',
   '录下窗外的雨声、猫咪呼噜，还你一首专属歌',
-  '无论跑调，还是随口唠嗑，都是独一无二的旋律',
+  '跑调也没关系，随口唠嗑也能变成旋律',
   '旅行到了海边，把这里的声音留下来',
+  '想到“这句必须做成歌”，就按住红键试一试',
 ];
 
 // 与网页端 WorkstationHardware 使用同一套产品语言：曲风 / 情绪 / 配器。
@@ -63,11 +68,33 @@ function indexOfId(list, id, fallback) {
   return i >= 0 ? i : fallback;
 }
 
+function recordingHint(s) {
+  if (s >= IDEAL_MIN_SEC && s <= IDEAL_MAX_SEC) return '✓ 已经够用了 · 可随时结束';
+  if (s > IDEAL_MAX_SEC) return '✓ 采样很充分 · 也可以继续';
+  if (s >= MIN_SEC) return '可以用了 · 再多一点更好听';
+  return '正在听… 至少 ' + MIN_SEC + ' 秒';
+}
+
+const READY_SUBLINE = '点右侧「生成」，AI 会写成两首歌';
+
+/** 可用窗口高度换算成 rpx；矮屏用紧凑布局，避免红键掉到首屏以下。 */
+function isCompactScreen() {
+  try {
+    const info = typeof wx.getWindowInfo === 'function' ? wx.getWindowInfo() : wx.getSystemInfoSync();
+    if (!info || !info.windowWidth || !info.windowHeight) return false;
+    return (info.windowHeight * 750) / info.windowWidth < 1240;
+  } catch (e) {
+    return false;
+  }
+}
+
 Page({
   data: {
     recording: false,
+    tapMode: false,
     seconds: 0,
     timeText: '00:00:00',
+    recSecondsText: '0 秒',
     clockText: '',
     creditLabel: '',
     captureProgress: 0,
@@ -97,35 +124,51 @@ Page({
     trackAngle: angle(0, TRACK_PRESETS.length),
 
     playing: false,
-    screenHint: '随便录点什么',
-    idleHint: IDLE_HINTS[0],
+    headline: IDLE_HEADLINE,
+    subline: IDLE_HINTS[0],
     pendingJobId: '',
     pendingSubmission: false,
     tip: '',
     maxSec: MAX_SEC,
+    // 矮屏（如 iPhone SE / 8，可用高度 < 1240rpx）收紧布局，保证红键在首屏可见
+    compact: false,
   },
 
   onLoad() {
+    this.setData({ compact: isCompactScreen() });
     this._updateClock();
     this._analysisSeq = 0;
+    this._holding = false;
     this.recorder = wx.getRecorderManager();
     this.recorder.onStart(() => {
+      this._startPending = false;
+      // 手指已经离开（点按，或首次授权弹窗打断了按住）→ 进入点按模式，再点一下结束。
+      const tapMode = !this._holding;
       this.setData({
         recording: true,
+        tapMode,
         seconds: 0,
         timeText: '00:00:00',
+        recSecondsText: '0 秒',
         captureProgress: 0,
         tip: '',
-        screenHint: '正在拾取声音…',
+        headline: recordingHint(0),
+        subline: tapMode ? '点按模式 · 再点一下红键结束' : '松开红键就结束录音',
         aiState: 'REC',
       });
+      try { wx.vibrateShort && wx.vibrateShort({ type: 'medium' }); } catch (e) { /* 震动不可用不影响录音 */ }
       this._tick();
     });
     this.recorder.onStop((res) => this._onStop(res));
     this.recorder.onError((err) => {
+      this._startPending = false;
+      this._clearTick();
       this.setData({
         recording: false,
+        tapMode: false,
         aiState: 'AI READY',
+        headline: '录音没有开始',
+        subline: '请确认麦克风未被其他应用占用，再按住红键试一次',
         tip: '录音失败：' + ((err && err.errMsg) || '未知错误'),
       });
     });
@@ -133,13 +176,17 @@ Page({
 
   onShow() {
     const pending = pendingCreation.get();
-    this.setData({ pendingJobId: app.globalData.pendingJobId || (pending && pending.jobId) || '', pendingSubmission: !!pendingSubmission.get() });
+    const hasPendingSubmission = !!pendingSubmission.get();
+    this.setData({ pendingJobId: app.globalData.pendingJobId || (pending && pending.jobId) || '', pendingSubmission: hasPendingSubmission });
+    if (hasPendingSubmission && !this.data.busy && !this.data.recording) {
+      this.setData({ headline: '上次创作待确认', subline: '点上方「查询创作」，避免重复扣次' });
+    }
     this._clearHints();
     this._hintTimer = setInterval(() => {
-      // Keep every existing business/error message intact; only the idle copy rotates.
-      if (this.data.recording || this.data.hasTake || this.data.busy || this.data.analyzing || this.data.tip) return;
+      // 只在完全空闲时轮换灵感提示；任何业务/错误信息都不被覆盖。
+      if (this.data.recording || this.data.hasTake || this.data.busy || this.data.analyzing || this.data.tip || this.data.pendingSubmission) return;
       this._hintIndex = ((this._hintIndex || 0) + 1) % IDLE_HINTS.length;
-      this.setData({ idleHint: IDLE_HINTS[this._hintIndex] });
+      this.setData({ headline: IDLE_HEADLINE, subline: IDLE_HINTS[this._hintIndex] });
     }, 4000);
     this._updateClock();
     this._clearClock();
@@ -148,7 +195,7 @@ Page({
       if (!r.ok) return;
       const a = r.data && (r.data.account || r.data);
       if (!a) return;
-      this.setData({ creditLabel: a.trialAvailable ? '首次免费' : '余量:' + (Number(a.remaining) || 0) + '首' });
+      this.setData({ creditLabel: a.trialAvailable ? '首次免费' : '余量:' + (Number(a.remaining) || 0) + '次' });
     });
   },
 
@@ -156,6 +203,8 @@ Page({
     this._clearHints();
     this._clearClock();
     if (this.audioCtx) this.audioCtx.stop();
+    // 切到别的页面时不能让录音继续在后台跑。
+    if (this.data.recording) this.stopRecord();
   },
 
   _updateClock() {
@@ -183,17 +232,17 @@ Page({
     if (this.data.busy) return;
     const pending = pendingSubmission.get();
     if (!pending) { this.setData({ pendingSubmission: false }); return; }
-    this.setData({ busy: true, tip: '', screenHint: '正在查询上次创作…' });
+    this.setData({ busy: true, tip: '', headline: '正在查询上次创作…', subline: '请稍候' });
     if (!session.getToken() || !session.getUserId()) await api.ensureSession();
     if (session.getUserId() !== pending.userId) {
-      this.setData({ busy: false, tip: '请使用发起创作时的微信账号查询。', screenHint: '暂时无法查询' });
+      this.setData({ busy: false, tip: '请使用发起创作时的微信账号查询。', headline: '暂时无法查询', subline: '' });
       return;
     }
     let r;
     try { r = await api.recoverGeneration(pending.key); }
     catch (e) { r = { ok: false }; }
     if (session.getUserId() !== pending.userId) {
-      this.setData({ busy: false, tip: '登录账号已变化，请使用原账号查询。', screenHint: '暂时无法查询' });
+      this.setData({ busy: false, tip: '登录账号已变化，请使用原账号查询。', headline: '暂时无法查询', subline: '' });
       return;
     }
     if (r.ok && r.data && r.data.status === 'found' && r.data.jobId) {
@@ -201,14 +250,14 @@ Page({
       pendingCreation.remember(jobId);
       app.globalData.pendingJobId = jobId;
       pendingSubmission.clear(pending.key);
-      this.setData({ busy: false, pendingSubmission: !!pendingSubmission.get(), pendingJobId: jobId, tip: '' });
+      this.setData({ busy: false, pendingSubmission: !!pendingSubmission.get(), pendingJobId: jobId, tip: '', headline: IDLE_HEADLINE, subline: IDLE_HINTS[0] });
       wx.navigateTo({ url: '/pages/generating/generating?jobId=' + encodeURIComponent(jobId) });
       return;
     }
     const tip = r.ok && r.data && r.data.status === 'pending'
       ? '上次创作仍在确认中，请稍后再查询。'
       : '暂时无法确认上次创作，请稍后再查，也可到作品库查看。';
-    this.setData({ busy: false, tip, screenHint: '上次创作待确认' });
+    this.setData({ busy: false, tip, headline: '上次创作待确认', subline: '稍后再点上方「查询创作」' });
   },
 
   goWorks() {
@@ -242,18 +291,18 @@ Page({
 
   togglePlay() {
     if (!this.data.tempFilePath) {
-      wx.showToast({ title: '先录一个声音', icon: 'none' });
+      wx.showToast({ title: '先按住红键录一段', icon: 'none' });
       return;
     }
     const ctx = this._audioCtx();
     if (this.data.playing) {
       ctx.pause();
-      this.setData({ playing: false, screenHint: '试听已暂停' });
+      this.setData({ playing: false, subline: '试听已暂停' });
       return;
     }
     ctx.src = this.data.tempFilePath;
     audioUtil.play(ctx);
-    this.setData({ playing: true, screenHint: '正在回放刚才的声音' });
+    this.setData({ playing: true, subline: '正在回放刚才的声音' });
   },
 
   _tick() {
@@ -261,19 +310,20 @@ Page({
     this.timer = setInterval(() => {
       const s = this.data.seconds + 1;
       if (s >= MAX_SEC) {
-        this.setData({ seconds: MAX_SEC, timeText: timeText(MAX_SEC), captureProgress: 100, screenHint: '采样很充分，正在自动收尾' });
+        this.setData({ seconds: MAX_SEC, timeText: timeText(MAX_SEC), recSecondsText: MAX_SEC + ' 秒', captureProgress: 100, headline: '采样很充分，正在自动收尾' });
         this.stopRecord();
         return;
       }
-      let hint = '正在拾取声音…';
-      if (s >= IDEAL_MIN_SEC && s <= IDEAL_MAX_SEC) {
-        hint = '✓ 已经够用了 · 可随时松开';
-      } else if (s > IDEAL_MAX_SEC) {
-        hint = '✓ 采样很充分 · 也可以继续';
-      } else if (s >= MIN_SEC) {
-        hint = '已经可用 · 再多一点会听得更充分';
+      if (s === MIN_SEC || s === IDEAL_MIN_SEC) {
+        try { wx.vibrateShort && wx.vibrateShort({ type: 'light' }); } catch (e) { /* noop */ }
       }
-      this.setData({ seconds: s, timeText: timeText(s), captureProgress: Math.floor(s / MAX_SEC * 100), screenHint: hint });
+      this.setData({
+        seconds: s,
+        timeText: timeText(s),
+        recSecondsText: s + ' 秒',
+        captureProgress: Math.floor(s / MAX_SEC * 100),
+        headline: recordingHint(s),
+      });
     }, 1000);
   },
 
@@ -284,7 +334,32 @@ Page({
     }
   },
 
-  // ---------------- 录音 ----------------
+  // ---------------- 录音（按住 / 点按 两种方式都支持） ----------------
+
+  onRecTouchStart() {
+    this._pressAt = Date.now();
+    this._holding = true;
+    if (this.data.recording) {
+      // 点按模式下再点一次 = 结束；按住模式下不会走到这里。
+      this._holding = false;
+      this.stopRecord();
+      return;
+    }
+    if (this._startPending) return;
+    this.startRecord();
+  },
+
+  onRecTouchEnd() {
+    const held = Date.now() - (this._pressAt || 0);
+    const wasHolding = this._holding;
+    this._holding = false;
+    if (!wasHolding || !this.data.recording) return; // 尚未开始：onStart 会自动进入点按模式
+    if (held < TAP_MS) {
+      this.setData({ tapMode: true, subline: '点按模式 · 再点一下红键结束' });
+      return;
+    }
+    this.stopRecord();
+  },
 
   startRecord() {
     if (this.data.pendingSubmission || pendingSubmission.get()) {
@@ -296,13 +371,17 @@ Page({
     // 声音/声纹属于敏感个人信息：单独同意必须先于微信麦克风授权。
     // 不允许用系统 scope.record 授权替代业务侧的独立知情同意。
     if (!voiceConsent.has()) {
+      this._holding = false;
       wx.navigateTo({ url: '/pages/voice-consent/voice-consent?from=record' });
       return;
     }
+    this._startPending = true;
     wx.authorize({
       scope: 'scope.record',
       success: () => this._doStart(),
       fail: () => {
+        this._startPending = false;
+        this._holding = false;
         wx.showModal({
           title: '需要麦克风权限',
           content: '录一段你的声音，AI 才能还你两首歌。请允许使用麦克风。',
@@ -326,13 +405,18 @@ Page({
       analysisReason: '',
       playing: false,
     });
-    this.recorder.start({
-      duration: MAX_SEC * 1000,
-      sampleRate: 44100,
-      numberOfChannels: 1,
-      encodeBitRate: 96000,
-      format: 'mp3',
-    });
+    try {
+      this.recorder.start({
+        duration: MAX_SEC * 1000,
+        sampleRate: 44100,
+        numberOfChannels: 1,
+        encodeBitRate: 96000,
+        format: 'mp3',
+      });
+    } catch (e) {
+      this._startPending = false;
+      this.setData({ tip: '录音没有开始，请再试一次' });
+    }
   },
 
   stopRecord() {
@@ -342,6 +426,7 @@ Page({
 
   _onStop(res) {
     this._clearTick();
+    this._startPending = false;
     if (this.audioCtx) {
       try { this.audioCtx.stop(); } catch (e) { /* noop */ }
     }
@@ -351,19 +436,24 @@ Page({
 
     this.setData({
       recording: false,
+      tapMode: false,
       seconds: d,
       timeText: timeText(d),
       hasTake: !tooShort && !!path,
       tempFilePath: path,
       durationSec: d,
-      captureProgress: tooShort ? 0 : 100,
+      captureProgress: tooShort ? 0 : Math.min(100, Math.floor(d / MAX_SEC * 100)),
       playing: false,
       aiState: 'AI READY',
-      screenHint: tooShort ? '太短了，再录一点' : '声音已收到 · 正在听',
-      tip: tooShort ? ('至少录 ' + MIN_SEC + ' 秒') : '',
+      headline: tooShort ? '太短了，再录一点' : '✓ 录好了 · ' + d + ' 秒',
+      subline: tooShort ? ('至少 ' + MIN_SEC + ' 秒 · 推荐 8–15 秒，可以点一下红键再录') : '正在听你的声音，马上调好旋钮…',
+      tip: '',
     });
 
-    if (!tooShort && path) this._prepareAnalysis(path);
+    if (!tooShort && path) {
+      try { wx.setStorageSync('hum2_has_recorded', 1); } catch (e) { /* noop */ }
+      this._prepareAnalysis(path);
+    }
   },
 
   async _prepareAnalysis(filePath) {
@@ -371,7 +461,7 @@ Page({
     this.setData({
       analyzing: true,
       aiState: 'AI LISTENING',
-      screenHint: '正在听：嗓音、韵律和内容',
+      subline: '正在听：嗓音、韵律和内容…',
       tip: '',
     });
 
@@ -418,7 +508,7 @@ Page({
       styleAngle: angle(styleIndex, MUSIC_STYLES.length),
       moodAngle: angle(moodIndex, MOOD_PRESETS.length),
       trackAngle: angle(trackIndex, TRACK_PRESETS.length),
-      screenHint: '✓ 听懂了 · 三个旋钮已自动调好',
+      subline: '旋钮已自动调好 · ' + READY_SUBLINE,
       tip: a.recommendationReason || '',
     });
   },
@@ -439,12 +529,16 @@ Page({
       styleAngle: angle(styleIndex, MUSIC_STYLES.length),
       moodAngle: angle(moodIndex, MOOD_PRESETS.length),
       trackAngle: angle(trackIndex, TRACK_PRESETS.length),
-      screenHint: '🎲 随机灵感已就位 · 也可以自己转',
+      subline: '🎲 随机灵感已就位 · ' + READY_SUBLINE,
       tip: message || '',
     });
   },
 
   retake() {
+    if (!this.data.hasTake) {
+      wx.showToast({ title: '还没有录音，直接按住红键就好', icon: 'none' });
+      return;
+    }
     if (this.data.busy || this.data.pendingSubmission || pendingSubmission.get()) return;
     this._analysisSeq += 1;
     if (this.audioCtx) {
@@ -463,8 +557,14 @@ Page({
       captureProgress: 0,
       playing: false,
       tip: '',
-      screenHint: '随便录点什么',
+      headline: IDLE_HEADLINE,
+      subline: '已清空 · 准备好就按住红键重新录',
     });
+  },
+
+  _knobFeedback(label) {
+    // 录好后转旋钮：保留下一步提示，让用户知道调完还要点「生成」。
+    return this.data.hasTake ? label + ' · 调好后点「生成」' : label;
   },
 
   rotateStyle() {
@@ -474,7 +574,7 @@ Page({
       styleIndex: i,
       selectedStyle: MUSIC_STYLES[i].id,
       styleAngle: angle(i, MUSIC_STYLES.length),
-      screenHint: '曲风 · ' + MUSIC_STYLES[i].name,
+      subline: this._knobFeedback('曲风 · ' + MUSIC_STYLES[i].name + '（' + MUSIC_STYLES[i].description + '）'),
     });
   },
 
@@ -485,7 +585,7 @@ Page({
       moodIndex: i,
       selectedMood: MOOD_PRESETS[i].id,
       moodAngle: angle(i, MOOD_PRESETS.length),
-      screenHint: '情绪 · ' + MOOD_PRESETS[i].name,
+      subline: this._knobFeedback('情绪 · ' + MOOD_PRESETS[i].name),
     });
   },
 
@@ -496,7 +596,7 @@ Page({
       trackIndex: i,
       selectedTrack: TRACK_PRESETS[i].id,
       trackAngle: angle(i, TRACK_PRESETS.length),
-      screenHint: '配器 · ' + TRACK_PRESETS[i].name,
+      subline: this._knobFeedback('配器 · ' + TRACK_PRESETS[i].name),
     });
   },
 
@@ -504,14 +604,18 @@ Page({
 
   async submit() {
     if (this.data.pendingSubmission || pendingSubmission.get()) return this.recoverSubmission();
-    if (this.data.busy || !this.data.tempFilePath) return;
+    if (this.data.busy) return;
+    if (!this.data.tempFilePath) {
+      wx.showToast({ title: '先按住红键录一段声音', icon: 'none' });
+      return;
+    }
     if (this.data.analyzing) {
-      wx.showToast({ title: 'AI 还在听声音', icon: 'none' });
+      wx.showToast({ title: 'AI 还在听，马上好', icon: 'none' });
       return;
     }
 
     if (!this._idemKey) this._idemKey = fmt.idemKey();
-    this.setData({ busy: true, screenHint: '正在把声音送进录音棚…', tip: '' });
+    this.setData({ busy: true, headline: '正在把声音送进录音棚…', subline: '请稍候，马上进入生成页', tip: '' });
 
     let audioId = this.data.audioId;
     if (!audioId) {
@@ -519,12 +623,12 @@ Page({
       try {
         buf = wx.getFileSystemManager().readFileSync(this.data.tempFilePath);
       } catch (e) {
-        this.setData({ busy: false, tip: '读取录音失败，请重录一次' });
+        this.setData({ busy: false, tip: '读取录音失败，请重录一次', headline: '这次没有成功', subline: '点「重录」再来一次' });
         return;
       }
       const up = await api.uploadAudio(buf, 'audio/mpeg');
       if (!up.ok || !up.data || !up.data.audioId) {
-        this.setData({ busy: false, tip: up.error || '上传失败，请重试' });
+        this.setData({ busy: false, tip: up.error || '上传失败，请重试', headline: '上传没有成功', subline: '检查网络后再点「生成」' });
         return;
       }
       audioId = up.data.audioId;
@@ -537,7 +641,7 @@ Page({
 
     const owner = session.getUserId();
     if (!owner || !pendingSubmission.remember(this._idemKey, owner)) {
-      this.setData({ busy: false, tip: '暂时无法保存创作恢复信息，请检查登录或存储空间后重试。' });
+      this.setData({ busy: false, tip: '暂时无法保存创作恢复信息，请检查登录或存储空间后重试。', headline: '暂时无法提交', subline: '' });
       return;
     }
     this.setData({ pendingSubmission: true });
@@ -559,12 +663,20 @@ Page({
     if (!gen.ok) {
       const uncertain = !gen.status || gen.status >= 500 || gen.errorCode === 'IDEMPOTENT_IN_FLIGHT';
       if (!uncertain) { pendingSubmission.clear(this._idemKey); this._idemKey = null; }
-      this.setData({ busy: false, pendingSubmission: !!pendingSubmission.get(), screenHint: uncertain ? '上次创作待确认' : '这次没有成功', tip: uncertain ? '提交结果尚未确认，请先查询上次创作。' : (gen.error || '生成失败') });
+      this.setData({
+        busy: false,
+        pendingSubmission: !!pendingSubmission.get(),
+        headline: uncertain ? '上次创作待确认' : '这次没有成功',
+        subline: uncertain ? '点上方「查询创作」，不会重复扣次' : '可以再点一次「生成」',
+        tip: uncertain ? '提交结果尚未确认，请先查询上次创作。' : (gen.error || '生成失败'),
+      });
       if (gen.errorCode === 'INSUFFICIENT_CREDITS') {
         wx.showModal({
-          title: '创作额度不足',
-          content: '本次不扣次数。到「创作额度」里补充次数后再来。',
-          showCancel: false,
+          title: '创作次数用完了',
+          content: '这次不扣次数，录音也还在。补充次数后回来，直接点「生成」就行。',
+          confirmText: '去看看',
+          cancelText: '稍后',
+          success: (r) => { if (r.confirm) wx.switchTab({ url: '/pages/mine/mine' }); },
         });
       }
       return;
@@ -592,7 +704,8 @@ Page({
       timeText: '00:00:00',
       captureProgress: 0,
       tip: '',
-      screenHint: '随便录点什么',
+      headline: IDLE_HEADLINE,
+      subline: '想再来一首？按住红键继续录',
     });
   },
 });

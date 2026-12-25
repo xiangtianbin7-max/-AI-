@@ -1,43 +1,94 @@
-<view class="page">
-  <view class="page-head">
-    <view>
-      <view class="page-title">我的<text>声音作品</text></view>
-      <view class="page-sub">已创作保存 {{list.length}} 首专属歌曲</view>
+<view class="page {{playingWork ? 'page--mini' : ''}}">
+  <!-- 大标题（音乐资料库式）：滚动后标题收进导航栏 -->
+  <view class="head">
+    <view class="head__text">
+      <view class="head__title">我的作品</view>
+      <view class="head__sub">{{list.length ? list.length + ' 首歌 · ' + jobCount + ' 次创作' : '你哼过的每一段，都会变成一首歌'}}</view>
     </view>
-    <view class="create-button" bindtap="goCreate"><text>＋</text>去创作</view>
+    <view class="head__new" bindtap="goCreate" hover-class="is-pressed" role="button"><view class="ic ic-plus-w head__new-ic"></view>写新歌</view>
   </view>
 
-  <view wx:if="{{loading}}" class="empty-card">加载中…</view>
-  <view wx:elif="{{error}}" class="empty-card">{{error}}</view>
-  <view wx:elif="{{list.length === 0}}" class="empty-card empty-card--first">
-    <view class="empty-icon">♫</view>
-    <view class="empty-title">还没有属于你的歌曲</view>
-    <view class="empty-copy">按住麦克风哼两句、说句话，或录下窗外的雨声，立刻拥有第一首完整短歌。</view>
-    <view class="first-button" bindtap="goCreate">开启第一次免费创作</view>
-  </view>
-
-  <view wx:else class="list">
-    <view wx:for="{{list}}" wx:key="id" class="work-card" data-id="{{item.id}}" bindtap="open">
-      <view class="work-left">
-      <view class="cover">
-        <image wx:if="{{item.coverUrl}}" class="cover-image" src="{{item.coverUrl}}" mode="aspectFill" />
-        <view wx:else class="cover-disc">♫</view>
-        <view class="cover-play {{playingWorkId === item.id ? 'cover-play--on' : ''}}" data-id="{{item.id}}" catchtap="togglePlay">{{playingWorkId === item.id ? 'Ⅱ' : '▶'}}</view>
-      </view>
-      <view class="work-main">
-        <view class="work-title-row"><text class="work-title">{{item.title}}</text><text wx:if="{{item.starred}}" class="heart">♥</text></view>
-        <view class="work-meta"><text class="work-style">{{item.styleName}}</text><text>·</text><text>{{item.durationText}}</text><text class="ai-chip">AI生成</text></view>
-        <view wx:if="{{item.archived}}" class="archived-chip">音频已清理</view>
-        <view class="work-desc">{{item.inputDescription}} · {{item.createdText}}</view>
-      </view>
-      </view>
-      <view class="work-ops">
-        <view class="op-mv" data-id="{{item.id}}" catchtap="openMv"><view class="ui-icon ui-icon--video"></view><text>创作MV</text></view>
-        <view class="op" data-id="{{item.id}}" catchtap="openExport"><view class="ui-icon ui-icon--audio"></view></view>
-        <view class="op" data-id="{{item.id}}" catchtap="openShare"><view class="ui-icon ui-icon--share"></view></view>
-        <view class="op" data-id="{{item.id}}" catchtap="remove"><view class="ui-icon ui-icon--trash"></view></view>
-      </view>
+  <!-- 加载：骨架屏 -->
+  <view wx:if="{{loading && !list.length}}" class="grid">
+    <view wx:for="{{skeleton}}" wx:key="*this" class="tile">
+      <view class="skel skel--cover"></view>
+      <view class="skel skel--line"></view>
+      <view class="skel skel--line skel--short"></view>
     </view>
   </view>
+
+  <view wx:elif="{{error}}" class="state">
+    <view class="state__t">{{error}}</view>
+    <view class="state__btn" bindtap="retry">重新加载</view>
+  </view>
+
+  <!-- 空状态 -->
+  <view wx:elif="{{list.length === 0}}" class="empty">
+    <view class="empty__art">
+      <view class="empty__disc"></view>
+      <view class="empty__mic"><view class="ic ic-mic-w"></view></view>
+    </view>
+    <view class="empty__t">还没有属于你的歌</view>
+    <view class="empty__d">按住红键哼两句、说句话，或录下窗外的雨声，1–2 分钟收到 A / B 两首完整的歌。</view>
+    <view class="empty__btn" bindtap="goCreate" hover-class="is-pressed"><text class="empty__dot"></text>去哼两句</view>
+  </view>
+
+  <block wx:else>
+    <!-- 最近一首：大封面卡，最可能被分享 -->
+    <view class="hero" data-id="{{hero.id}}" bindtap="open" hover-class="is-pressed" hover-stay-time="80">
+      <view class="hero__bg" style="background: {{hero.grad}}">
+        <image wx:if="{{hero.coverSrc}}" class="hero__bg-img" src="{{hero.coverSrc}}" mode="aspectFill" />
+        <view class="hero__shade"></view>
+      </view>
+      <view class="hero__body">
+        <cover-art src="{{hero.coverSrc}}" title="{{hero.title}}" seed="{{hero.seed}}" size="{{232}}" radius="{{20}}" dim="{{hero.archived}}">
+          <view wx:if="{{!hero.archived}}" class="hero__play" data-id="{{hero.id}}" catchtap="togglePlay" role="button" aria-label="{{playingWorkId === hero.id ? '暂停' : '试听'}}">
+            <view class="ic {{playingWorkId === hero.id ? 'ic-pause-k' : 'ic-play-k'}} hero__play-ic {{playingWorkId === hero.id ? '' : 'nudge'}}"></view>
+          </view>
+        </cover-art>
+        <view class="hero__info">
+          <view class="hero__kicker">最近创作 · {{hero.createdText}}</view>
+          <view class="hero__title">{{hero.title}}</view>
+          <view class="hero__meta">{{hero.styleName}} · {{hero.durationText}}</view>
+          <view class="hero__actions">
+            <view class="hero__mv" data-id="{{hero.id}}" catchtap="openMv" role="button"><view class="ic ic-clapper-w hero__mv-ic"></view>做短视频</view>
+            <view class="hero__more" data-id="{{hero.id}}" catchtap="openMore" role="button" aria-label="更多操作"><view class="ic ic-more-w"></view></view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{rest.length}}" class="section">全部作品</view>
+    <view class="grid">
+      <view wx:for="{{rest}}" wx:key="id" class="tile" data-id="{{item.id}}" bindtap="open" hover-class="tile--pressed" hover-stay-time="80">
+        <cover-art block="{{true}}" src="{{item.coverSrc}}" title="{{item.title}}" seed="{{item.seed}}" radius="{{20}}" dim="{{item.archived}}">
+          <view wx:if="{{item.starred}}" class="tile__star"><view class="ic ic-heart-fill-r"></view></view>
+          <view wx:if="{{item.archived}}" class="tile__archived">音频已清理</view>
+          <view wx:else class="tile__play {{playingWorkId === item.id ? 'tile__play--on' : ''}}" data-id="{{item.id}}" catchtap="togglePlay" role="button" aria-label="{{playingWorkId === item.id ? '暂停' : '试听'}}">
+            <view class="ic {{playingWorkId === item.id ? 'ic-pause-k' : 'ic-play-k'}} tile__play-ic {{playingWorkId === item.id ? '' : 'nudge'}}"></view>
+          </view>
+        </cover-art>
+        <view class="tile__row">
+          <view class="tile__text">
+            <view class="tile__title">{{item.title}}</view>
+            <view class="tile__meta">{{item.styleName}} · {{item.durationText}}</view>
+          </view>
+          <view class="tile__more" data-id="{{item.id}}" catchtap="openMore" role="button" aria-label="更多操作"><view class="ic ic-more-g"></view></view>
+        </view>
+      </view>
+    </view>
+    <view class="foot">歌曲均为 AI 生成 · 收藏的作品永久保留</view>
+  </block>
+
+  <!-- 迷你播放条：列表里试听时出现，点一下进入完整播放页 -->
+  <view wx:if="{{playingWork}}" class="mini" data-id="{{playingWork.id}}" bindtap="open">
+    <cover-art src="{{playingWork.coverSrc}}" title="{{playingWork.title}}" seed="{{playingWork.seed}}" size="{{76}}" radius="{{12}}" />
+    <view class="mini__text">
+      <view class="mini__title">{{playingWork.title}}</view>
+      <view class="mini__sub"><view class="mini__eq"><view class="mini__bar"></view><view class="mini__bar"></view><view class="mini__bar"></view></view>正在试听 · 点开看歌词</view>
+    </view>
+    <view class="mini__btn" data-id="{{playingWork.id}}" catchtap="togglePlay" role="button" aria-label="暂停"><view class="ic ic-pause-w"></view></view>
+  </view>
+
   <audio-export work="{{exportWork}}" bindclose="closeExport" />
 </view>

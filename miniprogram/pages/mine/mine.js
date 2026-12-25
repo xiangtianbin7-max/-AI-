@@ -22,6 +22,7 @@ Page({
     loading: true,
     remaining: 0,
     total: 0,
+    trial: false,
     // 充值是否可展示：iOS 仅在微信虚拟支付配置完成后开启。
     canShowPurchase: false,
     wxpayReady: false,
@@ -67,6 +68,18 @@ Page({
     this._load();
   },
 
+  // 大标题滚出屏幕后，把标题放回导航栏
+  onPageScroll(e) {
+    const titled = e.scrollTop > 56;
+    if (titled === this._navTitled) return;
+    this._navTitled = titled;
+    if (wx.setNavigationBarTitle) wx.setNavigationBarTitle({ title: titled ? '创作额度' : '' });
+  },
+
+  goCreate() {
+    wx.switchTab({ url: '/pages/index/index' });
+  },
+
   async _load() {
     this.setData({ loading: true });
     const [acc, pay, virtualPay, ledger] = await Promise.all([
@@ -80,6 +93,7 @@ Page({
       this.setData({
         remaining,
         total: Number(acc.data.totalGenerated) || 0,
+        trial: Boolean(acc.data.trialAvailable),
       });
       if (remaining > 0 && wx.setTabBarBadge) {
         wx.setTabBarBadge({ index: 2, text: String(Math.min(99, remaining)) });

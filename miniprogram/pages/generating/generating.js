@@ -1,15 +1,31 @@
 const api = require('../../utils/api.js');
 const pendingCreation = require('../../utils/pendingCreation.js');
+const mvPhotos = require('../../utils/mvPhotos.js');
 const app = getApp();
 const POLL_MS = 2000;
 const MAX_POLLS = 150;
+const TIP_MS = 6000;
+const SLOW_SEC = 120;
+
+// 等待小课堂：只讲"接下来能做什么"，帮用户把等待变成准备，而不是重复刚做过的步骤。
+const TIPS = [
+  { icon: 'A/B', tone: 'green', title: '同一段声音，两种编曲', body: '做好后会有 A、B 两首。各听一下最好听的部分，再决定发哪一首。' },
+  { icon: '⚡', tone: 'amber', title: '一键跳到高潮', body: '结果页点「跳到高潮」，直接听整首歌最抓耳的那一段。' },
+  { icon: '▶', tone: 'red', title: '照片 + 高潮 = 短视频', body: '挑几张手机里的照片，配上副歌，自动做成 9:16 竖屏视频，能发朋友圈、视频号和抖音。' },
+  { icon: '✉', tone: 'blue', title: '好友点开就能听', body: '发给微信好友，对方不用下载任何 App，点开小程序就能听完整首歌。' },
+  { icon: '✎', tone: 'gray', title: '歌名可以改', body: 'AI 先起了一个歌名，不满意的话，分享前改成你想要的名字。' },
+  { icon: '◉', tone: 'red', title: '下次录得更好', body: '找个安静的地方，手机离嘴 20 厘米左右，哼 8–15 秒，旋律越清楚 AI 越懂你。' },
+  { icon: '★', tone: 'amber', title: '作品自动保存', body: '每首歌都会留在「我的作品」里，随时回听；喜欢的点个星标。' },
+];
 
 Page({
   data: {
     jobId: '', progress: 0, stage: '录音棚准备中',
     note: '同一段声音，为你创作 A / B 两个版本', stepIndex: 0,
     error: '', errorTitle: '', recoverable: false, done: false,
-    elapsedText: '0 秒', slow: false, networkNote: '', guideOpen: true,
+    elapsedText: '0 秒', slow: false, networkNote: '',
+    tips: TIPS, tipIndex: 0,
+    photos: [], maxPhotos: mvPhotos.MAX,
   },
 
   onLoad(q) {
@@ -24,7 +40,7 @@ Page({
     }
     app.globalData.pendingJobId = jobId;
     this._startedAt = pendingCreation.remember(jobId).startedAt;
-    this.setData({ jobId });
+    this.setData({ jobId, photos: mvPhotos.get(jobId) });
     this._updateElapsed();
   },
 
@@ -34,6 +50,7 @@ Page({
     this._updateElapsed();
     this._clearTimers();
     this._elapsedTimer = setInterval(() => this._updateElapsed(), 1000);
+    this._tipTimer = setInterval(() => this._advanceTip(), TIP_MS);
     this._poll();
   },
 
@@ -49,15 +66,17 @@ Page({
   _clearTimers() {
     if (this._timer) clearTimeout(this._timer);
     if (this._elapsedTimer) clearInterval(this._elapsedTimer);
+    if (this._tipTimer) clearInterval(this._tipTimer);
     this._timer = null;
     this._elapsedTimer = null;
+    this._tipTimer = null;
   },
 
   _updateElapsed() {
     const seconds = Math.max(0, Math.floor((Date.now() - this._startedAt) / 1000));
     this.setData({
       elapsedText: seconds < 60 ? seconds + ' 秒' : Math.floor(seconds / 60) + ' 分 ' + seconds % 60 + ' 秒',
-      slow: seconds >= 90,
+      slow: seconds >= SLOW_SEC,
     });
   },
 
@@ -139,7 +158,55 @@ Page({
     this.onShow();
   },
 
-  toggleGuide() { this.setData({ guideOpen: !this.data.guideOpen }); },
+  // ---------------- 等待小课堂 ----------------
+
+  _advanceTip() {
+    this.setData({ tipIndex: (this.data.tipIndex + 1) % TIPS.length });
+  },
+
+  nextTip() {
+    // 手动翻页后重新计时，避免刚点完就自动跳走
+    if (this._tipTimer) clearInterval(this._tipTimer);
+    this._tipTimer = null;
+    this._advanceTip();
+    if (this._visible && !this.data.error && !this.data.done) {
+      this._tipTimer = setInterval(() => this._advanceTip(), TIP_MS);
+    }
+  },
+
+  // ---------------- 趁等待先挑照片 ----------------
+
+  pickPhotos() {
+    const left = mvPhotos.MAX - this.data.photos.length;
+    if (left <= 0) {
+      wx.showToast({ title: '最多 ' + mvPhotos.MAX + ' 张', icon: 'none' });
+      return;
+    }
+    wx.chooseMedia({
+      count: left,
+      mediaType: ['image'],
+      sourceType: ['album', 'camera'],
+      sizeType: ['compressed'],
+      success: (res) => {
+        const picked = (res.tempFiles || []).map((f) => f.tempFilePath).filter(Boolean);
+        if (!picked.length) return;
+        const photos = mvPhotos.set(this.data.jobId, this.data.photos.concat(picked));
+        this.setData({ photos });
+        wx.showToast({ title: '已选 ' + photos.length + ' 张，歌好了就能做视频', icon: 'none' });
+      },
+      fail: (err) => {
+        const msg = String((err && err.errMsg) || '');
+        if (msg.indexOf('cancel') >= 0) return;
+        wx.showToast({ title: '没有打开相册，可在歌做好后再选', icon: 'none' });
+      },
+    });
+  },
+
+  removePhoto(e) {
+    const index = Number(e.currentTarget.dataset.index);
+    const next = this.data.photos.filter((_, i) => i !== index);
+    this.setData({ photos: mvPhotos.set(this.data.jobId, next) });
+  },
 
   _stageMeta(job) {
     const map = {
@@ -148,9 +215,9 @@ Page({
       analyze: { index: 1, text: '正在听懂这段声音', note: '让声音里的韵律与内容参与创作' },
       lyrics: { index: 2, text: '正在把灵感写成歌', note: '从刚才的声音，写出歌曲的句子与旋律' },
       submit: { index: 3, text: 'A / B 两个版本开始创作', note: '同一段声音，两种音乐答案' },
-      generating: { index: 3, text: 'A / B 两个版本正在创作', note: '完成后，先听两首歌最精彩的片段' },
-      poll: { index: 3, text: 'A / B 两个版本正在创作', note: '完成后，先听两首歌最精彩的片段' },
-      storing: { index: 4, text: '正在整理歌曲与高光', note: '马上就能切换 A / B 试听了' },
+      generating: { index: 3, text: 'A / B 两个版本正在编曲录制', note: '这一步最久，通常一分钟左右' },
+      poll: { index: 3, text: 'A / B 两个版本正在编曲录制', note: '这一步最久，通常一分钟左右' },
+      storing: { index: 4, text: '正在剪出两首歌的高潮', note: '马上就能切换 A / B 试听了' },
       done: { index: 5, text: '歌曲已做好', note: '准备打开试听' },
     };
     return map[job.stage] || { index: 0, text: '正在创作', note: job.statusMessage || '正在把这段声音变成歌' };

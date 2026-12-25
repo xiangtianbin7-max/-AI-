@@ -1,0 +1,12 @@
+<view class="ca {{block ? 'ca--block' : ''}} {{dim ? 'ca--dim' : ''}}" style="{{block ? '' : 'width:' + size + 'rpx;height:' + size + 'rpx;'}}border-radius:{{radius}}rpx;">
+  <view class="ca__in">
+    <image wx:if="{{src && !failed}}" class="ca__img" src="{{src}}" mode="aspectFill" lazy-load binderror="onError" />
+    <view wx:else class="ca__gen" style="background:{{grad}}">
+      <view class="ca__orb" style="background:radial-gradient(circle, {{orb}} 0%, rgba(255,255,255,0) 70%)"></view>
+      <view class="ca__ring"></view>
+      <view wx:if="{{showTitle}}" class="ca__title" style="font-size:{{titleSize}}rpx">{{title}}</view>
+      <view wx:else class="ca__glyph ic ic-music-w"></view>
+    </view>
+    <slot></slot>
+  </view>
+</view>

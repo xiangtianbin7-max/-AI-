@@ -22,3 +22,16 @@
   line-height: 1.4;
   white-space: nowrap;
 }
+
+.hl-ai-badge--dark {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.32);
+}
+
+.hl-ai-badge--dark .hl-ai-badge__dot {
+  background: #5ff0c8;
+}
+
+.hl-ai-badge--dark .hl-ai-badge__text {
+  color: #ffffff;
+}

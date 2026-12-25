@@ -1,4 +1,4 @@
-.page { min-height: 100vh; box-sizing: border-box; padding: 32rpx 30rpx 64rpx; background: #f4f4f1; color: #202326; }
+.page { min-height: 100vh; box-sizing: border-box; padding: 32rpx 30rpx 64rpx; background: #f6f5f2; color: #202326; }
 .hero { padding: 36rpx 30rpx; border-radius: 28rpx; background: #171a1d; color: #fff; }
 .hero__eyebrow { color: #00e690; font-family: monospace; font-size: 20rpx; letter-spacing: 3rpx; }
 .hero__title { margin-top: 12rpx; font-size: 40rpx; font-weight: 800; }

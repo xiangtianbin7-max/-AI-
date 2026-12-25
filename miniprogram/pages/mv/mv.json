@@ -1,8 +1,7 @@
 {
-  "navigationBarTitleText": "制作 MV",
+  "navigationBarTitleText": "做成短视频",
   "navigationBarBackgroundColor": "#0C0E10",
   "navigationBarTextStyle": "white",
-  "usingComponents": {
-    "ai-badge": "/components/ai-badge/ai-badge"
-  }
+  "backgroundColor": "#0C0E10",
+  "usingComponents": {}
 }

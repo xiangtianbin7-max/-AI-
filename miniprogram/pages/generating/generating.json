@@ -1,4 +1,8 @@
 {
   "navigationBarTitleText": "生成中",
+  "navigationBarBackgroundColor": "#121316",
+  "navigationBarTextStyle": "white",
+  "backgroundColor": "#121316",
+  "backgroundTextStyle": "light",
   "usingComponents": {}
 }

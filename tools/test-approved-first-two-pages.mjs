@@ -115,16 +115,18 @@ await check('idle carousel cleans up and leaves recording/error/knob guidance in
   h.page.onLoad();
   h.page.onShow();
   const hintTimer = [...h.timers.values()].find(t => t.ms === 4000);
-  const before = h.page.data.idleHint;
+  // 2026-12-25 首页改版：屏幕提示拆成 headline（主句）+ subline（轮换的灵感提示）
+  const before = h.page.data.subline;
   hintTimer.fn();
-  assert.notEqual(h.page.data.idleHint, before);
-  h.page.setData({ recording: true, screenHint: '正在拾取声音…' });
+  assert.notEqual(h.page.data.subline, before);
+  h.page.setData({ recording: true, headline: '正在听…', subline: '至少 5 秒' });
   hintTimer.fn();
-  assert.equal(h.page.data.screenHint, '正在拾取声音…');
+  assert.equal(h.page.data.headline, '正在听…');
+  assert.equal(h.page.data.subline, '至少 5 秒');
   h.page.setData({ recording: false, tip: '权限错误' });
-  const hint = h.page.data.idleHint;
+  const hint = h.page.data.subline;
   hintTimer.fn();
-  assert.equal(h.page.data.idleHint, hint);
+  assert.equal(h.page.data.subline, hint);
   h.page.onHide();
   assert.equal(h.timers.size, 0);
 });
@@ -205,10 +207,11 @@ await check('long waits can keep checking the same task after the active polling
   assert.equal(h.page.data.error, '');
 });
 
-await check('90 seconds changes the wait message without declaring failure', () => {
+// 2026-12-25：等待页文案改为「通常 1–2 分钟」，因此到 120 秒才提示「比平时久一点」。
+await check('120 seconds changes the wait message without declaring failure', () => {
   const h = harness('generating');
   h.page.onLoad({ jobId: 'timed' });
-  now += 89000;
+  now += 119000;
   h.page._updateElapsed();
   assert.equal(h.page.data.slow, false);
   now += 1000;
