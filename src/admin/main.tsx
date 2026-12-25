@@ -14,6 +14,7 @@ import { createRoot } from 'react-dom/client';
 import { AdminApp } from './AdminApp';
 // 后台的排版/配色依赖 index.css 里的 Tailwind 与字体变量，保留引入
 import '../index.css';
+import './admin.css';
 
 const el = document.getElementById('root');
 if (!el) throw new Error('#root 未找到：admin.html 结构被改动了');

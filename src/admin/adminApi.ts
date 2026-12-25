@@ -282,3 +282,89 @@ export async function adminOverview(): Promise<OverviewData> {
   ]);
   return { users, orders, storage, works, audio };
 }
+
+// ───────────────────── 经营分析（2026-12-25） ─────────────────────
+// 口径见 docs/数据指标口径-20261225.md；返回结构由 server/analytics/reports.js 定义。
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export type Report = Record<string, any>;
+
+export interface KpiValue { value: number; prev: number; change: number | null }
+
+export interface DaySeries {
+  day: string;
+  newUsers: number;
+  newMp: number;
+  newWeb: number;
+  newOther: number;
+  active: number;
+  generations: number;
+  trialGenerations: number;
+  failed: number;
+  revenueFen: number;
+  costFen: number;
+  payers: number;
+  cumulativeUsers: number;
+}
+
+export interface FunnelStep { key: string; label: string; users: number; ofFirst: number; ofPrev: number }
+
+export interface AnalyticsUser {
+  userId: string;
+  nickname: string;
+  avatarUrl: string;
+  status: string;
+  platform: 'mp' | 'web' | 'device';
+  channel: string;
+  channelLabel: string;
+  createdAt: string;
+  lastActiveAt: string;
+  generations: number;
+  trialRemaining: number;
+  paidBalance: number;
+  paidFen: number;
+  paidOrders: number;
+  shares: number;
+  mvs: number;
+  downloads: number;
+  works: number;
+  homeMs: number;
+  costFen: number;
+  segments: string[];
+}
+
+const qs = (o: Record<string, string | number | undefined>) => {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== '') q.set(k, String(v));
+  return q.toString();
+};
+
+export const analytics = {
+  overview: (days: number) => get(`/api/v1/admin/analytics/overview?${qs({ days })}`) as Promise<Report>,
+  funnel: (p: { days: number; channel?: string; platform?: string; cohort?: string }) => get(`/api/v1/admin/analytics/funnel?${qs(p)}`) as Promise<Report>,
+  channels: (days: number) => get(`/api/v1/admin/analytics/channels?${qs({ days })}`) as Promise<Report>,
+  home: (days: number) => get(`/api/v1/admin/analytics/home?${qs({ days })}`) as Promise<Report>,
+  retention: (weeks: number) => get(`/api/v1/admin/analytics/retention?${qs({ weeks })}`) as Promise<Report>,
+  habits: (days: number) => get(`/api/v1/admin/analytics/habits?${qs({ days })}`) as Promise<Report>,
+  finance: (days: number) => get(`/api/v1/admin/analytics/finance?${qs({ days })}`) as Promise<Report>,
+  users: (p: { q?: string; platform?: string; channel?: string; segment?: string; sort?: string; limit?: number; offset?: number }) =>
+    get(`/api/v1/admin/analytics/users?${qs(p)}`) as Promise<{ ok: boolean; total: number; offset: number; limit: number; users: AnalyticsUser[]; platformLabels: Record<string, string>; segmentLabels: Record<string, string> }>,
+  user: (id: string) => get(`/api/v1/admin/analytics/user/${encodeURIComponent(id)}`) as Promise<Report>,
+  adSpend: () => get('/api/v1/admin/ads/spend') as Promise<{ ok: boolean; rows: Report[] }>,
+  saveAdSpend: (row: Report) => post('/api/v1/admin/ads/spend', row) as Promise<Report>,
+  deleteAdSpend: (id: number) => post('/api/v1/admin/ads/spend/delete', { id }) as Promise<Report>,
+  /** 导出广告转化 CSV（带令牌请求头，再转成文件下载，令牌不进 URL） */
+  async downloadConversions(days: number): Promise<void> {
+    const headers = new Headers();
+    const tk = getAdminToken();
+    if (tk) headers.set('X-Admin-Token', tk);
+    const res = await fetch(`${adminBase()}/api/v1/admin/analytics/ad-conversions.csv?${qs({ days })}`, { headers });
+    if (!res.ok) throw new Error(`导出失败（HTTP ${res.status}）`);
+    const blob = await res.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `广告转化-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  },
+};

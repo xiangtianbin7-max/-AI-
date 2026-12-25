@@ -152,3 +152,12 @@ page { background: #121316; }
 .page--compact .progress { margin-top: 8rpx; }
 .page--compact .transport { margin-top: 10rpx; }
 .page--compact .dock { margin-top: 26rpx; }
+
+/* 一次性小问卷（统计首页是否好懂）：不抢戏，三个等宽描边选项，不用强调色 */
+.survey { margin-top: 20rpx; }
+.survey__head { display: flex; align-items: center; justify-content: space-between; }
+.survey__q { font-size: 25rpx; color: rgba(255,255,255,.78); }
+.survey__x { padding: 0 8rpx 0 24rpx; font-size: 32rpx; line-height: 1; color: rgba(255,255,255,.4); }
+.survey__opts { display: flex; gap: 14rpx; margin-top: 18rpx; }
+.survey__opt { flex: 1; padding: 16rpx 0; text-align: center; border-radius: 12rpx; border: 1rpx solid rgba(255,255,255,.22); font-size: 24rpx; color: rgba(255,255,255,.86); }
+.survey-thanks { margin-top: 16rpx; text-align: center; font-size: 23rpx; color: rgba(255,255,255,.5); }

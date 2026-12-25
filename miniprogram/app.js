@@ -1,5 +1,9 @@
 const api = require('./utils/api.js');
 const session = require('./utils/session.js');
+const tracker = require('./utils/track.js');
+
+/** 切后台超过 30 分钟再回来，算一次新的访问（会话） */
+const SESSION_GAP_MS = 30 * 60 * 1000;
 
 App({
   globalData: {
@@ -22,8 +26,27 @@ App({
       .ensureSession()
       .then((r) => {
         this.globalData.wxLoginReady = !!(r && r.ok && r.data && r.data.userId);
+        // 有了登录令牌再发第一批统计，事件能直接挂到账号上
+        tracker.flush();
       })
       .catch(() => {});
+  },
+
+  // 每次进入前台都带场景值：第一次打开（或隔了 30 分钟再回来）记一次「访问」，用于渠道与活跃统计
+  onShow(options) {
+    const now = Date.now();
+    const hiddenAt = this._hiddenAt || 0;
+    if (!this._visitStarted || (hiddenAt && now - hiddenAt > SESSION_GAP_MS)) {
+      this._visitStarted = true;
+      tracker.newSession();
+      tracker.launch(options);
+    }
+    this._hiddenAt = 0;
+  },
+
+  onHide() {
+    this._hiddenAt = Date.now();
+    tracker.flush();
   },
 
   _registerPrivacyAuthorization() {

@@ -17,6 +17,7 @@ import {
 import { SongWork } from '../types';
 import { haptics } from '../services/haptics';
 import { buildDownloadUrl, downloadFile, wavAllowedFor } from '../services/api';
+import { track } from '../services/track';
 
 interface AudioExportModalProps {
   isOpen: boolean;
@@ -79,7 +80,8 @@ export const AudioExportModal: React.FC<AudioExportModalProps> = ({
     try {
       const clipTag = clipMode === 'chorus' ? '高光分享版' : '完整版';
       const filename = `哼两句成歌-${work.title}-${clipTag}.${effectiveFormat}`;
-      await downloadFile(url, filename);
+      const r = await downloadFile(url, filename);
+      if (r.ok) track('download', { format: effectiveFormat, variant: clipMode === 'chorus' ? 'short' : 'full' });
     } finally {
       setIsDownloading(false);
     }

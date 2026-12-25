@@ -1,5 +1,6 @@
 const api = require('../../utils/api.js');
 const fmt = require('../../utils/format.js');
+const tracker = require('../../utils/track.js');
 const audioUtil = require('../../utils/audio.js');
 const workContext = require('../../utils/workContext.js');
 const shareCover = require('../../utils/shareCover.js');
@@ -107,6 +108,7 @@ Page({
   },
 
   onShow() {
+    tracker.enter(this.data.recipient ? 'share_friend' : 'share');
     if (this.data.recipient || !this._song) return;
     const coverPhotoUrl = shareCover.resolve(this.jobId, this.data.songIndex, this._song);
     if (coverPhotoUrl !== this.data.coverPhotoUrl) {
@@ -114,9 +116,13 @@ Page({
     }
   },
 
-  onHide() { if (this.audio) this.audio.pause(); },
+  onHide() {
+    tracker.leave(this.data.recipient ? 'share_friend' : 'share');
+    if (this.audio) this.audio.pause();
+  },
 
   onUnload() {
+    tracker.leave(this.data.recipient ? 'share_friend' : 'share');
     if (this.audio) {
       this.audio.stop();
       this.audio.destroy();
@@ -125,10 +131,12 @@ Page({
   },
 
   onShareAppMessage() {
+    tracker.track('share_open', { target: 'friend', page: 'share' });
     return { ...this._shareCard(), path: '/pages/share/share?' + this._shareQuery() };
   },
 
   onShareTimeline() {
+    tracker.track('share_open', { target: 'timeline', page: 'share' });
     return { ...this._shareCard(), query: this._shareQuery() };
   },
 
@@ -362,6 +370,7 @@ Page({
         return;
       }
       try { wx.setStorageSync(CREATOR_STORAGE_KEY, { nickname }); } catch (e) { /* 凭服务器保存的昵称继续。 */ }
+      tracker.track('profile_set', { field: 'nickname' });
       this.setData({ creatorName: nickname, coverCardPath: '', posterPath: '' });
       this._prepareCard();
     } finally {
@@ -407,6 +416,7 @@ Page({
 
   // ------- 下载歌词（沙盒） -------
   downloadLyrics() {
+    tracker.track('download', { format: 'lyrics' });
     wx.showLoading({ title: '下载中' });
     const url = api.lyricsSrc(this.jobId, this.data.songIndex, this.shareToken);
     wx.downloadFile({
@@ -436,6 +446,7 @@ Page({
   // ------- 下载音频（沙盒） -------
   downloadAudio() {
     const format = 'mp3';
+    tracker.track('download', { format, variant: this.data.mode || '' });
     wx.showLoading({ title: '下载中' });
     const url = api.audioSrc(this.jobId, this.data.songIndex, this.data.shareMode, format, this.shareToken);
     wx.downloadFile({
@@ -473,6 +484,7 @@ Page({
   // 微信不允许后台指定某个会话。这里下载真实音频后调用 shareFileMessage，
   // 由用户在微信原生面板中选择好友、群聊或文件传输助手。
   shareAudioFile() {
+    tracker.track('share_open', { target: 'file', page: 'share' });
     if (typeof wx.shareFileMessage !== 'function') {
       wx.showModal({
         title: '当前微信版本不支持',
@@ -522,6 +534,7 @@ Page({
 
   // ------- 复制口令 -------
   copyLink() {
+    tracker.track('share_open', { target: 'link', page: 'share' });
     const aiTag = `（${AI_SHORT}）`;
     const sec = this.data.shareMode === 'short' ? this.data.shortSecText : this.data.fullSecText;
     const text =
@@ -759,6 +772,7 @@ Page({
 
   // 保存海报到相册（对齐网页 ShareExportPage 的"保存高清海报到相册"）
   savePosterAlbum() {
+    tracker.track('share_open', { target: 'poster', page: 'share' });
     this.makePoster({ save: true });
   },
 

@@ -70,6 +70,8 @@ import {
 } from './store/costStore.js';
 // S1 · 结构化日志（替代散落的 console.error / console.warn）
 import { error as logError, warn as logWarn } from './utils/logger.js';
+// 经营分析：生成成功 / 失败只在这里（状态真正变化时）记一次
+import { recordServerEvent } from './store/analyticsStore.js';
 
 // 向后兼容：时长常量原先定义在本模块，现在统一由 utils/lengthModel.js 提供
 export {
@@ -1233,6 +1235,7 @@ async function doAdvanceUpstream(jobId) {
   // 标记成功会让用户拿到一首「没有短歌、没有稳定音频地址」的半成品。
   const stillWorking = succeeded.filter((s) => !isLocallyDone(s));
   job.progress = Math.min(97, 72 + succeeded.filter((s) => isLocallyDone(s)).length * 12);
+  const statusBefore = job.status;
 
   if (succeeded.length && stillWorking.length === 0) {
     job.status = 'success';
@@ -1243,6 +1246,9 @@ async function doAdvanceUpstream(jobId) {
     job.status = 'failed';
     job.error = songs.map((s) => s.error).filter(Boolean).join(' | ') || '生成失败';
     job.stage = 'failed';
+  }
+  if (job.status !== statusBefore && (job.status === 'success' || job.status === 'failed')) {
+    recordServerEvent(job.status === 'success' ? 'generate_success' : 'generate_fail', job.userId || '', { jobId: job.jobId });
   }
   // 扁平化一份给前端直接用（前端不做嵌套判空）
   job.moderationStatus = job.moderation?.status || 'approved';

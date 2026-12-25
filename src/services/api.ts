@@ -311,7 +311,8 @@ export interface GenerationKnobs {
   style?: string;
   rhythm?: string;
   vocal?: string;
-  instruments?: string;
+  /** 单个描述（手机端）或多个乐器（网页端高级选项，最多 4 个） */
+  instruments?: string | string[];
   structureMood?: string;
   durationSec?: number;
   tags?: string;
@@ -320,6 +321,8 @@ export interface GenerationKnobs {
   vocalGender?: 'm' | 'f';
   /** true = 纯伴奏（无 AI 人声） */
   makeInstrumental?: boolean;
+  /** 网页端高级选项：风格贴合度 / 贴合原声，0–1 */
+  sliders?: { style_weight?: number; audio_weight?: number };
 }
 
 /**
@@ -332,7 +335,7 @@ export interface GenerationKnobs {
  */
 export const API_VERSION_PREFIX = '/api/v1';
 
-function apiBase(): string {
+export function apiBase(): string {
   // 生产固定同源，避免 Session Token 被动态 API Base 带往非可信域名。
   if (!import.meta.env.DEV) return '';
   try {

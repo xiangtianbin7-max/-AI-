@@ -491,3 +491,20 @@ function normalizeAssets(assets) {
 }
 
 export const __test = { dirAbs, fileFor, safeId, WORK_STATUS, TOMBSTONE_DAYS };
+
+/** 后台报表：全部作品的轻量清单（不含歌词与资产明细） */
+export function listWorksLite(opts = {}) {
+  return db(opts)
+    .prepare('SELECT userId, id, jobId, style, durationSec, status, starred, createdAt FROM works')
+    .all()
+    .map((r) => ({
+      userId: r.userId,
+      id: r.id,
+      jobId: r.jobId,
+      style: r.style || '',
+      durationSec: Number(r.durationSec) || 0,
+      status: r.status,
+      starred: Boolean(r.starred),
+      createdAt: r.createdAt,
+    }));
+}

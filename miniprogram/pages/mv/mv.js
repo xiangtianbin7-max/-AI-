@@ -1,5 +1,6 @@
 const api = require('../../utils/api.js');
 const audioUtil = require('../../utils/audio.js');
+const tracker = require('../../utils/track.js');
 const workContext = require('../../utils/workContext.js');
 const shareCover = require('../../utils/shareCover.js');
 const mvPhotos = require('../../utils/mvPhotos.js');
@@ -211,6 +212,7 @@ Page({
   },
 
   onShareAppMessage() {
+    tracker.track('share_open', { target: 'friend', page: 'mv' });
     const result = {
       title: `我哼了两句，AI 写成了《${this.data.title}》`,
       path: `/pages/share/share?jobId=${encodeURIComponent(this.jobId)}&side=${this.data.songIndex}&variant=full` +
@@ -425,6 +427,7 @@ Page({
 
   async saveCreatorNickname(e) {
     if (this.data.isRendering) return;
+    tracker.track('profile_set', { field: 'nickname' });
     const nickname = cleanNickname((e && e.detail && e.detail.value) || this.data.nicknameInput);
     this._applyNickname(nickname);
     if (!nickname) return;
@@ -533,6 +536,7 @@ Page({
   // ------- 生成 9:16 MP4 -------
   async startSynthesize() {
     if (this.data.isRendering) return;
+    tracker.track('mv_start', { photos: (this.data.photos || []).length });
     if (!this.data.photos.length) {
       this.addPhotos();
       return;
@@ -628,6 +632,7 @@ Page({
 
   saveVideoToAlbum() {
     if (!this.data.videoUrl) return;
+    tracker.track('share_open', { target: 'video_album', page: 'mv' });
     wx.showLoading({ title: '正在保存' });
     this._localVideo().then((filePath) => {
       wx.saveVideoToPhotosAlbum({
@@ -660,6 +665,7 @@ Page({
 
   shareVideoToFriend() {
     if (!this.data.videoUrl) return;
+    tracker.track('share_open', { target: 'video_friend', page: 'mv' });
     if (typeof wx.shareVideoMessage !== 'function') {
       wx.showModal({
         title: '发给微信好友',

@@ -36,6 +36,10 @@ import { SongWork, PageRoute } from '../types';
 import { RetroTapeWaveformVisualizer } from './RetroTapeWaveformVisualizer';
 import { WorkstationHardware } from './WorkstationHardware';
 import { AudioExportModal } from './AudioExportModal';
+import { ProOptionsPanel } from './ProOptionsPanel';
+import { WebLoginModal } from './WebLoginModal';
+import { isLinkedToPhone, logoutWeb } from '../services/webLogin';
+import { pageEnter, pageLeave, webVisit, track } from '../services/track';
 
 interface WebFrontendStudioProps {
   onSwitchToWeChat: () => void;
@@ -59,6 +63,23 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
   const [showQrModal, setShowQrModal] = useState(false);
   const [showExport, setShowExport] = useState(false);
   const [codeFailed, setCodeFailed] = useState(false);
+  const [showLogin, setShowLogin] = useState(false);
+  const [linked, setLinked] = useState(() => isLinkedToPhone());
+
+  // 行为采集：记一次来源，并按标签页记停留时长
+  useEffect(() => { webVisit(); }, []);
+  useEffect(() => {
+    const page = `web_${activeNav}`;
+    pageEnter(page);
+    return () => pageLeave(page);
+  }, [activeNav]);
+
+  const handleLinked = async () => {
+    setLinked(true);
+    await appStore.syncWorksFromServer().catch(() => undefined);
+    await appStore.refreshCredits().catch(() => null);
+    setActiveNav('gallery');
+  };
 
   useEffect(() => {
     const unsub = appStore.subscribe(() => {
@@ -140,7 +161,7 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
               }`}
             >
               <Music className="w-3.5 h-3.5" />
-              <span>精选作品库</span>
+              <span>我的作品</span>
             </button>
             <button
               onClick={() => setActiveNav('pricing')}
@@ -181,6 +202,27 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
               {`${remainingCount} 次`}
             </span>
           </div>
+
+          {/* 扫码登录：和手机账号联通（作品、额度通用） */}
+          {linked ? (
+            <div className="flex items-center gap-2 text-xs text-[#A4ACB8]">
+              <span className="hidden sm:inline">已和手机账号联通</span>
+              <button
+                onClick={() => { logoutWeb(); setLinked(false); track('web_login', { step: 'logout' }); window.location.reload(); }}
+                className="px-2.5 py-1.5 rounded-lg border border-[#353D46] hover:bg-[#242A30] cursor-pointer"
+              >
+                退出
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={() => { setShowLogin(true); track('web_login', { step: 'open' }); }}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#16181B] text-xs font-semibold hover:bg-[#E6E7E8] transition-colors cursor-pointer"
+            >
+              <Laptop className="w-3.5 h-3.5" />
+              <span>手机扫码登录</span>
+            </button>
+          )}
 
           {/* Sync to WeChat Mini Program QR Button */}
           <button
@@ -311,6 +353,8 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
                   下载音频
                 </button>
               </div>
+
+              <ProOptionsPanel />
             </div>
           </div>
         )}
@@ -320,9 +364,9 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
           <div className="flex flex-col gap-6">
             <div className="flex items-center justify-between">
               <div>
-                <h2 className="text-lg font-extrabold text-white">精选创作作品库</h2>
-                <p className="text-xs text-[#8C939E] font-mono mt-0.5">
-                  HUM2.CN COMMUNITY RELEASES · 哼两句成歌优秀作品精选
+                <h2 className="text-lg font-extrabold text-white">我的作品</h2>
+                <p className="text-xs text-[#8C939E] mt-0.5">
+                  {linked ? '手机和网页上做的歌都在这里，可以试听、下载' : '扫码登录后，手机小程序里做的歌也会出现在这里'}
                 </p>
               </div>
               <span className="text-xs font-mono text-[#00FF88] px-3 py-1 rounded-full bg-[#00FF88]/10 border border-[#00FF88]/30">
@@ -330,6 +374,15 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
               </span>
             </div>
 
+            {!linked && (
+              <div className="p-4 rounded-2xl border border-dashed border-[#353B42] flex items-center justify-between gap-4">
+                <p className="text-[13px] text-[#C3C9D1]">在手机上做过歌？用微信扫码登录，作品、额度和手机同步，还能下载 MP3。</p>
+                <button onClick={() => { setShowLogin(true); track('web_login', { step: 'open_from_works' }); }} className="shrink-0 px-3 py-1.5 rounded-lg bg-white text-[#16181B] text-xs font-semibold cursor-pointer">
+                  手机扫码登录
+                </button>
+              </div>
+            )}
+            {works.length === 0 && <p className="text-[13px] text-[#8C939E] py-10 text-center">还没有作品。去「音乐工作台」录一段，或在手机小程序里做一首。</p>}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {works.map((work) => (
                 <div
@@ -362,9 +415,16 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
                       <Play className="w-4 h-4 fill-current ml-0.5" />
                     </button>
                   </div>
-                  <div className="flex items-center justify-between text-[10px] font-mono text-[#6C7582] pt-2 border-t border-[#262B30]">
-                    <span>{new Date(work.createdAt).toLocaleDateString()}</span>
-                    <span>时长: {Math.round((work.durationMs || 45000) / 1000)}秒</span>
+                  <div className="flex items-center justify-between text-[11px] text-[#6C7582] pt-2 border-t border-[#262B30]">
+                    <span>{new Date(work.createdAt).toLocaleDateString()} · {Math.round((work.durationMs || 45000) / 1000)} 秒</span>
+                    <button
+                      disabled={!work.audioUrl}
+                      onClick={() => { setCurrentWork(work); setShowExport(true); }}
+                      className="flex items-center gap-1 px-2 py-1 rounded-md border border-[#353B42] text-[#C3C9D1] hover:border-[#5A626B] disabled:opacity-35 cursor-pointer"
+                      aria-label={`下载 ${work.title}`}
+                    >
+                      <Download className="w-3.5 h-3.5" />下载
+                    </button>
                   </div>
                 </div>
               ))}
@@ -461,7 +521,8 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
           <div className="p-6 rounded-2xl bg-[#181B1E] text-sm text-[#A4ACB8]">
             <h2 className="text-base font-bold text-white mb-3">关于哼两句成歌</h2>
             <p>录下你的灵感，生成 A/B 两个歌曲版本，并下载或分享高光片段。</p>
-            <p className="mt-3">网页版与小程序的账号、作品和额度暂未互通。免费首次体验请在微信小程序中使用。</p>
+            <p className="mt-3">用微信扫右上角「手机扫码登录」，网页和小程序就是同一个账号：作品、额度通用，手机上做的歌可以在网页下载。</p>
+            <p className="mt-3">网页端多了「高级创作选项」：可以指定曲风、节奏、乐器、男声女声和音色、情绪结构、时长，以及不想要的元素。</p>
           </div>
         )}
       </main>
@@ -472,7 +533,7 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
           <div className="w-full max-w-sm rounded-2xl bg-[#1A1D20] border border-[#2D3339] p-6 flex flex-col items-center gap-4 text-center">
             <h3 className="text-base font-bold text-white">微信小程序：哼两句成歌</h3>
             <p className="text-xs text-[#8C939E]">
-              用微信扫一扫打开小程序。网页版与小程序的账号、作品和额度暂未互通。
+              用微信扫一扫打开小程序。想让网页和手机共用账号，请用右上角「手机扫码登录」。
             </p>
             <div className="w-48 min-h-48 rounded-xl bg-white p-3 flex items-center justify-center">
               {codeFailed ? <p className="text-xs text-gray-700">小程序码暂不可用，请在微信中搜索“哼两句成歌”。</p>
@@ -497,6 +558,7 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
         </div>
       )}
       <AudioExportModal isOpen={showExport} work={currentWork} onClose={() => setShowExport(false)} />
+      <WebLoginModal open={showLogin} onClose={() => setShowLogin(false)} onLinked={handleLinked} />
     </div>
   );
 };

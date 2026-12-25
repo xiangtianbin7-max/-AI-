@@ -144,6 +144,19 @@
         </view>
         <view class="again__btn"><text class="again__dot"></text>去录音</view>
       </view>
+      <!-- 一次性小问卷：用来统计「首页是否一看就懂」（后台 · 首页体验） -->
+      <view wx:if="{{surveyAsk && !sharedReadOnly}}" class="glass survey">
+        <view class="survey__head">
+          <text class="survey__q">第一次打开时，知道该怎么用吗？</text>
+          <text class="survey__x" bindtap="answerSurvey" data-a="" role="button" aria-label="关闭">×</text>
+        </view>
+        <view class="survey__opts">
+          <view class="survey__opt" bindtap="answerSurvey" data-a="clear" role="button">一看就懂</view>
+          <view class="survey__opt" bindtap="answerSurvey" data-a="took_time" role="button">琢磨了一会儿</view>
+          <view class="survey__opt" bindtap="answerSurvey" data-a="confused" role="button">没看懂</view>
+        </view>
+      </view>
+      <view wx:if="{{surveyThanks}}" class="survey-thanks">谢谢，我们会把它做得更好懂</view>
       <view wx:if="{{!sharedReadOnly && noCredits}}" class="credit-link" bindtap="goCredits" role="button">创作额度用完了 · 查看创作额度 ›</view>
 
       <image wx:if="{{shareCoverUrl}}" src="{{shareCoverUrl}}" binderror="onShareCoverError" style="position:fixed;left:-9999px;width:1px;height:1px" />

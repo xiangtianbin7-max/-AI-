@@ -10,6 +10,11 @@
 import React, { useEffect, useState } from 'react';
 import {
   LayoutDashboard,
+  TrendingUp,
+  Filter,
+  Megaphone,
+  MousePointerClick,
+  Clock3,
   Users,
   ReceiptText,
   Database,
@@ -20,20 +25,30 @@ import {
 } from 'lucide-react';
 import { getAdminToken, setAdminToken, validateAdminToken } from './adminApi';
 import { Button, Input, Panel } from './ui';
-import { OverviewPage } from './pages/Overview';
+import { OverviewPage } from './pages/Dashboard';
+import { GrowthPage } from './pages/Growth';
+import { FunnelPage } from './pages/Funnel';
+import { ChannelsPage } from './pages/Channels';
+import { HomeUxPage } from './pages/HomeUx';
+import { HabitsPage } from './pages/Habits';
 import { UsersPage } from './pages/Users';
 import { OrdersPage } from './pages/Orders';
 import { AssetsPage } from './pages/Assets';
 import { ApisPage } from './pages/Apis';
 
-export type AdminRoute = 'overview' | 'users' | 'orders' | 'assets' | 'apis';
+export type AdminRoute = 'overview' | 'growth' | 'funnel' | 'channels' | 'home' | 'habits' | 'users' | 'orders' | 'assets' | 'apis';
 
-const NAV: { key: AdminRoute; label: string; icon: React.FC<{ className?: string }>; desc: string }[] = [
-  { key: 'overview', label: '总览', icon: LayoutDashboard, desc: '关键运营指标' },
-  { key: 'users', label: '用户', icon: Users, desc: '账号 / 合并 / 账本' },
-  { key: 'orders', label: '订单财务', icon: ReceiptText, desc: '充值 / 营收 / 清理' },
-  { key: 'assets', label: '资产运维', icon: Database, desc: '作品 / 存储 / 对账' },
-  { key: 'apis', label: '接口注册表', icon: Webhook, desc: '可观测 / 启停 / 同步' },
+const NAV: { key: AdminRoute; label: string; icon: React.FC<{ className?: string }>; desc: string; group: string }[] = [
+  { key: 'overview', label: '经营总览', icon: LayoutDashboard, desc: '用户、生成、营收、成本、毛利', group: '经营' },
+  { key: 'growth', label: '增长与留存', icon: TrendingUp, desc: '每日新增、累计曲线、新人留存', group: '经营' },
+  { key: 'orders', label: '订单财务', icon: ReceiptText, desc: '营收、支付、复购、成本构成、订单明细', group: '经营' },
+  { key: 'funnel', label: '转化漏斗', icon: Filter, desc: '从进入到付费，每一步还剩多少人', group: '用户' },
+  { key: 'channels', label: '渠道与广告', icon: Megaphone, desc: '来源、分享、广告花费与回本', group: '用户' },
+  { key: 'home', label: '首页体验', icon: MousePointerClick, desc: '停留时长、看懂率、秒退、主动反馈', group: '用户' },
+  { key: 'habits', label: '用户习惯', icon: Clock3, desc: '活跃时段、风格偏好、创作频率、分群', group: '用户' },
+  { key: 'users', label: '用户明细', icon: Users, desc: '署名、来源、行为、付费，逐人可查', group: '用户' },
+  { key: 'assets', label: '资产运维', icon: Database, desc: '作品、存储、对账', group: '系统' },
+  { key: 'apis', label: '接口注册表', icon: Webhook, desc: '可观测、启停、同步', group: '系统' },
 ];
 
 /**
@@ -51,8 +66,8 @@ function currentSubRoute(): AdminRoute {
   return (NAV.find((n) => n.key === key)?.key as AdminRoute) || 'overview';
 }
 
-function go(sub: AdminRoute) {
-  window.location.hash = `#/${sub}`;
+function go(sub: AdminRoute, query = '') {
+  window.location.hash = `#/${sub}${query ? `?${query}` : ''}`;
 }
 
 /** 回到用户端：独立构建跳站点根，主包内嵌切回首页 hash。 */
@@ -105,11 +120,10 @@ export const AdminApp: React.FC = () => {
       } finally { setChecking(false); }
     };
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-900 p-4">
-        <Panel className="w-full max-w-sm" title={<span className="flex items-center gap-2 text-slate-900"><ShieldAlert className="w-4 h-4 text-amber-500" />管理后台登录</span>}>
-          <p className="text-xs text-[#636E72] mb-4">
-            输入服务端 <code className="bg-slate-100 px-1 rounded">ADMIN_TOKEN</code> 进入。令牌仅存于本机浏览器，
-            不会随代码提交。
+      <div className="adm-root min-h-screen flex items-center justify-center p-4">
+        <Panel className="w-full max-w-sm" title={<span className="flex items-center gap-2"><ShieldAlert className="w-4 h-4" />管理后台登录</span>}>
+          <p className="adm-meta mb-4">
+            输入服务端 <code className="bg-[#F1F1EE] px-1 rounded">ADMIN_TOKEN</code> 进入。令牌只存在这个浏览器标签页里，关闭即失效。
           </p>
           <Input
             type="password"
@@ -119,13 +133,13 @@ export const AdminApp: React.FC = () => {
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && submit()}
           />
-          {loginError && <p role="alert" className="text-xs text-red-600 mt-3">{loginError}</p>}
+          {loginError && <p role="alert" className="adm-meta !text-[#B42828] mt-3">{loginError}</p>}
           <Button tone="dark" className="w-full mt-3" onClick={submit} disabled={checking || !input.trim()}>
             {checking ? '正在验证…' : '进入后台'}
           </Button>
           <button
             onClick={() => (backToApp())}
-            className="w-full text-center text-xs text-[#B2BEC3] mt-3 hover:text-[#636E72] cursor-pointer"
+            className="w-full text-center adm-meta mt-3 hover:text-[#16181B] cursor-pointer"
           >
             返回小程序
           </button>
@@ -136,75 +150,51 @@ export const AdminApp: React.FC = () => {
 
   const active = NAV.find((n) => n.key === route) || NAV[0];
 
+  let lastGroup = '';
   return (
-    <div className="min-h-screen flex bg-[#FDFCFB] text-[#2D3436]">
-      {/* 侧边栏 */}
-      <aside className="w-60 shrink-0 bg-slate-900 text-slate-200 flex flex-col sticky top-0 h-screen">
-        <div className="px-5 py-5 border-b border-slate-800">
-          <div className="text-sm font-semibold text-white flex items-center gap-2">
-            <span className="w-7 h-7 rounded-lg bg-[#00B894] text-slate-900 grid place-items-center text-xs font-bold">
-              哼
-            </span>
-            运营后台
+    <div className="adm-root min-h-screen flex">
+      <aside className="w-56 shrink-0 bg-[#121314] flex flex-col sticky top-0 h-screen">
+        <div className="px-5 py-5 border-b border-[#232527]">
+          <div className="flex items-center gap-2.5">
+            <span className="w-7 h-7 rounded-md bg-white text-[#121314] grid place-items-center text-[13px] font-semibold">哼</span>
+            <span className="text-[14px] font-semibold text-white">运营后台</span>
           </div>
-          <p className="text-[11px] text-slate-400 mt-1">哼两句成歌 · 管理控制台</p>
+          <p className="text-[12px] text-[#7A7F85] mt-1.5">哼两句成歌</p>
         </div>
-
-        <nav className="flex-1 px-3 py-3 space-y-1 overflow-y-auto">
+        <nav className="flex-1 px-2 pb-3 overflow-y-auto">
           {NAV.map((n) => {
             const Icon = n.icon;
-            const isActive = n.key === active.key;
+            const header = n.group !== lastGroup ? n.group : '';
+            lastGroup = n.group;
             return (
-              <button
-                key={n.key}
-                onClick={() => go(n.key)}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-colors cursor-pointer ${
-                  isActive ? 'bg-slate-800 text-white' : 'text-slate-300 hover:bg-slate-800/60'
-                }`}
-              >
-                <Icon className="w-4 h-4" />
-                <span className="flex-1 text-left">{n.label}</span>
-              </button>
+              <React.Fragment key={n.key}>
+                {header && <div className="adm-nav-group">{header}</div>}
+                <button onClick={() => go(n.key)} className={`adm-nav-item ${n.key === active.key ? 'on' : ''}`} aria-current={n.key === active.key ? 'page' : undefined}>
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="flex-1 text-left">{n.label}</span>
+                </button>
+              </React.Fragment>
             );
           })}
         </nav>
-
-        <div className="px-3 py-3 border-t border-slate-800 space-y-1">
-          <button
-            onClick={() => (backToApp())}
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-slate-300 hover:bg-slate-800/60 cursor-pointer"
-          >
-            <Smartphone className="w-4 h-4" />
-            返回小程序
-          </button>
-          <button
-            onClick={() => {
-              setAdminToken('');
-              setAuthorized(false);
-            }}
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm text-slate-400 hover:bg-slate-800/60 cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" />
-            退出登录
-          </button>
+        <div className="px-2 py-3 border-t border-[#232527] space-y-0.5">
+          <button onClick={() => backToApp()} className="adm-nav-item"><Smartphone className="w-4 h-4" />返回用户端</button>
+          <button onClick={() => { setAdminToken(''); setAuthorized(false); }} className="adm-nav-item"><LogOut className="w-4 h-4" />退出登录</button>
         </div>
       </aside>
 
-      {/* 内容区 */}
       <main className="flex-1 min-w-0">
-        <header className="sticky top-0 z-10 bg-[#FDFCFB]/90 backdrop-blur border-b border-[#EEECE6] px-6 py-3.5 flex items-center justify-between">
-          <div>
-            <h1 className="text-base font-semibold text-[#2D3436]">{active.label}</h1>
-            <p className="text-xs text-[#B2BEC3]">{active.desc}</p>
-          </div>
-          <div className="flex items-center gap-2 text-[11px] text-[#B2BEC3]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#00B894]" />
-            令牌已就绪
-          </div>
+        <header className="sticky top-0 z-10 bg-[#F6F6F4]/92 backdrop-blur border-b border-[#E6E5E0] px-7 py-3.5">
+          <h1 className="adm-h1">{active.label}</h1>
+          <p className="adm-meta mt-0.5">{active.desc}</p>
         </header>
-
-        <div className="p-6 max-w-6xl mx-auto">
+        <div className="px-7 py-5 max-w-[1320px]">
           {route === 'overview' && <OverviewPage />}
+          {route === 'growth' && <GrowthPage />}
+          {route === 'funnel' && <FunnelPage />}
+          {route === 'channels' && <ChannelsPage />}
+          {route === 'home' && <HomeUxPage />}
+          {route === 'habits' && <HabitsPage onOpenSegment={(seg) => go('users', `segment=${seg}`)} />}
           {route === 'users' && <UsersPage />}
           {route === 'orders' && <OrdersPage />}
           {route === 'assets' && <AssetsPage />}

@@ -5,6 +5,11 @@ const workContext = require('../../utils/workContext.js');
 const shareCover = require('../../utils/shareCover.js');
 const mvPhotos = require('../../utils/mvPhotos.js');
 const coverArt = require('../../utils/coverArt.js');
+const tracker = require('../../utils/track.js');
+
+// 首页可理解度小问卷：第一次拿到歌后问一次，答过或关掉就不再出现
+const SURVEY_KEY = 'hum2song_survey_home_clarity';
+const SURVEY_ANSWERS = ['clear', 'took_time', 'confused'];
 
 const IDLE_LYRIC = '♪ 点播放，听听你的歌';
 
@@ -86,6 +91,7 @@ Page({
     // 产品决定：结果页默认播放完整版（2026-11-20）；只有显式 variant=short 才直接播高潮片段。
     this._requestedVariant = q && q.variant === 'short' ? 'short' : 'full';
     this.shareToken = String((q && q.shareToken) || '');
+    this._openedViaShare = Boolean(q && q.shareToken);
     this.setData({ jobId });
     if (wx.showShareMenu) wx.showShareMenu({ menus: ['shareAppMessage', 'shareTimeline'] });
 
@@ -112,6 +118,7 @@ Page({
   },
 
   onUnload() {
+    tracker.leave('detail');
     if (this.audio) {
       this.audio.stop();
       this.audio.destroy();
@@ -120,10 +127,17 @@ Page({
   },
 
   onHide() {
+    tracker.leave('detail');
     if (this.audio) this.audio.pause();
   },
 
   onShow() {
+    tracker.enter('detail');
+    if (!this.data.sharedReadOnly && !this._openedViaShare && !this.data.surveyAsk) {
+      let answered = '';
+      try { answered = wx.getStorageSync(SURVEY_KEY) || ''; } catch (e) { /* noop */ }
+      if (!answered) this.setData({ surveyAsk: true });
+    }
     const song = this.data.songs[this.data.songIndex];
     if (song) {
       this.setData({
@@ -138,6 +152,7 @@ Page({
 
   // 微信好友/群：分享当前正在听的 A 面或 B 面；好友打开分享页听完整版。
   onShareAppMessage() {
+    tracker.track('share_open', { target: 'friend', page: 'detail' });
     const song = this.data.songs[this.data.songIndex] || {};
     const cover = this.data.shareCoverUrl || shareCover.resolve(this.data.jobId, this.data.songIndex, song, !this.data.sharedReadOnly);
     const result = {
@@ -154,6 +169,7 @@ Page({
 
   // 朋友圈：以单页模式打开本页（只读、带分享令牌），同样默认播完整版。
   onShareTimeline() {
+    tracker.track('share_open', { target: 'timeline', page: 'detail' });
     const song = this.data.songs[this.data.songIndex] || {};
     const cover = this.data.shareCoverUrl || shareCover.resolve(this.data.jobId, this.data.songIndex, song, !this.data.sharedReadOnly);
     const result = {
@@ -433,6 +449,7 @@ Page({
       this.audio.pause();
       this.setData({ playing: false });
     } else {
+      tracker.track('song_play', { variant: 'full', page: this.data.sharedReadOnly ? 'detail_friend' : 'detail' });
       audioUtil.play(this.audio);
     }
   },
@@ -452,6 +469,14 @@ Page({
       this.setData({ starred: !this.data.starred });
       wx.showToast({ title: this.data.starred ? '已收藏，在「我的作品」置顶' : '已取消收藏', icon: 'none' });
     }
+  },
+
+  answerSurvey(e) {
+    const a = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.a;
+    if (SURVEY_ANSWERS.includes(a)) tracker.track('survey_answer', { q: 'home_clarity', a });
+    try { wx.setStorageSync(SURVEY_KEY, a || 'dismissed'); } catch (err) { /* noop */ }
+    this.setData({ surveyAsk: false, surveyThanks: SURVEY_ANSWERS.includes(a) });
+    if (SURVEY_ANSWERS.includes(a)) setTimeout(() => this.setData({ surveyThanks: false }), 2400);
   },
 
   showTimelineHelp() {

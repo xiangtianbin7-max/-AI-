@@ -5,6 +5,7 @@ const voiceConsent = require('../../utils/voiceConsent.js');
 const session = require('../../utils/session.js');
 const pendingSubmission = require('../../utils/pendingSubmission.js');
 const pendingCreation = require('../../utils/pendingCreation.js');
+const tracker = require('../../utils/track.js');
 
 const app = getApp();
 
@@ -175,6 +176,7 @@ Page({
   },
 
   onShow() {
+    tracker.enter('index');
     const pending = pendingCreation.get();
     const hasPendingSubmission = !!pendingSubmission.get();
     this.setData({ pendingJobId: app.globalData.pendingJobId || (pending && pending.jobId) || '', pendingSubmission: hasPendingSubmission });
@@ -200,6 +202,7 @@ Page({
   },
 
   onHide() {
+    tracker.leave('index');
     this._clearHints();
     this._clearClock();
     if (this.audioCtx) this.audioCtx.stop();
@@ -225,11 +228,13 @@ Page({
 
   resumeCreation() {
     if (!this.data.pendingJobId) return;
+    tracker.track('home_action', { action: 'resume' });
     wx.navigateTo({ url: '/pages/generating/generating?jobId=' + encodeURIComponent(this.data.pendingJobId) });
   },
 
   async recoverSubmission() {
     if (this.data.busy) return;
+    tracker.track('home_action', { action: 'recover' });
     const pending = pendingSubmission.get();
     if (!pending) { this.setData({ pendingSubmission: false }); return; }
     this.setData({ busy: true, tip: '', headline: '正在查询上次创作…', subline: '请稍候' });
@@ -261,10 +266,12 @@ Page({
   },
 
   goWorks() {
+    tracker.track('home_action', { action: 'works' });
     wx.switchTab({ url: '/pages/works/works' });
   },
 
   onUnload() {
+    tracker.leave('index');
     this._clearHints();
     this._clearClock();
     this._analysisSeq += 1;
@@ -290,6 +297,7 @@ Page({
   },
 
   togglePlay() {
+    tracker.track('home_action', { action: 'play_take' });
     if (!this.data.tempFilePath) {
       wx.showToast({ title: '先按住红键录一段', icon: 'none' });
       return;
@@ -337,6 +345,7 @@ Page({
   // ---------------- 录音（按住 / 点按 两种方式都支持） ----------------
 
   onRecTouchStart() {
+    if (!this.data.recording) tracker.track('home_action', { action: 'record' });
     this._pressAt = Date.now();
     this._holding = true;
     if (this.data.recording) {
@@ -393,6 +402,8 @@ Page({
   },
 
   _doStart() {
+    this._recStartedAt = Date.now();
+    tracker.track('record_start', { page: 'index' });
     if (this.audioCtx) {
       try { this.audioCtx.stop(); } catch (e) { /* noop */ }
     }
@@ -425,6 +436,10 @@ Page({
   },
 
   _onStop(res) {
+    if (this._recStartedAt) {
+      tracker.track('record_done', { sec: (Date.now() - this._recStartedAt) / 1000 });
+      this._recStartedAt = 0;
+    }
     this._clearTick();
     this._startPending = false;
     if (this.audioCtx) {
@@ -569,6 +584,7 @@ Page({
 
   rotateStyle() {
     if (this.data.analyzing) return;
+    tracker.track('home_action', { action: 'knob_style' });
     const i = (this.data.styleIndex + 1) % MUSIC_STYLES.length;
     this.setData({
       styleIndex: i,
@@ -580,6 +596,7 @@ Page({
 
   rotateMood() {
     if (this.data.analyzing) return;
+    tracker.track('home_action', { action: 'knob_mood' });
     const i = (this.data.moodIndex + 1) % MOOD_PRESETS.length;
     this.setData({
       moodIndex: i,
@@ -591,6 +608,7 @@ Page({
 
   rotateTrack() {
     if (this.data.analyzing) return;
+    tracker.track('home_action', { action: 'knob_track' });
     const i = (this.data.trackIndex + 1) % TRACK_PRESETS.length;
     this.setData({
       trackIndex: i,

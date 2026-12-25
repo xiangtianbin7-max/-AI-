@@ -9,7 +9,8 @@
     "pages/mv/mv",
     "pages/privacy/privacy",
     "pages/voice-consent/voice-consent",
-    "pages/orders/orders"
+    "pages/orders/orders",
+    "pages/weblogin/weblogin"
   ],
   "window": {
     "backgroundTextStyle": "light",

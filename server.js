@@ -2,7 +2,26 @@
 // 启动：node server.js   （先 cp .env.example .env 并填好密钥）
 import 'dotenv/config';
 import express from 'express';
-import { createMiniProgramCodeService } from './server/miniprogramCode.js';
+import { createMiniProgramCodeService, fetchMiniProgramCodeFor } from './server/miniprogramCode.js';
+// 经营分析：行为事件采集 + 后台报表（详见 server/store/analyticsStore.js、server/analytics/reports.js）
+import {
+  recordClientEvents,
+  recordServerEvent,
+  upsertAdSpend,
+  listAdSpend,
+  deleteAdSpend,
+} from './server/store/analyticsStore.js';
+import * as reports from './server/analytics/reports.js';
+import { sanitizeKnobs, usesProKnobs } from './server/generation/knobs.js';
+// 网页扫码登录（手机作品同步到网页）：详见 server/security/webLogin.js
+import {
+  createTicket as createWebLoginTicket,
+  confirmTicket as confirmWebLoginTicket,
+  isValidTicket as isValidWebLoginTicket,
+  markScanned as markWebLoginScanned,
+  pollTicket as pollWebLoginTicket,
+  sceneForTicket as webLoginScene,
+} from './server/security/webLogin.js';
 import { wechatAccessToken } from './server/safety/moderation.js';
 import { unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
@@ -467,6 +486,75 @@ app.patch('/api/v1/profile', async (req, res) => {
   const result = await updateUser(owner, { nickname });
   if (!result.ok) return res.status(500).json({ error: result.error || '昵称保存失败' });
   res.json({ ok: true, nickname: result.user.nickname });
+});
+
+// ───────────────────────── 行为事件采集 ─────────────────────────
+// 小程序与网页批量上报「做了什么」（进入渠道、页面停留、首页操作、分享、MV、下载…）。
+// 不需要登录：好友点开分享页时还没有会话，也要能记下「分享带来的访问」。
+// 只收白名单事件与白名单字段，见 analyticsStore.EVENTS；生成/分享页打开/MV 渲染只认服务端自己写的。
+app.post('/api/v1/events', (req, res) => {
+  const g = guardCheap(clientIp(req), { limit: 240, rule: 'events' });
+  if (!g.allowed) {
+    res.setHeader('Retry-After', String(g.retryAfterSec));
+    return res.status(429).json({ error: g.message, errorCode: g.code, retryAfterSec: g.retryAfterSec });
+  }
+  const ident = resolveRequestIdentity(req);
+  const userId = ident.via === 'token' ? ident.userId : '';
+  const anonId = String(req.body?.anonId || ident.deviceId || '').trim().slice(0, 80);
+  const platform = req.body?.platform === 'web' ? 'web' : 'mp';
+  const r = recordClientEvents(req.body?.events, { userId, anonId, platform });
+  // 上报失败不让客户端重试风暴：除了身份缺失，一律 200
+  if (!r.ok && r.reason === 'no_identity') return res.status(400).json({ ok: false, error: '缺少 anonId', errorCode: 'BAD_REQUEST' });
+  res.json({ ok: true, accepted: r.accepted, dropped: r.dropped });
+});
+
+// ───────────────────────── 网页扫码登录 ─────────────────────────
+// 网页端用小程序扫码，拿到与手机同一个账号的会话 → 手机生成的歌在网页上也能看、能下载。
+app.post('/api/v1/weblogin/ticket', cheapGuard('session'), (_req, res) => {
+  const t = createWebLoginTicket();
+  if (!t.ok) return res.status(503).json({ error: t.error, errorCode: 'WEBLOGIN_BUSY' });
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true, ticket: t.ticket, pollSecret: t.pollSecret, expiresIn: t.expiresIn, qrcodeUrl: `/api/v1/weblogin/qrcode/${t.ticket}` });
+});
+
+app.get('/api/v1/weblogin/qrcode/:ticket', cheapGuard('session'), async (req, res) => {
+  const ticket = String(req.params.ticket || '');
+  if (!isValidWebLoginTicket(ticket)) return res.status(400).json({ error: '登录码无效', errorCode: 'BAD_TICKET' });
+  try {
+    const envVersion = ['release', 'trial', 'develop'].includes(process.env.WEBLOGIN_ENV_VERSION) ? process.env.WEBLOGIN_ENV_VERSION : 'release';
+    const code = await fetchMiniProgramCodeFor({ getToken: wechatAccessToken, scene: webLoginScene(ticket), page: 'pages/weblogin/weblogin', envVersion });
+    res.set('Cache-Control', 'no-store');
+    res.type(code.contentType).send(code.bytes);
+  } catch {
+    res.set('Cache-Control', 'no-store');
+    res.status(503).json({ error: '登录码暂时生成不了，请稍后刷新', errorCode: 'MINIPROGRAM_CODE_UNAVAILABLE' });
+  }
+});
+
+app.post('/api/v1/weblogin/scan', async (req, res) => {
+  const owner = await userIdOf(req, res);
+  if (!owner) return;
+  res.json(markWebLoginScanned(String(req.body?.ticket || '')));
+});
+
+app.post('/api/v1/weblogin/confirm', async (req, res) => {
+  const owner = await userIdOf(req, res);
+  if (!owner) return;
+  const approve = req.body?.approve !== false;
+  const r = confirmWebLoginTicket(String(req.body?.ticket || ''), owner, { approve });
+  if (!r.ok) return res.status(r.status === 'expired' ? 410 : 409).json({ ...r, error: r.status === 'expired' ? '登录码已过期，请在电脑上刷新' : '这个登录码已经用过了' });
+  res.json(r);
+});
+
+app.post('/api/v1/weblogin/poll', cheapGuard('weblogin-poll'), (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const r = pollWebLoginTicket(String(req.body?.ticket || ''), String(req.body?.pollSecret || ''));
+  if (r.status === 'forbidden') return res.status(403).json({ ok: false, status: 'forbidden' });
+  if (r.status === 'confirmed' && r.userId) {
+    const token = issueToken({ userId: r.userId, deviceId: '' });
+    return res.json({ ok: true, status: 'confirmed', token, userId: r.userId, expiresIn: describeSession().defaultTtlSec });
+  }
+  res.json({ ok: r.ok, status: r.status });
 });
 
 /**
@@ -1132,7 +1220,9 @@ app.post('/api/v1/generate', async (req, res) => {
   /** @type {{key:string,userId:string}|null} */
   let idem = null;
   try {
-    const { audio, mimeType, knobs, deviceId, userId, audioId, analysisTicket } = req.body || {};
+    const { audio, mimeType, knobs: rawKnobs, deviceId, userId, audioId, analysisTicket } = req.body || {};
+    // 生成参数只收白名单字段，字符串限长去符号（网页端高级选项会把这些值拼进出歌提示词）
+    const knobs = sanitizeKnobs(rawKnobs);
     if (!audio && !audioId) {
       return res.status(400).json({ error: 'audio(base64) 或 audioId 不能为空', errorCode: 'BAD_REQUEST' });
     }
@@ -1261,6 +1351,7 @@ app.post('/api/v1/generate', async (req, res) => {
         retryable: false,
       });
     }
+    recordServerEvent('generate_submit', ownerId, { jobId, bucket: rsv.used, platform: ident.via === 'token' ? '' : 'device', pro: usesProKnobs(knobs) });
 
     const job = startPipeline({
       audioBase64,
@@ -1360,6 +1451,20 @@ function withSavedSongTitles(job, includeWorkId = false) {
   };
 }
 
+// 分享页被好友打开：同一 IP 30 分钟内重复读取同一首只记一次（页面会重试/轮询）
+const shareViewSeen = new Map();
+function noteShareView(req, job) {
+  try {
+    const now = Date.now();
+    const key = `${job.jobId}|${clientIp(req)}`;
+    if (shareViewSeen.size > 5000) for (const [k, t] of shareViewSeen) if (now - t > 1800000) shareViewSeen.delete(k);
+    const last = shareViewSeen.get(key);
+    if (last && now - last < 1800000) return;
+    shareViewSeen.set(key, now);
+    recordServerEvent('share_view', job.userId || '', { jobId: job.jobId, ownerId: job.userId || '' });
+  } catch { /* 统计旁路，不影响分享页 */ }
+}
+
 // 任务读取：owner 用 Session；好友用只读 Share Token。单独知道 jobId 不构成权限。
 app.get('/api/v1/task/:id', async (req, res) => {
   try {
@@ -1372,6 +1477,7 @@ app.get('/api/v1/task/:id', async (req, res) => {
     }
 
     if (access.via === 'share') {
+      noteShareView(req, snapshot);
       if (snapshot.status !== 'success') {
         return res.status(409).json({ error: '分享作品尚未完成', errorCode: 'SHARE_NOT_READY' });
       }
@@ -1517,6 +1623,7 @@ app.post('/api/v1/video/:jobId/:index', async (req, res) => {
       return res.status(500).json({ error: result.error || '分享视频生成失败', errorCode: 'VIDEO_RENDER_FAILED' });
     }
 
+    recordServerEvent('mv_done', job.userId || '', { variant, cached: Boolean(result.cached) });
     return res.json({
       ok: true,
       videoUrl: result.publicPath,
@@ -1897,6 +2004,72 @@ app.get('/api/v1/admin/orders/stat', async (req, res) => {
 app.post('/api/v1/admin/orders/sweep', async (req, res) => {
   if (!requireAdmin(req, res)) return;
   res.json(await sweepStaleOrders({}));
+});
+
+// ── 经营分析：总览 / 漏斗 / 渠道广告 / 首页体验 / 留存 / 习惯 / 用户 / 财务 ──
+// 口径说明见 docs/数据指标口径-20261225.md；报表只读，不修改任何业务数据。
+function analyticsRoute(path, build) {
+  app.get(path, async (req, res) => {
+    if (!requireAdmin(req, res)) return;
+    try {
+      res.json(await build(req));
+    } catch (e) {
+      logError(`[admin/analytics] ${path}`, e);
+      res.status(500).json({ error: '报表生成失败，请稍后重试', detail: String(e?.message || e).slice(0, 200) });
+    }
+  });
+}
+const daysOf = (req) => Number(req.query.days) || 30;
+analyticsRoute('/api/v1/admin/analytics/overview', (req) => reports.overview({ days: daysOf(req) }));
+analyticsRoute('/api/v1/admin/analytics/funnel', (req) => reports.funnel({
+  days: daysOf(req),
+  channel: String(req.query.channel || ''),
+  platform: String(req.query.platform || ''),
+  cohort: req.query.cohort === 'active' ? 'active' : 'new',
+}));
+analyticsRoute('/api/v1/admin/analytics/channels', (req) => reports.channels({ days: daysOf(req) }));
+analyticsRoute('/api/v1/admin/analytics/home', (req) => reports.home({ days: daysOf(req) }));
+analyticsRoute('/api/v1/admin/analytics/retention', (req) => reports.retention({ weeks: Number(req.query.weeks) || 8 }));
+analyticsRoute('/api/v1/admin/analytics/habits', (req) => reports.habits({ days: daysOf(req) }));
+analyticsRoute('/api/v1/admin/analytics/finance', (req) => reports.finance({ days: daysOf(req) }));
+analyticsRoute('/api/v1/admin/analytics/users', (req) => reports.userList({
+  q: String(req.query.q || '').slice(0, 60),
+  platform: String(req.query.platform || ''),
+  channel: String(req.query.channel || ''),
+  segment: String(req.query.segment || ''),
+  sort: String(req.query.sort || 'lastActive'),
+  limit: Number(req.query.limit) || 50,
+  offset: Number(req.query.offset) || 0,
+  days: daysOf(req),
+}));
+analyticsRoute('/api/v1/admin/analytics/user/:id', (req) => reports.userDetail(String(req.params.id || '')));
+
+app.get('/api/v1/admin/analytics/ad-conversions.csv', async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const csv = await reports.adConversionsCsv({ days: daysOf(req) });
+    res.set('Content-Disposition', `attachment; filename="ad-conversions-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.type('text/csv; charset=utf-8').send(`﻿${csv}`);
+  } catch (e) {
+    logError('[admin/ad-conversions]', e);
+    res.status(500).json({ error: '导出失败' });
+  }
+});
+
+// 广告花费：投放平台的消耗由运营每天录入（以后接腾讯广告 Marketing API 可自动同步）
+app.get('/api/v1/admin/ads/spend', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  res.json({ ok: true, rows: listAdSpend({ fromDay: String(req.query.from || '0000-00-00'), toDay: String(req.query.to || '9999-99-99') }) });
+});
+app.post('/api/v1/admin/ads/spend', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const r = upsertAdSpend(req.body || {});
+  if (!r.ok) return res.status(400).json(r);
+  res.json(r);
+});
+app.post('/api/v1/admin/ads/spend/delete', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  res.json(deleteAdSpend(req.body?.id));
 });
 
 // ── 资产：容量统计与对账 ──

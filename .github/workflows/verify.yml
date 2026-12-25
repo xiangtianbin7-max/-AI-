@@ -102,6 +102,12 @@ jobs:
       - name: Cost accounting and circuit breaker
         run: node tools/test-coststore.mjs
 
+      - name: Analytics events, reports and web QR login
+        run: node tools/test-analytics.mjs
+
+      - name: Generation knob whitelist
+        run: node tools/test-generation-knobs.mjs
+
       - name: User store merge idempotency
         run: node tools/test-userstore.mjs
 

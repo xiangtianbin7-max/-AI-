@@ -365,11 +365,22 @@ function lyricsSrc(jobId, index, shareToken) {
 }
 
 /** 额度变动明细（账单）：每一笔额度变动可追溯，对齐网页 CreditsPage 的 getLedger */
+/** 网页扫码登录：手机扫码后告诉服务器「已扫码」，再确认 / 拒绝 */
+function webLoginScan(ticket) {
+  return authRequest({ method: 'POST', path: '/weblogin/scan', data: { ticket } });
+}
+
+function webLoginConfirm(ticket, approve) {
+  return authRequest({ method: 'POST', path: '/weblogin/confirm', data: { ticket, approve: approve !== false } });
+}
+
 function getLedger(limit) {
   return authRequest({ path: `/account/entries?limit=${encodeURIComponent(limit || 100)}` });
 }
 
 module.exports = {
+  webLoginScan,
+  webLoginConfirm,
   baseUrl,
   url,
   assetUrl,
