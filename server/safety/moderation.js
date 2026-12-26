@@ -82,8 +82,13 @@ export async function wechatAccessToken() {
   }
   if (_tokenCache.token && Date.now() < _tokenCache.expireAt) return _tokenCache.token;
 
-  const url = `https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid=${encodeURIComponent(appid)}&secret=${encodeURIComponent(secret)}`;
-  const res = await fetch(url);
+  // 用稳定版接口：与普通 cgi-bin/token 互相隔离，别的程序再取凭证也不会把这里的挤掉；
+  // force_refresh=false 时有效期内重复调用返回同一个凭证，多进程共用也安全。
+  const res = await fetch('https://api.weixin.qq.com/cgi-bin/stable_token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ grant_type: 'client_credential', appid, secret, force_refresh: false }),
+  });
   const data = await res.json();
   if (!data?.access_token) throw new Error(`获取 access_token 失败：${JSON.stringify(data).slice(0, 200)}`);
 

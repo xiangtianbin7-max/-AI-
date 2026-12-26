@@ -1,5 +1,6 @@
 const api = require('../../utils/api.js');
 const purchase = require('../../utils/purchase.js');
+const tracker = require('../../utils/track.js');
 
 /**
  * 虚拟支付未配置完成时，iOS 不展示旧版 JSAPI 购买入口；
@@ -115,6 +116,7 @@ Page({
       return;
     }
 
+    tracker.track('pay_open', { sku });
     this.setData({ payingSku: sku });
     const before = Number(this.data.remaining) || 0;
 
@@ -131,16 +133,7 @@ Page({
       wx.hideLoading();
 
       if (!r.ok) {
-        if (r.cancelled) return;
-        if (r.phase === 'pay') {
-          wx.showModal({
-            title: '支付未能发起',
-            content: `${r.message}。请检查微信版本、网络和支付权限后重试。`,
-            showCancel: false,
-          });
-        } else {
-          wx.showModal({ title: '暂时无法支付', content: String(r.message || '支付失败'), showCancel: false });
-        }
+        purchase.showFailure(r);
         return;
       }
 

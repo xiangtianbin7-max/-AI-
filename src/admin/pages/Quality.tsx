@@ -37,9 +37,17 @@ export const QualityPage: React.FC = () => {
   ], [data]);
   const errTable = useDaysTable(dayList, errSeries);
 
+  const paySeries: Series[] = useMemo(() => [
+    { key: 'paid', label: '付成的订单', values: (data?.pay?.daily || []).map((d: any) => d.paid) },
+    { key: 'fails', label: '付款失败', values: (data?.pay?.daily || []).map((d: any) => d.fails) },
+  ], [data]);
+  const payTable = useDaysTable(dayList, paySeries);
+
   const s = data?.songs || {};
   const sp = data?.speed || {};
   const nt = data?.notify || {};
+  const py = data?.pay || {};
+  const reasonLabel = (k: string) => (py.reasons || []).find((x: any) => x.key === k)?.label || k;
 
   return (
     <div className="space-y-4">
@@ -48,9 +56,25 @@ export const QualityPage: React.FC = () => {
       <ErrorBox error={q.error || v.error} onRetry={() => { q.reload(); v.reload(); }} />
       {data && vir && (
         <>
-          <Notice>听完、喜欢、报错、订阅消息和「从哪看到我们」这几项，从新版小程序上线那天起才有数据。</Notice>
+          <Notice>听完、喜欢、报错、订阅消息和「从哪看到我们」从 2.0.0 起有数据；付款失败原因从 2.0.1 起有数据。</Notice>
 
-          <h2 className="adm-h3 pt-1">歌好不好听</h2>
+          <h2 className="adm-h3 pt-1">付款卡在哪</h2>
+          <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
+            <Kpi label="点了购买" value={py.opens ?? 0} sub={`${py.openUsers ?? 0} 人`} hint={data.definitions?.pay} />
+            <Kpi label="下单" value={py.ordersCreated ?? 0} sub="服务器建好的订单" />
+            <Kpi label="付成" value={py.ordersPaid ?? 0} sub={`¥${((py.paidFen || 0) / 100).toFixed(1)} · 已到账`} />
+            <Kpi label="付款失败" value={py.fails ?? 0} sub={`另有 ${py.cancels ?? 0} 次是自己关掉了付款面板`} />
+          </div>
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+            <ChartFrame title="每天付成和失败" desc="失败一直比付成多，就看右边是哪一类原因" legend={paySeries.map((x, i) => ({ label: x.label, color: SERIES[i] }))} table={payTable}>
+              <LineChart days={dayList} series={paySeries} />
+            </ChartFrame>
+            <Panel title="失败原因" desc="原因 · 手机系统 · 微信错误码（2.0.1 起上报）">
+              <HBarList items={(py.codes || []).map((x: any) => ({ label: `${reasonLabel(x.reason)} · ${x.os || '未知'}${x.code ? ` · 码 ${x.code}` : ''}`, value: x.n, sub: `${x.users} 人` }))} />
+            </Panel>
+          </div>
+
+          <h2 className="adm-h3 pt-2">歌好不好听</h2>
           <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
             <Kpi label="作者听完率" value={fmtPct(s.ownerEndRate)} sub={`${s.ownerEnds ?? 0} / ${s.ownerPlays ?? 0} 次播放`} hint={data.definitions?.endRate} />
             <Kpi label="好友听完率" value={fmtPct(s.friendEndRate)} sub={`${s.friendEnds ?? 0} / ${s.friendPlays ?? 0} 次播放`} hint={data.definitions?.endRate} />

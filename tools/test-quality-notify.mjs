@@ -96,7 +96,20 @@ try {
   A.recordServerEvent('generate_submit', 'u2', { jobId: 'job_d', ref: 'job_a' });
   A.recordServerEvent('generate_submit', 'u3', { jobId: 'job_e', ref: '' });
 
-  const sources = { analytics: A };
+  A.recordClientEvents([
+    ev('pay_open', { sku: 'credits_7_tier1' }), ev('pay_open', { sku: 'credits_7_tier1' }), ev('pay_open', { sku: 'credits_31_tier2' }),
+    ev('pay_fail', { phase: 'pay', reason: 'region', code: '-15009', mode: 'virtual', os: 'ios' }),
+    ev('pay_fail', { phase: 'pay', reason: 'cancel', code: '-2', mode: 'virtual', os: 'android' }),
+  ], { userId: 'u1', platform: 'mp' });
+  const nowIso = new Date().toISOString();
+  const sources = {
+    analytics: A,
+    orders: async () => [
+      { status: 'credited', credited: true, amountFen: 1290, createdAt: nowIso, paidAt: nowIso },
+      { status: 'pending', credited: false, amountFen: 1290, createdAt: nowIso, paidAt: '' },
+      { status: 'closed', credited: false, amountFen: 3990, createdAt: '2020-01-01T00:00:00.000Z', paidAt: '' },
+    ],
+  };
   const q = await R.quality({ days: 7 }, sources);
   eq([q.songs.ownerPlays, q.songs.ownerEnds], [2, 1], '作者播放 2 次、听完 1 次');
   eq(q.songs.ownerEndRate, 0.5, '作者听完率 50%');
@@ -108,6 +121,12 @@ try {
   eq(q.errors.top.map((x) => x.kind).sort(), ['Hackscript', 'TypeError'], '错误类型被清洗成短标识');
   eq(q.source, [{ key: 'douyin', label: '抖音', users: 1 }], '来源问题按中文显示');
   ok(q.speed.daily.find((x) => x.day === day)?.n === 2, '每日耗时按北京时间归日');
+
+  eq([q.pay.opens, q.pay.ordersCreated, q.pay.ordersPaid, q.pay.paidFen], [3, 2, 1, 1290], '点购买 3 次 / 区间内下单 2 笔 / 付成 1 笔 ¥12.9');
+  eq([q.pay.fails, q.pay.cancels], [1, 1], '失败不含取消，取消单独计数');
+  eq(q.pay.reasons.map((x) => x.label).sort(), ['自己关了付款面板', '苹果账号不是大陆地区'].sort(), '失败原因用中文显示');
+  ok(q.pay.codes.some((x) => x.code === '-15009' && x.os === 'ios'), '保留微信错误码和手机系统');
+  ok(q.pay.daily.find((x) => x.day === day)?.fails === 1 && q.pay.daily.find((x) => x.day === day)?.paid === 1, '每天：失败 1（不含取消）、付成 1');
 
   const v = await R.viral({ days: 7 }, sources);
   eq([v.sharers, v.shares, v.shareViews, v.sharedSongs, v.refCreators], [1, 1, 2, 1, 1], '分享人 / 次数 / 好友打开 / 歌数 / 带来的新创作者');
