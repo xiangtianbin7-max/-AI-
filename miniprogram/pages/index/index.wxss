@@ -369,6 +369,51 @@ page { background: #C7C5C0; }
 .machine-head { margin-bottom: 8rpx; }
 .alu-slab { padding: 12rpx; }
 .signal-strip { margin-top: 12rpx; }
-.hardware-panel { margin-top: 14rpx; padding: 2rpx 10rpx 6rpx; }
+.hardware-panel { margin-top: 8rpx; padding: 2rpx 10rpx 6rpx; }
 .page--compact .alu-slab { padding: 10rpx; }
 .page--compact .hardware-panel { margin-top: 12rpx; }
+
+/* 分割线回归（2026-12-26）：每个控件立在自己的一块铝板上，板与板之间是铣出来的细缝
+ * （一道暗线 + 一道高光，光从左上来），三个旋钮与下面三列按键上下对齐，一眼看出每块板管一件事。
+ * 按下去：整块板微微凹下，按键落到底座上、底边阴影收起；松手弹回。录音时录音板一直保持按下。 */
+.knob-cell, .action-cell, .action-stack, .stack-action { position: relative; }
+.knob-cell.metal-tile-bg, .action-cell.metal-tile-bg, .stack-action.metal-tile-bg {
+  background: linear-gradient(180deg, rgba(255,255,255,.26) 0%, rgba(255,255,255,0) 55%, rgba(0,0,0,.035) 100%);
+  box-shadow: none;
+  transition: background .07s ease-out, box-shadow .07s ease-out;
+}
+/* 细缝：横缝在两排之间，竖缝在列之间 */
+.control-panel { border-top: 2rpx solid rgba(0,0,0,.16); border-bottom: 2rpx solid rgba(0,0,0,.18); }
+.hardware-actions { position: relative; }
+.hardware-actions::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2rpx; z-index: 1; background: rgba(255,255,255,.85); pointer-events: none; }
+.bay--l { border-left: 2rpx solid rgba(0,0,0,.18); }
+.bay--l::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2rpx; background: rgba(255,255,255,.85); pointer-events: none; }
+.bay--t { border-top: 2rpx solid rgba(0,0,0,.18); }
+.bay--t::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2rpx; background: rgba(255,255,255,.85); pointer-events: none; }
+.action-stack { gap: 0; }
+
+/* 按下：板凹下去 */
+.knob-cell.bay--down, .action-cell.bay--down, .stack-action.stack-action--pressed {
+  background: linear-gradient(180deg, rgba(0,0,0,.06) 0%, rgba(0,0,0,.025) 100%);
+  box-shadow: inset 0 6rpx 12rpx -4rpx rgba(0,0,0,.22);
+}
+/* 按键：底边 6rpx 的「裙边」是键帽的厚度，按下时键帽落下 5rpx，裙边只剩 1rpx */
+.metal-button.tactile-key-raised, .stack-icon.raised-metal-key, .record-zone { transition: transform .06s ease-out, box-shadow .06s ease-out; }
+.bay--down .metal-button.tactile-key-raised, .stack-action--pressed .stack-icon.raised-metal-key {
+  transform: translateY(5rpx);
+  background: linear-gradient(180deg,#DCDBD6,#E6E5E1);
+  box-shadow: inset 0 3rpx 6rpx rgba(0,0,0,.16), 0 0 0 2rpx #A8A69F, 0 1rpx 0 #ABA9A3;
+}
+.stack-action--cta.stack-action--pressed .stack-icon.raised-metal-key {
+  animation: none;
+  transform: translateY(5rpx);
+  background: radial-gradient(120% 90% at 50% 12%,#3A3834 0%,#22211F 60%,#151515 100%);
+  box-shadow: inset 0 3rpx 6rpx rgba(0,0,0,.5), 0 0 0 2rpx #1B1B1B, 0 1rpx 0 #000;
+}
+/* 旋钮：按一下整只旋钮轻轻压下（转动角度写在 style 上，所以压的是外圈） */
+.knob-well { transition: transform .07s ease-out; }
+.bay--down .knob-well { transform: translateY(3rpx) scale(.98); }
+.page--compact .bay--down .knob-well { transform: translateY(2rpx) scale(.745); }
+/* 录音：按住时方形底座也一起落下，橙色键再落一点 */
+.bay--down .record-zone { transform: translateY(3rpx); box-shadow: inset 0 2rpx 0 #FFFFFF, inset 0 -2rpx 4rpx rgba(0,0,0,.08), 0 0 0 2rpx #A8A69F, 0 2rpx 0 #ABA9A3, 0 3rpx 4rpx -3rpx rgba(0,0,0,.3); }
+.record-key { transition: transform .06s ease-out, box-shadow .06s ease-out, background .06s ease-out; }

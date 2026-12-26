@@ -97,7 +97,7 @@
     <view class="hardware-panel">
     <view class="knob-caption"><text>AI 录完会自动调好 · 也可以点旋钮自己换</text></view>
     <view class="control-panel">
-      <view class="knob-cell metal-tile-bg {{analyzing ? 'knob-cell--ai' : ''}}" bindtap="rotateStyle">
+      <view class="knob-cell metal-tile-bg {{analyzing ? 'knob-cell--ai' : ''}}" bindtap="rotateStyle" hover-class="bay--down" hover-start-time="0" hover-stay-time="70">
         <view class="knob-well">
           <view class="knob-dots">
             <view wx:for="{{12}}" wx:key="*this" class="knob-dot knob-dot--{{index}}"></view>
@@ -110,7 +110,7 @@
         <view class="knob-en">曲风 · {{styles[styleIndex].enName}}</view>
       </view>
 
-      <view class="knob-cell metal-tile-bg {{analyzing ? 'knob-cell--ai' : ''}}" bindtap="rotateMood">
+      <view class="knob-cell metal-tile-bg bay--l {{analyzing ? 'knob-cell--ai' : ''}}" bindtap="rotateMood" hover-class="bay--down" hover-start-time="0" hover-stay-time="70">
         <view class="knob-well">
           <view class="knob-dots">
             <view wx:for="{{12}}" wx:key="*this" class="knob-dot knob-dot--{{index}}"></view>
@@ -123,7 +123,7 @@
         <view class="knob-en">情绪 · {{moods[moodIndex].enName}}</view>
       </view>
 
-      <view class="knob-cell metal-tile-bg {{analyzing ? 'knob-cell--ai' : ''}}" bindtap="rotateTrack">
+      <view class="knob-cell metal-tile-bg bay--l {{analyzing ? 'knob-cell--ai' : ''}}" bindtap="rotateTrack" hover-class="bay--down" hover-start-time="0" hover-stay-time="70">
         <view class="knob-well">
           <view class="knob-dots">
             <view wx:for="{{12}}" wx:key="*this" class="knob-dot knob-dot--{{index}}"></view>
@@ -139,7 +139,7 @@
 
     <!-- 物理控制区：录音前只有红键是亮的；录好后「生成」亮起 -->
     <view class="hardware-actions">
-      <view class="action-cell metal-tile-bg {{hasTake ? '' : 'is-sleep'}}" bindtap="togglePlay">
+      <view class="action-cell metal-tile-bg {{hasTake ? '' : 'is-sleep'}}" bindtap="togglePlay" hover-class="{{hasTake ? 'bay--down' : 'none'}}" hover-start-time="0" hover-stay-time="70">
         <view class="metal-button tactile-key-raised">
           <view class="{{playing ? 'icon-pause' : 'icon-play'}}"></view>
         </view>
@@ -147,7 +147,7 @@
         <text class="action-en">AUDITION</text>
       </view>
 
-      <view class="action-cell action-cell--rec metal-tile-bg">
+      <view class="action-cell action-cell--rec metal-tile-bg bay--l {{recording ? 'bay--down' : ''}}">
         <view class="record-zone">
           <view wx:if="{{!recording && !hasTake && !busy}}" class="record-halo"></view>
           <view wx:if="{{!recording && !hasTake && !busy}}" class="record-halo record-halo--late"></view>
@@ -171,7 +171,7 @@
         <text class="action-en action-en--rec">{{recording ? recSecondsText : 'REC / HOLD'}}</text>
       </view>
 
-      <view class="action-stack">
+      <view class="action-stack bay--l">
         <view class="stack-action metal-tile-bg {{busy ? 'stack-action--muted' : ''}} {{hasTake && !busy && !analyzing ? 'stack-action--cta' : ''}} {{hasTake || busy ? '' : 'is-sleep'}}" bindtap="submit" hover-class="stack-action--pressed" hover-start-time="0" hover-stay-time="0">
           <view class="stack-icon stack-icon--synth raised-metal-key">✦</view>
           <view>
@@ -179,7 +179,7 @@
             <view class="stack-en">SYNTH</view>
           </view>
         </view>
-        <view class="stack-action metal-tile-bg {{hasTake ? '' : 'is-sleep'}}" bindtap="retake" hover-class="stack-action--pressed" hover-start-time="0" hover-stay-time="0">
+        <view class="stack-action metal-tile-bg bay--t {{hasTake ? '' : 'is-sleep'}}" bindtap="retake" hover-class="{{hasTake ? 'stack-action--pressed' : 'none'}}" hover-start-time="0" hover-stay-time="0">
           <view class="stack-icon raised-metal-key">↶</view>
           <view>
             <view class="stack-label">重录</view>
