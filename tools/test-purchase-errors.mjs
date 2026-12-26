@@ -102,6 +102,31 @@ try {
   const r5 = await P.buy('credits_7_tier1', { paymentMode: 'virtual', before: 0 });
   ok(r5.ok && r5.credited && tracked.length === before, '付成：不上报失败，额度到账');
 
+  section('三点五、登录凭证不匹配（-15005 / -15007）：重新登录、只重试一次');
+  eq(P.classifyPayError('requestVirtualPayment:fail', -15005), 'sign', '-15005 归为签名');
+  eq(P.classifyPayError('requestVirtualPayment:fail', -15007), 'sign', '-15007 归为签名');
+  eq(P.classifyPayError('requestVirtualPayment:fail App Store top-up unsuccessful', 4), 'region', '苹果侧充值失败归为账号地区');
+  let orders = 0, logins = 0, pays = 0;
+  const origLogin = wx.login;
+  wx.login = (o) => { logins++; o.success({ code: `code_${logins}` }); };
+  api.createVirtualPayOrder = async () => { orders++; return { ok: true, data: { outTradeNo: `vp_${orders}`, payParams: { signData: '{}', paySig: 's', signature: 's' } } }; };
+  wx.requestVirtualPayment = (o) => { pays++; return pays === 1 ? o.fail({ errMsg: 'requestVirtualPayment:fail', errCode: -15005 }) : o.success(); };
+  remaining = 14; tracked.length = 0;
+  const r6 = await P.buy('credits_7_tier1', { paymentMode: 'virtual', before: 7 });
+  ok(r6.ok && r6.credited, '第一次签名错，自动重试后付成');
+  eq([logins, orders, pays], [2, 2, 2], '重试时重新登录、重新下单');
+  eq(tracked.map((x) => x.props.code), ['-15005:retry'], '第一次失败照样上报（标记为已重试）');
+  pays = 0; orders = 0; logins = 0; tracked.length = 0;
+  wx.requestVirtualPayment = (o) => { pays++; o.fail({ errMsg: 'requestVirtualPayment:fail', errCode: -15007 }); };
+  const r7 = await P.buy('credits_7_tier1', { paymentMode: 'virtual', before: 7 });
+  eq([r7.ok, r7.reason, pays, orders], [false, 'sign', 2, 2], '还失败就停，只重试一次');
+  eq(tracked.map((x) => x.props.code), ['-15007:retry', '-15007'], '两次失败都上报');
+  pays = 0; tracked.length = 0;
+  wx.requestVirtualPayment = (o) => { pays++; o.fail({ errMsg: 'requestVirtualPayment:fail cancel', errCode: -2 }); };
+  await P.buy('credits_7_tier1', { paymentMode: 'virtual', before: 7 });
+  eq(pays, 1, '用户取消不重试');
+  wx.login = origLogin;
+
   section('四、服务端改用稳定版凭证（与普通凭证隔离）');
   process.env.WX_APPID = 'wx_test'; process.env.WX_APP_SECRET = 'secret_test'; delete process.env.WX_ACCESS_TOKEN;
   const calls = [];
