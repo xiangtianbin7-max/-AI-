@@ -382,6 +382,12 @@ Page({
   },
 
   openPhotos() { if (!this.data.isRendering) this.setData({ photoSheet: true }); },
+  /** 右侧「照片」键：还没选照片就直接打开手机相册（少一步），选过了再打开管理面板。 */
+  tapPicKey() {
+    if (this.data.isRendering) return;
+    if (this.data.photos.length) this.openPhotos();
+    else this.addPhotos();
+  },
   closePhotos() { this.setData({ photoSheet: false }); },
   useAiCover() {
     if (this.data.isRendering) return;

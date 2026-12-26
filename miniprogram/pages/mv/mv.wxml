@@ -14,17 +14,22 @@
       <view class="stage" bindtap="togglePlay" aria-label="{{mode === 'video' ? (isPlayingPreview ? '暂停预览' : '播放预览') : '海报预览'}}">
         <canvas type="2d" id="stageCanvas" class="stage__canvas"></canvas>
         <view wx:if="{{mode === 'video' && !isPlayingPreview && !isRendering}}" class="stage__play"><view class="ik ik-play-w stage__play-ic"></view></view>
+        <!-- 只在界面上提示，不画进导出的视频 / 海报；点一下直接打开手机相册 -->
+        <view wx:if="{{!photos.length && !isPlayingPreview && !isRendering}}" class="stage__mine" catchtap="addPhotos" role="button" aria-label="用手机相册里的照片做画面">
+          <view class="stage__mine-plus"><view class="ik ik-plus stage__mine-ic"></view></view>
+          <text>用我的照片</text>
+        </view>
       </view>
     </view>
 
     <view class="side">
       <text class="cap mono side__cap">排版</text>
       <view wx:for="{{templates}}" wx:key="id" class="{{tpl === item.id ? 'key--down' : 'key'}} side__key" hover-class="key--down" data-id="{{item.id}}" bindtap="chooseTemplate" role="button" aria-selected="{{tpl === item.id}}">{{item.name}}</view>
-      <text class="cap mono side__cap">画面</text>
-      <view class="key side__key side__pic" hover-class="key--down" bindtap="openPhotos" role="button" aria-label="换画面">
+      <text class="cap mono side__cap">照片</text>
+      <view class="key side__key side__pic" hover-class="key--down" bindtap="tapPicKey" role="button" aria-label="{{photos.length ? '管理已选的照片' : '从手机相册加照片'}}">
         <image wx:if="{{photos.length}}" class="side__thumb" src="{{photos[0].url}}" mode="aspectFill" />
-        <image wx:elif="{{coverUrl}}" class="side__thumb" src="{{coverUrl}}" mode="aspectFill" />
-        <text class="side__pic-t">{{photos.length ? photos.length + ' 张' : 'AI 图'}}</text>
+        <view wx:else class="side__add"><view class="ik ik-plus side__add-ic"></view></view>
+        <text class="side__pic-t">{{photos.length ? photos.length + ' 张' : '加照片'}}</text>
       </view>
       <block wx:if="{{mode === 'video' && hasShort && hasFull}}">
         <text class="cap mono side__cap">片段</text>
@@ -71,7 +76,7 @@
   <view wx:if="{{photoSheet}}" class="sheet-mask" bindtap="closePhotos">
     <view class="alu sheet" catchtap="noop">
       <view class="sheet__head">
-        <text class="sheet__t">画面 <text class="mono sheet__n">{{photos.length}}/{{maxPhotos}}</text></text>
+        <text class="sheet__t">照片 <text class="mono sheet__n">{{photos.length}}/{{maxPhotos}}</text></text>
         <view class="sheet__x" bindtap="closePhotos" role="button" aria-label="关闭">×</view>
       </view>
       <scroll-view scroll-x class="strip-scroll" enable-flex enhanced show-scrollbar="{{false}}">
@@ -86,12 +91,13 @@
             <view wx:if="{{index === 0}}" class="thumb__tag">第 1 张</view>
             <view class="thumb__del" catchtap="removePhoto" data-id="{{item.id}}" role="button" aria-label="删掉这张">×</view>
           </view>
-          <view wx:if="{{photos.length < maxPhotos}}" class="thumb thumb--add" bindtap="addPhotos" role="button" aria-label="加照片">
+          <view wx:if="{{photos.length < maxPhotos}}" class="thumb thumb--add" bindtap="addPhotos" role="button" aria-label="从手机相册加照片">
             <view class="ik ik-plus"></view>
+            <text class="thumb__add-t">相册</text>
           </view>
         </view>
       </scroll-view>
-      <text class="sheet__tip">按顺序轮播 · 点一张设为第 1 张</text>
+      <text class="sheet__tip">最多 {{maxPhotos}} 张手机照片，按顺序轮播 · 点一张设为第 1 张</text>
     </view>
   </view>
 

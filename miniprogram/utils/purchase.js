@@ -78,7 +78,10 @@ function freshWxLoginCode() {
 function classifyPayError(msg, code) {
   const m = String(msg || '');
   if (/cancel/i.test(m) || code === -2) return 'cancel';
-  if (/大陆|地区|region/i.test(m)) return 'region';
+  // -15005 用户态签名错误 / -15007 session_key 过期：重新 wx.login 再下单一次即可
+  if (code === -15005 || code === -15007) return 'sign';
+  // 苹果侧充值失败（多为 App Store 账号不是大陆地区）
+  if (/大陆|地区|region|App Store/i.test(m)) return 'region';
   if (/not support|不支持|版本|version/i.test(m)) return 'version';
   if (/sign|签名|session|登录/i.test(m)) return 'sign';
   if (/network|timeout|网络|超时/i.test(m)) return 'network';
@@ -227,17 +230,9 @@ async function buy(sku, opts = {}) {
   return r;
 }
 
-async function buyOnce(pkg, paymentMode, opts) {
+/** 下单 + 拉起支付面板。虚拟支付每次都用新的 wx.login code，让签名用的 session_key 是最新的。 */
+async function orderAndPay(pkg, paymentMode, stage) {
   const sku = pkg.sku;
-  const stage = typeof opts.onStage === 'function' ? opts.onStage : () => {};
-  const before = Number(opts.before) || 0;
-
-  stage('ordering');
-  const session = await api.ensureSession();
-  if (!session.ok) {
-    return { ok: false, phase: 'order', reason: 'sign', code: 'session', message: session.error || '微信登录失败', pkg };
-  }
-
   let order;
   if (paymentMode === 'virtual') {
     const code = await freshWxLoginCode();
@@ -256,13 +251,33 @@ async function buyOnce(pkg, paymentMode, opts) {
       pkg,
     };
   }
-
   stage('paying');
   const pay = order.data.payParams;
   const paid = paymentMode === 'virtual' ? await requestVirtualPayment(pay) : await requestJsapiPayment(pay);
   if (!paid.ok) {
     return { ok: false, phase: 'pay', cancelled: !!paid.cancelled, reason: paid.reason, code: paid.code, message: paid.message, pkg };
   }
+  return { ok: true, order };
+}
+
+async function buyOnce(pkg, paymentMode, opts) {
+  const stage = typeof opts.onStage === 'function' ? opts.onStage : () => {};
+  const before = Number(opts.before) || 0;
+
+  stage('ordering');
+  const session = await api.ensureSession();
+  if (!session.ok) {
+    return { ok: false, phase: 'order', reason: 'sign', code: 'session', message: session.error || '微信登录失败', pkg };
+  }
+
+  let attempt = await orderAndPay(pkg, paymentMode, stage);
+  // 登录凭证不匹配（-15005 / -15007）时：先把这次失败记下，再重新登录、重新下单，只重试一次
+  if (!attempt.ok && attempt.phase === 'pay' && attempt.reason === 'sign' && paymentMode === 'virtual') {
+    reportFailure(Object.assign({}, attempt, { code: `${attempt.code || ''}:retry` }), paymentMode);
+    attempt = await orderAndPay(pkg, paymentMode, stage);
+  }
+  if (!attempt.ok) return attempt;
+  const order = attempt.order;
 
   stage('crediting');
   // 支付成功后主动向微信查单；查到 SUCCESS 时服务端立即幂等入账，不只等异步回调。
