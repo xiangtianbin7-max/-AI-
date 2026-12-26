@@ -5,6 +5,11 @@ const workContext = require('../../utils/workContext.js');
 const shareCover = require('../../utils/shareCover.js');
 const mvPhotos = require('../../utils/mvPhotos.js');
 const coverArt = require('../../utils/coverArt.js');
+const tracker = require('../../utils/track.js');
+const shareRef = require('../../utils/shareRef.js');
+
+// 黑屏进度刻度：46 根，每 5 根一根长刻度（首页可理解度小问卷已挪到等待页）
+const TICKS = Array.from({ length: 46 }, (_, i) => i);
 
 const IDLE_LYRIC = '♪ 点播放，听听你的歌';
 
@@ -69,6 +74,7 @@ Page({
     sharedReadOnly: false,
     // 矮屏（如 375×667）：缩小磁带，让「发给好友 / 做成短视频」留在首屏
     compact: false,
+    ticks: TICKS,
     prePickedCount: 0,
     creditHint: '',
     noCredits: false,
@@ -86,11 +92,18 @@ Page({
     // 产品决定：结果页默认播放完整版（2026-11-20）；只有显式 variant=short 才直接播高潮片段。
     this._requestedVariant = q && q.variant === 'short' ? 'short' : 'full';
     this.shareToken = String((q && q.shareToken) || '');
+    this._openedViaShare = Boolean(q && q.shareToken);
     this.setData({ jobId });
     if (wx.showShareMenu) wx.showShareMenu({ menus: ['shareAppMessage', 'shareTimeline'] });
 
     this.audio = audioUtil.createInnerAudioContext({
-      onEnded: () => this.setData({ playing: false }),
+      onEnded: () => {
+        this.setData({ playing: false });
+        // 歌曲质量信号：完整听完（高潮片段听完不算）
+        if (this.data.variant === 'full') {
+          tracker.track('song_end', { variant: this.data.songIndex === 1 ? 'B' : 'A', page: this.data.sharedReadOnly ? 'detail_friend' : 'detail' });
+        }
+      },
       onPlay: () => {
         this.setData({ playing: true });
         this._applyPendingSeek();
@@ -112,6 +125,7 @@ Page({
   },
 
   onUnload() {
+    tracker.leave('detail');
     if (this.audio) {
       this.audio.stop();
       this.audio.destroy();
@@ -120,10 +134,12 @@ Page({
   },
 
   onHide() {
+    tracker.leave('detail');
     if (this.audio) this.audio.pause();
   },
 
   onShow() {
+    tracker.enter('detail');
     const song = this.data.songs[this.data.songIndex];
     if (song) {
       this.setData({
@@ -138,6 +154,7 @@ Page({
 
   // 微信好友/群：分享当前正在听的 A 面或 B 面；好友打开分享页听完整版。
   onShareAppMessage() {
+    tracker.track('share_open', { target: 'friend', page: 'detail' });
     const song = this.data.songs[this.data.songIndex] || {};
     const cover = this.data.shareCoverUrl || shareCover.resolve(this.data.jobId, this.data.songIndex, song, !this.data.sharedReadOnly);
     const result = {
@@ -154,6 +171,7 @@ Page({
 
   // 朋友圈：以单页模式打开本页（只读、带分享令牌），同样默认播完整版。
   onShareTimeline() {
+    tracker.track('share_open', { target: 'timeline', page: 'detail' });
     const song = this.data.songs[this.data.songIndex] || {};
     const cover = this.data.shareCoverUrl || shareCover.resolve(this.data.jobId, this.data.songIndex, song, !this.data.sharedReadOnly);
     const result = {
@@ -167,6 +185,8 @@ Page({
 
   _shareTitle() {
     if (this.data.sharedReadOnly) return '《' + this.data.title + '》· 朋友用哼唱做的歌';
+    // 听了朋友的歌之后做的：卡片标题就是一句回应，朋友收到会点开
+    if (shareRef.isReply(this.data.jobId)) return '听了你的歌，我也做了一首《' + this.data.title + '》';
     return '我哼了两句，AI 写成了《' + this.data.title + '》';
   },
 
@@ -433,6 +453,7 @@ Page({
       this.audio.pause();
       this.setData({ playing: false });
     } else {
+      tracker.track('song_play', { variant: 'full', page: this.data.sharedReadOnly ? 'detail_friend' : 'detail' });
       audioUtil.play(this.audio);
     }
   },
@@ -450,8 +471,43 @@ Page({
     const r = await api.starWork(this.data.workId, !this.data.starred);
     if (r.ok) {
       this.setData({ starred: !this.data.starred });
+      // 歌曲质量信号：A/B 哪首更讨喜
+      tracker.track('song_like', { v: this.data.starred ? 'like' : 'unlike', variant: this.data.songIndex === 1 ? 'B' : 'A' });
       wx.showToast({ title: this.data.starred ? '已收藏，在「我的作品」置顶' : '已取消收藏', icon: 'none' });
     }
+  },
+
+  noop() {},
+
+  // 改歌名：就地弹一个输入框，不再跳到分享页
+  renameSong() {
+    if (this.data.sharedReadOnly) return;
+    wx.showModal({
+      title: '改歌名',
+      editable: true,
+      placeholderText: '给这首歌起个名字',
+      content: this.data.title,
+      confirmText: '保存',
+      success: async (res) => {
+        if (!res || !res.confirm) return;
+        const clean = String(res.content || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+        if (!clean || clean === this.data.title) return;
+        if (!this.data.workId) await this._matchWork();
+        const workId = this.data.workId;
+        if (!workId) {
+          wx.showToast({ title: '作品还没入库，请稍后重试', icon: 'none' });
+          return;
+        }
+        const r = await api.renameWork(workId, clean);
+        if (!r.ok) {
+          wx.showToast({ title: r.error || '改名失败', icon: 'none' });
+          return;
+        }
+        const side = this.data.songIndex;
+        this.setData({ title: clean, [`songs[${side}].title`]: clean });
+        wx.showToast({ title: '已改名', icon: 'success' });
+      },
+    });
   },
 
   showTimelineHelp() {
@@ -507,7 +563,7 @@ Page({
         // 朋友圈单页模式不能跳转：提示用户进入完整小程序
         wx.showModal({
           title: '去做一首自己的歌',
-          content: '点屏幕下方「前往小程序」，按住红键哼两句就可以开始。',
+          content: '点屏幕下方「前往小程序」，按住录音键哼两句就可以开始。',
           showCancel: false,
           confirmText: '好的',
         });

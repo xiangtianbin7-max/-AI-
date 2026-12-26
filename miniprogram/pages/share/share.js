@@ -1,9 +1,11 @@
 const api = require('../../utils/api.js');
 const fmt = require('../../utils/format.js');
+const tracker = require('../../utils/track.js');
 const audioUtil = require('../../utils/audio.js');
 const workContext = require('../../utils/workContext.js');
 const shareCover = require('../../utils/shareCover.js');
 const coverArt = require('../../utils/coverArt.js');
+const shareRef = require('../../utils/shareRef.js');
 
 const BRAND = 'hum2.cn';
 const AI_SHORT = 'AI 生成';
@@ -72,6 +74,8 @@ Page({
   },
 
   onLoad(q) {
+    // 海报上的「这首歌」小程序码：scene = s=<短码>，先换出 jobId 和只读凭证再加载
+    this._sceneCode = shareRef.parseScene(q);
     const jobId = (q && q.jobId) || '';
     const songIndex = Math.max(0, Number(q && q.side) || 0);
     this.jobId = jobId;
@@ -80,7 +84,7 @@ Page({
     // 结果页的「改歌名 / 海报 / 下载」直接定位到对应功能
     this._focus = String((q && q.focus) || '');
     this.setData({
-      jobId, songIndex, recipient: Boolean(this.shareToken), sideLabel: songIndex === 0 ? 'A SIDE' : 'B SIDE',
+      jobId, songIndex, recipient: Boolean(this.shareToken || this._sceneCode), sideLabel: songIndex === 0 ? 'A SIDE' : 'B SIDE',
       coverSeed: jobId + '_' + songIndex,
       bgGrad: coverArt.palette(jobId + '_' + songIndex).gradient,
     });
@@ -89,7 +93,8 @@ Page({
     if (this.data.recipient && wx.setNavigationBarTitle) wx.setNavigationBarTitle({ title: '哼两句成歌' });
     if (!this.data.recipient) this._loadCreator();
     this.audio = audioUtil.createInnerAudioContext({
-      onEnded: () => this.setData({ isPlayingPreview: false }),
+      // 好友听完一整首：「我也哼两句」轻轻亮一下，不弹窗、不加字
+      onEnded: () => this.setData({ isPlayingPreview: false, heardAll: true }),
       onStop: () => this.setData({ isPlayingPreview: false }),
       onPlay: () => this.setData({ isPlayingPreview: true }),
       onPause: () => this.setData({ isPlayingPreview: false }),
@@ -107,6 +112,7 @@ Page({
   },
 
   onShow() {
+    tracker.enter(this.data.recipient ? 'share_friend' : 'share');
     if (this.data.recipient || !this._song) return;
     const coverPhotoUrl = shareCover.resolve(this.jobId, this.data.songIndex, this._song);
     if (coverPhotoUrl !== this.data.coverPhotoUrl) {
@@ -114,9 +120,13 @@ Page({
     }
   },
 
-  onHide() { if (this.audio) this.audio.pause(); },
+  onHide() {
+    tracker.leave(this.data.recipient ? 'share_friend' : 'share');
+    if (this.audio) this.audio.pause();
+  },
 
   onUnload() {
+    tracker.leave(this.data.recipient ? 'share_friend' : 'share');
     if (this.audio) {
       this.audio.stop();
       this.audio.destroy();
@@ -125,10 +135,12 @@ Page({
   },
 
   onShareAppMessage() {
+    tracker.track('share_open', { target: 'friend', page: 'share' });
     return { ...this._shareCard(), path: '/pages/share/share?' + this._shareQuery() };
   },
 
   onShareTimeline() {
+    tracker.track('share_open', { target: 'timeline', page: 'share' });
     return { ...this._shareCard(), query: this._shareQuery() };
   },
 
@@ -153,9 +165,29 @@ Page({
     });
   },
 
-  async _load() {
+  async _resolveScene() {
     this.setData({ loadError: '' });
-    const r = await api.getTask(this.jobId, this.data.recipient ? this.shareToken : '');
+    const r = await api.resolveShareCode(this._sceneCode);
+    if (!r.ok || !r.data || !r.data.jobId) {
+      this.setData({ loadError: r.status === 404 ? '这首歌找不到了' : (r.error || '加载失败，请重试') });
+      return;
+    }
+    const songIndex = Number(r.data.side) === 1 ? 1 : 0;
+    this.jobId = String(r.data.jobId);
+    this.songIndex = songIndex;
+    this.shareToken = String(r.data.shareToken || '');
+    this.setData({
+      jobId: this.jobId, songIndex, sideLabel: songIndex === 0 ? 'A SIDE' : 'B SIDE',
+      coverSeed: this.jobId + '_' + songIndex,
+      bgGrad: coverArt.palette(this.jobId + '_' + songIndex).gradient,
+    });
+    this._load();
+  },
+
+  async _load() {
+    if (!this.jobId && this._sceneCode) return this._resolveScene();
+    this.setData({ loadError: '' });
+    const r = await api.getTask(this.jobId, this.data.recipient ? this.shareToken : '', this.songIndex);
     if (!r.ok) {
       this.setData({ loadError: r.error || '加载失败，请重试' });
       return;
@@ -199,6 +231,8 @@ Page({
       shareReady: Boolean(this.shareToken),
     });
     this._setSrc('full');
+    // 好友听的是谁的歌：7 天内自己做歌时带上，作者能看到「几位朋友也做了一首」
+    if (this.data.recipient) shareRef.remember(this.jobId, index);
     if (this.data.shareReady) wx.showShareMenu?.({ menus: ['shareAppMessage', 'shareTimeline'] });
     if (this._focus && !this.data.recipient) {
       const focus = this._focus;
@@ -362,6 +396,7 @@ Page({
         return;
       }
       try { wx.setStorageSync(CREATOR_STORAGE_KEY, { nickname }); } catch (e) { /* 凭服务器保存的昵称继续。 */ }
+      tracker.track('profile_set', { field: 'nickname' });
       this.setData({ creatorName: nickname, coverCardPath: '', posterPath: '' });
       this._prepareCard();
     } finally {
@@ -407,6 +442,7 @@ Page({
 
   // ------- 下载歌词（沙盒） -------
   downloadLyrics() {
+    tracker.track('download', { format: 'lyrics' });
     wx.showLoading({ title: '下载中' });
     const url = api.lyricsSrc(this.jobId, this.data.songIndex, this.shareToken);
     wx.downloadFile({
@@ -436,6 +472,7 @@ Page({
   // ------- 下载音频（沙盒） -------
   downloadAudio() {
     const format = 'mp3';
+    tracker.track('download', { format, variant: this.data.mode || '' });
     wx.showLoading({ title: '下载中' });
     const url = api.audioSrc(this.jobId, this.data.songIndex, this.data.shareMode, format, this.shareToken);
     wx.downloadFile({
@@ -473,6 +510,7 @@ Page({
   // 微信不允许后台指定某个会话。这里下载真实音频后调用 shareFileMessage，
   // 由用户在微信原生面板中选择好友、群聊或文件传输助手。
   shareAudioFile() {
+    tracker.track('share_open', { target: 'file', page: 'share' });
     if (typeof wx.shareFileMessage !== 'function') {
       wx.showModal({
         title: '当前微信版本不支持',
@@ -522,6 +560,7 @@ Page({
 
   // ------- 复制口令 -------
   copyLink() {
+    tracker.track('share_open', { target: 'link', page: 'share' });
     const aiTag = `（${AI_SHORT}）`;
     const sec = this.data.shareMode === 'short' ? this.data.shortSecText : this.data.fullSecText;
     const text =
@@ -759,6 +798,7 @@ Page({
 
   // 保存海报到相册（对齐网页 ShareExportPage 的"保存高清海报到相册"）
   savePosterAlbum() {
+    tracker.track('share_open', { target: 'poster', page: 'share' });
     this.makePoster({ save: true });
   },
 
@@ -805,6 +845,7 @@ Page({
 
   /** 好友视角：去首页录一首自己的歌（朋友圈单页模式无法跳转时给出提示）。 */
   goCreate() {
+    if (this.data.recipient) shareRef.remember(this.jobId, this.songIndex);
     if (this.audio) {
       this.audio.pause();
       this.setData({ isPlayingPreview: false });
@@ -814,7 +855,7 @@ Page({
       fail: () => {
         wx.showModal({
           title: '去做一首自己的歌',
-          content: '点屏幕下方「前往小程序」，按住红键哼两句就可以开始。',
+          content: '点屏幕下方「前往小程序」，按住录音键哼两句就可以开始。',
           showCancel: false,
           confirmText: '好的',
         });

@@ -1,9 +1,9 @@
 {
   "navigationBarTitleText": "专属歌曲",
-  "navigationBarBackgroundColor": "#121316",
-  "navigationBarTextStyle": "white",
-  "backgroundColor": "#121316",
-  "backgroundTextStyle": "light",
+  "navigationBarBackgroundColor": "#D6D4CF",
+  "navigationBarTextStyle": "black",
+  "backgroundColor": "#C7C5C0",
+  "backgroundTextStyle": "dark",
   "usingComponents": {
     "ai-badge": "/components/ai-badge/ai-badge",
     "cover-art": "/components/cover-art/cover-art"

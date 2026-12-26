@@ -1,9 +1,9 @@
 {
   "navigationBarTitleText": "哼两句成歌",
-  "navigationBarBackgroundColor": "#878B91",
+  "navigationBarBackgroundColor": "#D6D4CF",
   "navigationBarTextStyle": "black",
-  "backgroundColor": "#6E7177",
-  "backgroundColorTop": "#878B91",
-  "backgroundColorBottom": "#6E7177",
+  "backgroundColor": "#C7C5C0",
+  "backgroundColorTop": "#D6D4CF",
+  "backgroundColorBottom": "#C7C5C0",
   "usingComponents": {}
 }

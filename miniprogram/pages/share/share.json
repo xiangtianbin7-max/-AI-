@@ -1,11 +1,11 @@
 {
   "navigationBarTitleText": "分享与下载",
-  "navigationBarBackgroundColor": "#121316",
-  "navigationBarTextStyle": "white",
+  "navigationBarBackgroundColor": "#D6D4CF",
+  "navigationBarTextStyle": "black",
   "usingComponents": {
     "ai-badge": "/components/ai-badge/ai-badge",
     "cover-art": "/components/cover-art/cover-art"
   },
-  "backgroundColor": "#121316",
-  "backgroundTextStyle": "light"
+  "backgroundColor": "#C7C5C0",
+  "backgroundTextStyle": "dark"
 }

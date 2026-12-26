@@ -215,7 +215,7 @@ function analyzeAudio({ audioId, mimeType }) {
  * ⚠️ idemKey 必须由调用方在**这一次创作**内保持不变：
  *    连点两下、断网重试都复用同一个键，后端才认得出是同一笔，不会扣两次额度。
  */
-function generate({ audioId, mimeType, knobs, idemKey, analysisTicket, expectedUserId }) {
+function generate({ audioId, mimeType, knobs, idemKey, analysisTicket, expectedUserId, refJob }) {
   return authRequest({
     method: 'POST',
     path: '/generate',
@@ -227,6 +227,8 @@ function generate({ audioId, mimeType, knobs, idemKey, analysisTicket, expectedU
       deviceId: session.getDeviceId(),
       userId: session.getUserId(),
       analysisTicket: analysisTicket || '',
+      // 从好友的歌点「我也哼两句」来的：带上来源歌曲，作者那边能看到「几位朋友也做了一首」
+      refJob: refJob || '',
     },
     timeout: 60000,
     expectedUserId,
@@ -237,12 +239,34 @@ function recoverGeneration(idemKey) {
   return authRequest({ path: '/generate/recovery', header: { 'Idempotency-Key': idemKey } });
 }
 
-function getTask(jobId, shareToken) {
+function getTask(jobId, shareToken, side) {
   const path = `/task/${encodeURIComponent(jobId)}`;
   if (shareToken) {
-    return request({ path, useSession: false, header: { 'X-Share-Token': shareToken } });
+    // side 只用于统计好友听的是 A 面还是 B 面
+    const q = Number(side) === 1 ? '?side=1' : '';
+    return request({ path: path + q, useSession: false, header: { 'X-Share-Token': shareToken } });
   }
   return authRequest({ path });
+}
+
+/** 作者取这首歌的短码（海报上的「这首歌」小程序码用）。返回 { code, qrPath }。 */
+function createShareCode(jobId, side) {
+  return authRequest({ method: 'POST', path: '/share/code', data: { jobId, side: Number(side) === 1 ? 1 : 0 } });
+}
+
+/** 「歌做好了」订阅消息的模板 ID（服务器没配则为空，客户端就不弹授权）。 */
+function getNotifyConfig() {
+  return request({ path: '/notify/config', useSession: false });
+}
+
+/** 用户同意订阅后，告诉服务器这首歌做好时发一条。 */
+function subscribeSongReady(jobId) {
+  return authRequest({ method: 'POST', path: '/notify/song-ready', data: { jobId } });
+}
+
+/** 好友扫海报码进来：短码换 { jobId, side, shareToken }，不需要登录。 */
+function resolveShareCode(code) {
+  return request({ path: `/share/resolve/${encodeURIComponent(code)}`, useSession: false });
 }
 
 
@@ -365,11 +389,22 @@ function lyricsSrc(jobId, index, shareToken) {
 }
 
 /** 额度变动明细（账单）：每一笔额度变动可追溯，对齐网页 CreditsPage 的 getLedger */
+/** 网页扫码登录：手机扫码后告诉服务器「已扫码」，再确认 / 拒绝 */
+function webLoginScan(ticket) {
+  return authRequest({ method: 'POST', path: '/weblogin/scan', data: { ticket } });
+}
+
+function webLoginConfirm(ticket, approve) {
+  return authRequest({ method: 'POST', path: '/weblogin/confirm', data: { ticket, approve: approve !== false } });
+}
+
 function getLedger(limit) {
   return authRequest({ path: `/account/entries?limit=${encodeURIComponent(limit || 100)}` });
 }
 
 module.exports = {
+  webLoginScan,
+  webLoginConfirm,
   baseUrl,
   url,
   assetUrl,
@@ -381,6 +416,10 @@ module.exports = {
   generate,
   recoverGeneration,
   getTask,
+  createShareCode,
+  resolveShareCode,
+  getNotifyConfig,
+  subscribeSongReady,
   renderShareVideo,
   getAccount,
   getProfile,

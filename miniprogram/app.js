@@ -1,5 +1,9 @@
 const api = require('./utils/api.js');
 const session = require('./utils/session.js');
+const tracker = require('./utils/track.js');
+
+/** 切后台超过 30 分钟再回来，算一次新的访问（会话） */
+const SESSION_GAP_MS = 30 * 60 * 1000;
 
 App({
   globalData: {
@@ -22,8 +26,27 @@ App({
       .ensureSession()
       .then((r) => {
         this.globalData.wxLoginReady = !!(r && r.ok && r.data && r.data.userId);
+        // 有了登录令牌再发第一批统计，事件能直接挂到账号上
+        tracker.flush();
       })
       .catch(() => {});
+  },
+
+  // 每次进入前台都带场景值：第一次打开（或隔了 30 分钟再回来）记一次「访问」，用于渠道与活跃统计
+  onShow(options) {
+    const now = Date.now();
+    const hiddenAt = this._hiddenAt || 0;
+    if (!this._visitStarted || (hiddenAt && now - hiddenAt > SESSION_GAP_MS)) {
+      this._visitStarted = true;
+      tracker.newSession();
+      tracker.launch(options);
+    }
+    this._hiddenAt = 0;
+  },
+
+  onHide() {
+    this._hiddenAt = Date.now();
+    tracker.flush();
   },
 
   _registerPrivacyAuthorization() {
@@ -61,8 +84,33 @@ App({
   },
 
   onError(err) {
-    // 小程序没有服务端日志采集，至少把崩溃留在控制台便于内测复盘。
     // ⚠️ 只记错误本身，绝不记音频 / 歌词内容。
     console.error('[mp] 运行时错误', err);
+    this._reportError(err);
+  },
+
+  onUnhandledRejection(res) {
+    const reason = res && res.reason;
+    console.error('[mp] 未处理的 Promise 拒绝', reason);
+    this._reportError(reason, 'Unhandled');
+  },
+
+  /**
+   * 运行时错误上报到后台「运行健康」：只发错误类型（如 TypeError）和出错页面，
+   * 不发错误全文（可能带歌名、歌词片段）。同类错误每次启动最多报 5 条。
+   */
+  _reportError(err, fallback) {
+    try {
+      const text = String((err && (err.stack || err.message)) || err || '');
+      const m = text.match(/([A-Za-z]+Error)/);
+      const kind = (m && m[1]) || fallback || 'Error';
+      const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
+      const page = (pages.length && pages[pages.length - 1].route) || '';
+      this._errCount = this._errCount || {};
+      const k = kind + '|' + page;
+      this._errCount[k] = (this._errCount[k] || 0) + 1;
+      if (this._errCount[k] > 5) return;
+      tracker.track('client_error', { kind, page: page.replace(/^pages\//, '').replace(/\//g, '.') });
+    } catch (e) { /* 上报失败不能再抛错 */ }
   },
 });

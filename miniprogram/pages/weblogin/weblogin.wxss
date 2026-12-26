@@ -1,0 +1,30 @@
+/* 扫码登录确认页：只有一个决定（确认 / 取消），不放任何装饰色 */
+.page {
+  min-height: 100vh;
+  padding: 120rpx 56rpx calc(60rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  background: #f4f4f1;
+  color: #16181b;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.mark { display: flex; flex-direction: column; align-items: center; margin-bottom: 56rpx; }
+.mark__screen { width: 168rpx; height: 108rpx; border: 4rpx solid #16181b; border-radius: 12rpx; }
+.mark__stand { width: 64rpx; height: 4rpx; margin-top: 14rpx; background: #16181b; border-radius: 2rpx; }
+.title { font-size: 36rpx; font-weight: 600; text-align: center; }
+.desc { margin-top: 20rpx; font-size: 27rpx; line-height: 1.6; color: #4a4f55; text-align: center; }
+.desc--muted { margin-top: 12rpx; font-size: 24rpx; color: #8a9096; }
+.btn {
+  width: 100% !important;
+  margin-top: 28rpx;
+  padding: 22rpx 0;
+  border-radius: 14rpx;
+  font-size: 30rpx;
+  font-weight: 500;
+  background: #fff;
+  color: #16181b;
+  border: 2rpx solid #d8d8d3;
+}
+.btn::after { border: none; }
+.btn--primary { margin-top: 72rpx; background: #16181b; color: #fff; border-color: #16181b; }

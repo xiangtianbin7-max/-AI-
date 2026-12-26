@@ -1,209 +1,97 @@
-<!-- 做成短视频（2026-12-25 重做）：照片 + 高潮片段 → 9:16 竖屏视频。
-     四个模板来自 AI Studio「9:16 音乐高光 MV 工作台」：纯享 / 双排 / 竖排 / 大字。
-     预览与导出共用同一套版式数值（画布 540×960，预览 486rpx 宽 = 0.9rpx/px）。 -->
-<view class="mpage">
-  <scroll-view scroll-y class="body" enhanced show-scrollbar="{{false}}">
+<!-- 短视频 · 海报（第三版，2026-12-26）：一屏放下。
+     预览画布与导出共用同一套绘制代码（_drawFrame），所见即所得。
+     版式沿用 AI Studio 工作台的四套：纯享 / 双排 / 竖排 / 大字；文字避开人脸（画面 15%–45%）
+     和抖音、小红书的按钮与文案区（右侧、底部 18%）。视频上不出现「微信」字样和二维码；
+     只有朋友圈海报带小程序码。 -->
+<view class="page alu-page {{compact ? 'page--compact' : ''}}">
+  <view class="well seg" role="tablist">
+    <view class="seg__i {{mode === 'video' ? 'key--down' : ''}}" data-mode="video" bindtap="setMode" role="tab" aria-selected="{{mode === 'video'}}">短视频 <text class="mono seg__sub">9:16</text></view>
+    <view class="seg__i {{mode === 'poster' ? 'key--down' : ''}}" data-mode="poster" bindtap="setMode" role="tab" aria-selected="{{mode === 'poster'}}">海报 <text class="seg__sub">朋友圈</text></view>
+  </view>
 
-    <!-- 9:16 预览舞台：点画面播放/暂停 -->
-    <view class="stage-wrap">
-      <view class="stage" bindtap="togglePlay">
-        <block wx:if="{{photos.length}}">
-          <image wx:for="{{photos}}" wx:key="id" class="stage__photo {{index === activePhotoIdx ? 'is-on' : ''}}" src="{{item.url}}" mode="aspectFill" />
-        </block>
-        <view wx:else class="stage__bg"></view>
-
-        <!-- 模板 1：纯享（原作摄影·纯净展示） -->
-        <view wx:if="{{tpl === 'pure'}}" class="ov">
-          <view class="pure-top">
-            <view class="pill">
-              <view class="pill__av" style="background: {{avatarColor}}">{{monogram}}</view>
-              <text class="pill__name">{{creatorName}}</text>
-              <text class="pill__dot">·</text>
-              <text class="pill__role">创作者</text>
-            </view>
-            <view class="pure-title">{{title}}</view>
-          </view>
-          <view class="pure-bottom">
-            <view class="pure-lyric {{activeLyric ? '' : 'pure-lyric--idle'}}">{{activeLyric || '··· 音乐旋律中 ···'}}</view>
-            <view wx:if="{{nextLyric}}" class="pure-next">{{nextLyric}}</view>
-            <view class="bar"><view class="bar__fill bar__fill--white" style="width: {{progress}}%"></view></view>
-          </view>
-        </view>
-
-        <!-- 模板 2：双排（底部歌名 + 歌词） -->
-        <view wx:elif="{{tpl === 'duo'}}" class="ov">
-          <view class="duo-top">
-            <view class="pill">
-              <view class="pill__av" style="background: {{avatarColor}}">{{monogram}}</view>
-              <text class="pill__name">{{creatorName}}</text>
-              <text class="pill__dot">·</text>
-              <text class="pill__role">创作者</text>
-            </view>
-          </view>
-          <view class="duo-bottom">
-            <view class="duo-title">《{{title}}》</view>
-            <view class="duo-lyric {{activeLyric ? '' : 'duo-lyric--idle'}}">{{activeLyric || '··· 精彩旋律播放中 ···'}}</view>
-            <view class="bar"><view class="bar__fill bar__fill--amber" style="width: {{progress}}%"></view></view>
-          </view>
-        </view>
-
-        <!-- 模板 3：竖排（现代极简·侧边竖式） -->
-        <view wx:elif="{{tpl === 'side'}}" class="ov">
-          <view class="side-col">
-            <view class="side-av" style="background: {{avatarColor}}">{{monogram}}</view>
-            <view class="side-vt side-name"><text wx:for="{{creatorChars}}" wx:key="index">{{item}}</text></view>
-            <view class="side-vt side-role"><text>创</text><text>作</text><text>者</text></view>
-            <view class="side-div"></view>
-            <view class="side-vt side-title"><text wx:for="{{titleChars}}" wx:key="index">{{item}}</text></view>
-          </view>
-          <view class="side-track"><view class="side-track__fill" style="height: {{progress}}%"></view></view>
-          <view class="side-card">
-            <view class="side-card__label"><view class="side-card__dot"></view><text>当前播放歌词</text></view>
-            <view class="side-card__lyric {{activeLyric ? '' : 'side-card__lyric--idle'}}">{{activeLyric || '··· 音乐律动中 ···'}}</view>
-          </view>
-        </view>
-
-        <!-- 模板 4：大字（动感潮流·大字弹跳） -->
-        <view wx:else class="ov">
-          <view class="pop-top">
-            <view class="pop-title">《{{cleanTitle}}》</view>
-            <view class="pill pill--compact">
-              <view class="pill__av" style="background: {{avatarColor}}">{{monogram}}</view>
-              <text class="pill__name pill__name--clip">{{creatorName}}</text>
-            </view>
-          </view>
-          <view class="pop-center">
-            <block wx:if="{{popChunks.length}}">
-              <!-- wx:key 随歌词变化，节点重建 → 每句重新播放弹入动画 -->
-              <view wx:for="{{popKeys}}" wx:key="*this" class="pop-group">
-                <view wx:for="{{popChunks}}" wx:for-item="chunk" wx:for-index="ci" wx:key="ci" class="pop-chunk pop-chunk--{{chunk.size}} pop-chunk--{{chunk.color}}" style="font-size: {{chunk.fsRpx}}rpx; animation-delay: {{ci * 0.07}}s">{{chunk.text}}</view>
-              </view>
-            </block>
-            <view wx:else class="pop-idle">··· 准备进入高潮快速跳字 ···</view>
-          </view>
-          <view class="pop-bottom"><view class="pop-bar"><view class="pop-bar__fill" style="width: {{progress}}%"></view></view></view>
-        </view>
-
-        <view wx:if="{{!photos.length}}" class="stage__empty">
-          <view class="stage__empty-btn" catchtap="addPhotos" role="button">
-            <view class="stage__empty-plus">＋</view>
-            <view class="stage__empty-t">选几张照片</view>
-            <view class="stage__empty-d">最多 {{maxPhotos}} 张 · 按顺序轮播</view>
-          </view>
-        </view>
-        <view class="wm">AI 生成 · 哼两句成歌</view>
-        <view wx:if="{{photos.length && !isPlayingPreview}}" class="stage__play">▶</view>
-      </view>
-      <view class="stage-meta">
-        <text>{{variant === 'short' ? '高潮片段' : '完整版'}} · {{durSecText}}</text>
-        <text wx:if="{{photos.length}}"> · {{photos.length}} 张照片 · 点画面{{isPlayingPreview ? '暂停' : '试听'}}</text>
+  <view class="studio">
+    <view class="well stage-well">
+      <view class="stage" bindtap="togglePlay" aria-label="{{mode === 'video' ? (isPlayingPreview ? '暂停预览' : '播放预览') : '海报预览'}}">
+        <canvas type="2d" id="stageCanvas" class="stage__canvas"></canvas>
+        <view wx:if="{{mode === 'video' && !isPlayingPreview && !isRendering}}" class="stage__play"><view class="ik ik-play-w stage__play-ic"></view></view>
       </view>
     </view>
 
-    <!-- 模板 -->
-    <view class="sec">
-      <view class="sec__head"><text class="sec__t">模板</text><text class="sec__tip">{{tplDesc}}</text></view>
-      <view class="tpls">
-        <view wx:for="{{templates}}" wx:key="id" class="tpl {{tpl === item.id ? 'tpl--on' : ''}}" data-id="{{item.id}}" bindtap="chooseTemplate" role="button">
-          <view class="tpl__thumb tpl__thumb--{{item.id}}">
-            <image wx:if="{{coverPhotoUrl}}" class="tpl__photo" src="{{coverPhotoUrl}}" mode="aspectFill" lazy-load="{{true}}" />
-            <view class="tpl__mark tpl__mark--a"></view>
-            <view class="tpl__mark tpl__mark--b"></view>
-            <view class="tpl__mark tpl__mark--c"></view>
-          </view>
-          <text class="tpl__name">{{item.name}}</text>
-        </view>
+    <view class="side">
+      <text class="cap mono side__cap">排版</text>
+      <view wx:for="{{templates}}" wx:key="id" class="{{tpl === item.id ? 'key--down' : 'key'}} side__key" hover-class="key--down" data-id="{{item.id}}" bindtap="chooseTemplate" role="button" aria-selected="{{tpl === item.id}}">{{item.name}}</view>
+      <text class="cap mono side__cap">画面</text>
+      <view class="key side__key side__pic" hover-class="key--down" bindtap="openPhotos" role="button" aria-label="换画面">
+        <image wx:if="{{photos.length}}" class="side__thumb" src="{{photos[0].url}}" mode="aspectFill" />
+        <image wx:elif="{{coverUrl}}" class="side__thumb" src="{{coverUrl}}" mode="aspectFill" />
+        <text class="side__pic-t">{{photos.length ? photos.length + ' 张' : 'AI 图'}}</text>
+      </view>
+      <block wx:if="{{mode === 'video' && hasShort && hasFull}}">
+        <text class="cap mono side__cap">片段</text>
+        <view class="key side__key" hover-class="key--down" bindtap="toggleVariant" role="button">{{variant === 'short' ? '高潮' : '完整'}}</view>
+      </block>
+      <view class="extras">
+        <view class="extras__i" bindtap="copyCaption" role="button"><view class="ik {{captionCopied ? 'ik-check' : 'ik-copy'}}"></view><text>{{captionCopied ? '已复制' : '复制文案'}}</text></view>
+        <view class="extras__i" bindtap="goDownload" role="button"><view class="ik ik-down"></view><text>下载 MP3</text></view>
       </view>
     </view>
+  </view>
 
-    <!-- 照片 -->
-    <view class="sec">
-      <view class="sec__head">
-        <text class="sec__t">照片 <text class="sec__count">{{photos.length}}/{{maxPhotos}}</text></text>
-        <text class="sec__tip">{{photos.length > 1 ? '点照片设为第 1 张（封面）' : '竖版照片效果最好'}}</text>
+  <!-- 播放条：AI 生成标识放在播放器旁（合规：视频播放周边的提示标识） -->
+  <view wx:if="{{mode === 'video'}}" class="well transport">
+    <view class="key transport__btn" hover-class="key--down" catchtap="togglePlay" role="button" aria-label="{{isPlayingPreview ? '暂停' : '播放'}}"><view class="ik {{isPlayingPreview ? 'ik-pause' : 'ik-play'}}"></view></view>
+    <view class="transport__bar"><view class="transport__fill" style="width: {{progress}}%"></view></view>
+    <text class="mono transport__time">{{timeText}} / {{durSecText}}</text>
+    <text class="transport__ai">AI 生成</text>
+    <view class="key transport__btn" hover-class="key--down" catchtap="replay" role="button" aria-label="从头播放"><view class="ik ik-replay"></view></view>
+  </view>
+  <view wx:else class="well transport transport--hint">{{songCode ? '好友长按小程序码，直接听这首歌' : '好友长按小程序码，就能打开哼两句成歌'}}</view>
+
+  <view class="sign">
+    <text class="sign__k">署名</text>
+    <input class="sign__input" type="nickname" disabled="{{isRendering}}" value="{{nicknameInput}}" placeholder="写上你的名字" placeholder-class="sign__ph" maxlength="12" confirm-type="done" bindinput="onNicknameInput" bindblur="saveCreatorNickname" bindconfirm="saveCreatorNickname" />
+    <view class="ik ik-pen-g sign__ic"></view>
+  </view>
+
+  <view class="dest">
+    <button class="key dest__i" hover-class="key--down" open-type="share"><view class="ik ik-send"></view><text>微信好友</text></button>
+    <view class="{{mode === 'poster' ? 'key--down' : 'key'}} dest__i" hover-class="key--down" bindtap="toPoster" role="button"><view class="ik ik-photo"></view><text>朋友圈</text></view>
+    <view class="key dest__i" hover-class="key--down" data-to="视频号" bindtap="publishTo" role="button"><view class="ik ik-film"></view><text>视频号</text></view>
+    <view class="key dest__i" hover-class="key--down" data-to="抖音 / 小红书" bindtap="publishTo" role="button"><view class="ik ik-sparkle"></view><text>抖音 · 小红书</text></view>
+  </view>
+
+  <view wx:if="{{renderError}}" class="err">{{renderError}}</view>
+
+  <view class="cta save" hover-class="cta--down" bindtap="{{mode === 'video' ? 'saveVideo' : 'savePoster'}}" role="button">
+    <view wx:if="{{isRendering}}" class="save__fill" style="width: {{renderProgress}}%"></view>
+    <text class="save__t">{{isRendering ? renderStep : (mode === 'video' ? (saved ? '已存到相册 · 再存一次' : '保存视频到相册') : (posterSaved ? '已存到相册 · 再存一次' : '保存海报到相册'))}}</text>
+  </view>
+
+  <!-- 画面：没选照片就用这首歌的 AI 封面 -->
+  <view wx:if="{{photoSheet}}" class="sheet-mask" bindtap="closePhotos">
+    <view class="alu sheet" catchtap="noop">
+      <view class="sheet__head">
+        <text class="sheet__t">画面 <text class="mono sheet__n">{{photos.length}}/{{maxPhotos}}</text></text>
+        <view class="sheet__x" bindtap="closePhotos" role="button" aria-label="关闭">×</view>
       </view>
       <scroll-view scroll-x class="strip-scroll" enable-flex enhanced show-scrollbar="{{false}}">
         <view class="strip">
-          <view wx:for="{{photos}}" wx:key="id" class="thumb {{index === 0 ? 'thumb--cover' : ''}}" data-id="{{item.id}}" bindtap="makeFirst">
-            <image class="thumb__img" src="{{item.url}}" mode="aspectFill" />
-            <view wx:if="{{index === 0}}" class="thumb__tag">封面</view>
-            <view class="thumb__del" catchtap="removePhoto" data-id="{{item.id}}" role="button" aria-label="删除这张照片">×</view>
+          <view class="thumb {{photos.length ? '' : 'thumb--on'}}" bindtap="useAiCover" role="button" aria-label="用 AI 封面">
+            <image wx:if="{{coverUrl}}" class="thumb__img" src="{{coverUrl}}" mode="aspectFill" />
+            <view wx:else class="thumb__img" style="background: {{coverGrad}}"></view>
+            <view class="thumb__tag">AI 图</view>
           </view>
-          <view wx:if="{{photos.length < maxPhotos}}" class="thumb thumb--add" bindtap="addPhotos" role="button">
-            <text class="thumb__plus">＋</text><text class="thumb__add-t">{{photos.length ? '再加' : '选照片'}}</text>
+          <view wx:for="{{photos}}" wx:key="id" class="thumb {{index === 0 ? 'thumb--on' : ''}}" data-id="{{item.id}}" bindtap="makeFirst">
+            <image class="thumb__img" src="{{item.url}}" mode="aspectFill" />
+            <view wx:if="{{index === 0}}" class="thumb__tag">第 1 张</view>
+            <view class="thumb__del" catchtap="removePhoto" data-id="{{item.id}}" role="button" aria-label="删掉这张">×</view>
+          </view>
+          <view wx:if="{{photos.length < maxPhotos}}" class="thumb thumb--add" bindtap="addPhotos" role="button" aria-label="加照片">
+            <view class="ik ik-plus"></view>
           </view>
         </view>
       </scroll-view>
-    </view>
-
-    <!-- 片段 + 署名 -->
-    <view class="sec opts">
-      <view class="opt">
-        <text class="opt__k">片段</text>
-        <view class="seg">
-          <view wx:if="{{hasShort}}" class="seg__i {{variant === 'short' ? 'seg__i--on' : ''}}" data-variant="short" bindtap="chooseVideoVariant">⚡ 高潮 {{shortSecText}}</view>
-          <view wx:if="{{hasFull}}" class="seg__i {{variant === 'full' ? 'seg__i--on' : ''}}" data-variant="full" bindtap="chooseVideoVariant">完整版 {{fullSecText}}</view>
-        </view>
-      </view>
-      <view class="opt">
-        <text class="opt__k">署名</text>
-        <view class="opt__av" style="background: {{avatarColor}}">{{monogram}}</view>
-        <input
-          class="opt__input"
-          type="nickname"
-          disabled="{{isRendering}}"
-          value="{{nicknameInput}}"
-          placeholder="填你的名字（显示在视频上）"
-          maxlength="12"
-          confirm-type="done"
-          bindinput="onNicknameInput"
-          bindblur="saveCreatorNickname"
-          bindconfirm="saveCreatorNickname"
-        />
-      </view>
-    </view>
-
-    <view wx:if="{{renderError}}" class="notice notice--error">
-      <view class="notice__t">视频没有生成成功</view>
-      <view class="notice__d">{{renderError}}</view>
-    </view>
-    <view class="foot-space"></view>
-  </scroll-view>
-
-  <!-- 底部主按钮 / 生成进度 -->
-  <view class="footbar">
-    <block wx:if="{{isRendering}}">
-      <view class="render-step">{{renderStep}}</view>
-      <view class="render-bar"><view class="render-bar__fill" style="width: {{renderProgress}}%"></view></view>
-      <view class="footbar__note">通常 20–40 秒，请保持页面打开</view>
-    </block>
-    <block wx:else>
-      <view class="bigbtn {{photos.length ? '' : 'bigbtn--muted'}}" bindtap="startSynthesize" hover-class="bigbtn--pressed" role="button">
-        {{photos.length ? '生成短视频' : '先选照片'}}<text class="bigbtn__sub">{{photos.length ? ' · ' + durSecText : ''}}</text>
-      </view>
-      <view class="footbar__note">做视频不消耗创作次数 · 视频带「AI 生成」标识</view>
-    </block>
-  </view>
-
-  <!-- 生成结果 -->
-  <view wx:if="{{renderSuccess}}" class="sheet-mask">
-    <view class="sheet">
-      <view class="sheet__head">
-        <text class="sheet__t">短视频做好了 🎉</text>
-        <text class="sheet__close" bindtap="closeResult" role="button" aria-label="关闭">×</text>
-      </view>
-      <video class="sheet__video" src="{{videoUrl}}" controls autoplay object-fit="contain" />
-      <view class="sheet__meta">9:16 · {{variant === 'short' ? '高潮片段' : '完整版'}} · {{durSecText}} · {{templateName}}</view>
-      <view class="sheet__ops">
-        <view class="sheet__btn sheet__btn--primary" bindtap="saveVideoToAlbum" role="button">{{saved ? '✓ 已存到相册' : '保存到相册'}}</view>
-        <view class="sheet__btn sheet__btn--wechat" bindtap="shareVideoToFriend" role="button">发给微信好友</view>
-      </view>
-      <view class="sheet__tips">
-        <view class="sheet__tips-t">发朋友圈 / 视频号 / 抖音 / 小红书</view>
-        <view class="sheet__tips-d">先保存到相册，打开 App 发布时选这段视频，再粘贴文案。</view>
-        <view class="sheet__copy" bindtap="copyCaption" role="button">{{captionCopied ? '✓ 文案已复制' : '复制发布文案'}}</view>
-      </view>
-      <view class="sheet__again" bindtap="closeResult" role="button">换个模板或照片，再做一个</view>
+      <text class="sheet__tip">按顺序轮播 · 点一张设为第 1 张</text>
     </view>
   </view>
 

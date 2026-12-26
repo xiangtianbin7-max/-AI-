@@ -1,0 +1,79 @@
+/*
+ * 运营后台样式（2026-12-25 重构）
+ *
+ * 克制的中性色：纸白底、白卡片、墨黑文字；界面本身不用彩色，彩色只留给图表数据。
+ * 字号只有四档：12（说明/表格）· 13（正文）· 14（区块标题）· 26（核心数字）；页面标题 16。
+ * 状态色（严重/提醒/提示）只用于告警，并且一定带图标和文字。
+ */
+.adm-root {
+  --adm-bg: #F6F6F4;
+  --adm-panel: #FFFFFF;
+  --adm-line: #E6E5E0;
+  --adm-line-soft: #EFEEEA;
+  --adm-ink: #16181B;
+  --adm-ink-2: #5F656B;
+  --adm-ink-3: #8A9096;
+  --adm-critical: #dc3c3d;
+  --adm-warning: #b7830f;
+  background: var(--adm-bg);
+  color: var(--adm-ink);
+  font-size: 13px;
+  font-feature-settings: "tnum" 1;
+}
+
+.adm-panel {
+  background: var(--adm-panel);
+  border: 1px solid var(--adm-line);
+  border-radius: 12px;
+}
+.adm-h1 { font-size: 16px; font-weight: 600; color: var(--adm-ink); letter-spacing: .01em; }
+.adm-h3 { font-size: 14px; font-weight: 600; color: var(--adm-ink); }
+.adm-body { font-size: 13px; color: var(--adm-ink); }
+.adm-meta { font-size: 12px; color: var(--adm-ink-3); }
+.adm-kpi { font-size: 26px; font-weight: 600; letter-spacing: -.01em; color: var(--adm-ink); font-variant-numeric: tabular-nums; line-height: 1.15; }
+
+.adm-seg { display: inline-flex; padding: 2px; border-radius: 8px; background: #F1F1EE; }
+.adm-seg button { padding: 3px 10px; border-radius: 6px; font-size: 12px; color: var(--adm-ink-2); cursor: pointer; }
+.adm-seg button.on { background: #fff; color: var(--adm-ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); font-weight: 500; }
+
+.adm-table { font-size: 12px; border-collapse: collapse; }
+.adm-table th { text-align: left; font-weight: 500; color: var(--adm-ink-3); padding: 8px 10px; white-space: nowrap; border-bottom: 1px solid var(--adm-line); position: sticky; top: 0; background: #fff; }
+.adm-table td { padding: 8px 10px; color: var(--adm-ink); border-bottom: 1px solid var(--adm-line-soft); vertical-align: top; }
+.adm-table td.num, .adm-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.adm-table tr.clickable { cursor: pointer; }
+.adm-table tr.clickable:hover td { background: #FAFAF8; }
+
+.adm-tip {
+  position: absolute; z-index: 5; pointer-events: none; min-width: 150px;
+  padding: 8px 10px; border-radius: 8px; background: #16181B; color: #fff; font-size: 12px; line-height: 1.6;
+  box-shadow: 0 6px 20px rgba(0,0,0,.18);
+}
+.adm-tip__t { color: rgba(255,255,255,.62); margin-bottom: 2px; }
+
+.adm-input, .adm-select {
+  height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--adm-line); background: #fff;
+  font-size: 13px; color: var(--adm-ink); outline: none;
+}
+.adm-input:focus, .adm-select:focus { border-color: var(--adm-ink); }
+.adm-input::placeholder { color: #B5B9BD; }
+
+.adm-btn { height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; transition: background .15s, border-color .15s; }
+.adm-btn:disabled { opacity: .4; cursor: not-allowed; }
+.adm-btn--dark { background: var(--adm-ink); color: #fff; }
+.adm-btn--dark:hover:not(:disabled) { background: #000; }
+.adm-btn--ghost { background: #fff; color: var(--adm-ink); border: 1px solid var(--adm-line); }
+.adm-btn--ghost:hover:not(:disabled) { border-color: var(--adm-ink); }
+.adm-btn--danger { background: #fff; color: var(--adm-critical); border: 1px solid #F0CACA; }
+.adm-btn--danger:hover:not(:disabled) { border-color: var(--adm-critical); }
+
+.adm-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 5px; font-size: 12px; background: #F1F1EE; color: var(--adm-ink-2); white-space: nowrap; }
+.adm-tag--ink { background: var(--adm-ink); color: #fff; }
+.adm-tag--line { background: #fff; border: 1px solid var(--adm-line); }
+
+.adm-nav-group { padding: 14px 12px 6px; font-size: 12px; color: #6B7076; letter-spacing: .04em; }
+.adm-nav-item { width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-radius: 8px; font-size: 13px; color: #C9CCCF; cursor: pointer; }
+.adm-nav-item:hover { background: #1E2022; color: #fff; }
+.adm-nav-item.on { background: #26292C; color: #fff; }
+
+.adm-drawer-mask { position: fixed; inset: 0; background: rgba(22,24,27,.28); z-index: 40; }
+.adm-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(720px, 100vw); background: #fff; z-index: 41; overflow-y: auto; box-shadow: -12px 0 40px rgba(0,0,0,.12); }

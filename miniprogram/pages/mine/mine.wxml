@@ -1,74 +1,74 @@
-<view class="page">
+<!-- 创作额度（第三版铝机身，2026-12-26）：黑屏只显示余额；橙色只给「最划算」那一包的购买键。 -->
+<view class="page alu-page">
   <view class="head">
+    <view class="cap mono">CREDITS · 额度</view>
     <view class="head__title">创作额度</view>
-    <view class="head__sub">每次创作都会写出 A / B 两首完整的歌</view>
   </view>
 
-  <!-- 余额卡 -->
-  <view class="balance">
-    <view class="balance__glow"></view>
-    <view class="balance__top">
-      <view class="balance__label">可用创作次数</view>
-      <view wx:if="{{trial}}" class="balance__chip">含 1 次免费体验</view>
+  <!-- 余额 -->
+  <view class="alu balance">
+    <view class="lcd balance__screen">
+      <view class="balance__top">
+        <view class="mono lwd balance__k">REMAINING</view>
+        <view wx:if="{{trial}}" class="lcd-chip balance__chip">含 1 次免费</view>
+      </view>
+      <view class="balance__num"><text class="lw mono balance__big">{{loading ? '–' : remaining}}</text><text class="lws balance__unit">次</text></view>
+      <view class="lws balance__stat">{{total > 0 ? '已写 ' + total + ' 首歌 · 每次两首' : '每次创作，写出两首完整的歌'}}</view>
     </view>
-    <view class="balance__num"><text class="balance__big">{{loading ? '–' : remaining}}</text><text class="balance__unit">次</text></view>
-    <view class="balance__foot">
-      <view class="balance__stat">{{total > 0 ? '已经写了 ' + total + ' 首歌' : '还没开始？哼两句就能写出第一首'}}</view>
-      <view class="balance__go" bindtap="goCreate" hover-class="is-pressed"><text class="balance__dot"></text>去哼一首</view>
-    </view>
+    <button class="key balance__go" bindtap="goCreate" hover-class="key--down"><view class="ik ik-mic balance__go-ic"></view>去哼一首</button>
   </view>
 
   <view wx:if="{{canShowPurchase}}" class="section">
     <view class="section__head">
-      <view class="section__t">次数包</view>
-      <view class="section__d">{{wxpayReady ? '无订阅 · 永久有效 · 微信支付' : '无订阅 · 永久有效 · 支付通道配置中'}}</view>
+      <view class="cap mono">PACKS · 次数包</view>
+      <view class="ink3 section__d">{{wxpayReady ? '永久有效 · 微信支付' : '永久有效 · 支付通道配置中'}}</view>
     </view>
     <view class="packs">
-      <view wx:for="{{packages}}" wx:key="sku" class="pack {{item.tag ? 'pack--best' : ''}}">
-        <view wx:if="{{item.tag}}" class="pack__tag">最划算</view>
-        <view class="pack__title">{{item.title}}</view>
-        <view class="pack__credits"><text class="pack__n">{{item.credits}}</text><text class="pack__u">次创作</text></view>
-        <view class="pack__songs">最多 {{item.maxSongs}} 首完整歌曲</view>
-        <view class="pack__price"><text class="pack__cur">¥</text><text class="pack__amt">{{item.price}}</text><text class="pack__old">¥{{item.originalPrice}}</text></view>
-        <view class="pack__unit">{{item.unitPrice}}</view>
-        <view class="pack__buy {{(!wxpayReady || payingSku) ? 'pack__buy--off' : ''}}" data-sku="{{item.sku}}" bindtap="goBuy" hover-class="is-pressed">{{payingSku === item.sku ? '处理中…' : '购买'}}</view>
+      <view wx:for="{{packages}}" wx:key="sku" class="alu pack">
+        <view wx:if="{{item.tag}}" class="pack__tag mono">BEST</view>
+        <view class="ink3 pack__title">{{item.title}}</view>
+        <view class="pack__credits"><text class="ink mono pack__n">{{item.credits}}</text><text class="ink3 pack__u">次</text></view>
+        <view class="ink3 pack__songs">最多 {{item.maxSongs}} 首</view>
+        <view class="groove pack__line"></view>
+        <view class="pack__price"><text class="ink pack__cur">¥</text><text class="ink mono pack__amt">{{item.price}}</text><text class="pack__old">¥{{item.originalPrice}}</text></view>
+        <view class="ink3 pack__unit">{{item.unitPrice}}</view>
+        <button class="{{item.tag ? 'cta' : 'key'}} pack__buy {{(!wxpayReady || payingSku) ? 'pack__buy--off' : ''}}" data-sku="{{item.sku}}" bindtap="goBuy" hover-class="{{item.tag ? 'cta--down' : 'key--down'}}">{{payingSku === item.sku ? '处理中…' : '购买'}}</button>
       </view>
     </view>
   </view>
 
-  <view wx:else class="note-card">
-    <view class="note-card__t">当前剩余 {{remaining}} 次创作</view>
-    <view class="note-card__d">当前设备暂不提供小程序内购买；已有次数可正常使用。</view>
+  <view wx:else class="alu note-card">
+    <view class="ink note-card__t">剩余 {{remaining}} 次创作</view>
+    <view class="ink3 note-card__d">当前设备暂不提供小程序内购买，已有次数可正常使用。</view>
   </view>
 
   <!-- 承诺 -->
-  <view class="card">
-    <view class="card__t">体验与资金安全承诺</view>
-    <view class="promise"><view class="promise__ic"><view class="ic ic-check-w"></view></view><view class="promise__body"><view class="promise__t">生成失败自动退回</view><view class="promise__d">网络中断、AI 生成异常或审核未通过，预占的次数自动退回。</view></view></view>
-    <view class="promise"><view class="promise__ic"><view class="ic ic-check-w"></view></view><view class="promise__body"><view class="promise__t">纯净无广告</view><view class="promise__d">不为了赠送次数插入任何开屏或激励视频广告。</view></view></view>
-    <view class="promise"><view class="promise__ic"><view class="ic ic-check-w"></view></view><view class="promise__body"><view class="promise__t">永久有效</view><view class="promise__d">购买的次数不过期，想写歌时随时用。</view></view></view>
+  <view class="alu card">
+    <view class="promise"><view class="well promise__ic"><view class="ik ik-check promise__ic-i"></view></view><view class="promise__body"><view class="ink promise__t">失败自动退回</view><view class="ink3 promise__d">生成失败或审核未通过，次数自动退回</view></view></view>
+    <view class="promise"><view class="well promise__ic"><view class="ik ik-check promise__ic-i"></view></view><view class="promise__body"><view class="ink promise__t">没有广告</view><view class="ink3 promise__d">不用看广告换次数</view></view></view>
+    <view class="promise"><view class="well promise__ic"><view class="ik ik-check promise__ic-i"></view></view><view class="promise__body"><view class="ink promise__t">永久有效</view><view class="ink3 promise__d">买的次数不过期</view></view></view>
   </view>
 
   <!-- 订单与明细 -->
-  <view class="card card--list">
+  <view class="alu card card--list">
     <view class="item" bindtap="goOrders" hover-class="item--pressed">
-      <view class="item__body"><view class="item__t">订单中心</view><view class="item__d">微信支付订单号、金额与到账状态</view></view>
-      <view class="ic ic-chevron-g item__go"></view>
+      <view class="item__body"><view class="ink item__t">订单中心</view><view class="ink3 item__d">订单号、金额与到账状态</view></view>
+      <view class="ik ik-chevron-g item__go"></view>
     </view>
     <view class="item item--static">
-      <view class="item__body"><view class="item__t">额度变动明细</view><view class="item__d">{{ledger.length ? '最近 ' + ledger.length + ' 条' : '暂无明细'}}</view></view>
+      <view class="item__body"><view class="ink item__t">额度明细</view><view class="ink3 item__d">{{ledger.length ? '最近 ' + ledger.length + ' 条' : '暂无明细'}}</view></view>
     </view>
-    <view wx:if="{{ledger.length}}" class="ledger">
+    <view wx:if="{{ledger.length}}" class="well ledger">
       <view wx:for="{{ledger}}" wx:key="id" class="ledger__row">
-        <view class="ledger__body"><view class="ledger__reason">{{item.reason}}</view><view class="ledger__time">{{item.createdText}}</view></view>
-        <view class="ledger__amt {{item.amount > 0 ? 'ledger__amt--plus' : ''}}">{{item.amount > 0 ? '+' : ''}}{{item.amount}} 次</view>
+        <view class="ledger__body"><view class="ink ledger__reason">{{item.reason}}</view><view class="ink3 mono ledger__time">{{item.createdText}}</view></view>
+        <view class="ink mono ledger__amt {{item.amount > 0 ? 'ledger__amt--plus' : ''}}">{{item.amount > 0 ? '+' : ''}}{{item.amount}}</view>
       </view>
     </view>
     <view class="item" bindtap="goPrivacy" hover-class="item--pressed">
-      <view class="item__body"><view class="item__t">隐私政策</view></view>
-      <view class="ic ic-chevron-g item__go"></view>
+      <view class="item__body"><view class="ink item__t">隐私政策</view></view>
+      <view class="ik ik-chevron-g item__go"></view>
     </view>
   </view>
 
-  <view class="legal">hum2.cn · 苏ICP备2026073986号-3</view>
+  <view class="legal ink3">hum2.cn · 苏ICP备2026073986号-3</view>
 </view>

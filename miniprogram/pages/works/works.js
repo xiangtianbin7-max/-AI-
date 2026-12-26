@@ -4,6 +4,9 @@ const audioUtil = require('../../utils/audio.js');
 const workContext = require('../../utils/workContext.js');
 const coverArt = require('../../utils/coverArt.js');
 
+// 上次看到的「朋友听了几次 + 几位也做了一首」总数：涨了就轻轻提示一句
+const REACH_SEEN_KEY = 'hum2_reach_seen_v1';
+
 /**
  * 我的作品（2026-12-25）：封面网格 + 最近一首大卡 + 迷你播放条。
  * 每首作品的次要操作（分享、导出音频、收藏、删除）收进「···」原生操作菜单，列表保持干净。
@@ -71,6 +74,9 @@ Page({
       work.seed = seed;
       work.coverSrc = coverArt.src(work.jobId, work.songIndex, work.coverUrl);
       work.grad = coverArt.palette(seed).gradient;
+      // 成就感：朋友打开这首歌几次、几位朋友因此也做了一首（服务端统计，取不到为 0）
+      work.listens = Math.max(0, Number(w && w.listens) || 0);
+      work.made = Math.max(0, Number(w && w.made) || 0);
       return work;
     });
     const jobs = {};
@@ -86,6 +92,24 @@ Page({
       loading: false,
       error: '',
     });
+    this._noteReach(list);
+  },
+
+  _noteReach(list) {
+    let listens = 0;
+    const madeByJob = {};
+    // made 按作品（一次创作的 A/B 两首）计，取较大值，避免重复相加
+    list.forEach((w) => { listens += w.listens; madeByJob[w.jobId] = Math.max(madeByJob[w.jobId] || 0, w.made); });
+    const made = Object.keys(madeByJob).reduce((n, k) => n + madeByJob[k], 0);
+    let seen = null;
+    try { seen = wx.getStorageSync(REACH_SEEN_KEY) || null; } catch (e) { seen = null; }
+    const before = seen || { listens: 0, made: 0 };
+    if (made > before.made) {
+      wx.showToast({ title: `${seen ? '又有' : '有'} ${made - before.made} 位朋友听完也做了一首`, icon: 'none', duration: 2600 });
+    } else if (listens > before.listens) {
+      wx.showToast({ title: `朋友${seen ? '又' : ''}听了 ${listens - before.listens} 次你的歌`, icon: 'none', duration: 2400 });
+    }
+    try { wx.setStorageSync(REACH_SEEN_KEY, { listens, made }); } catch (e) { /* ignore */ }
   },
 
   _find(id) {

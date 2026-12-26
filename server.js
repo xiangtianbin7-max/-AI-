@@ -2,8 +2,31 @@
 // 启动：node server.js   （先 cp .env.example .env 并填好密钥）
 import 'dotenv/config';
 import express from 'express';
-import { createMiniProgramCodeService } from './server/miniprogramCode.js';
+import { createMiniProgramCodeService, fetchMiniProgramCodeFor } from './server/miniprogramCode.js';
+// 经营分析：行为事件采集 + 后台报表（详见 server/store/analyticsStore.js、server/analytics/reports.js）
+import {
+  recordClientEvents,
+  recordServerEvent,
+  upsertAdSpend,
+  listAdSpend,
+  deleteAdSpend,
+  shareReach,
+} from './server/store/analyticsStore.js';
+// 海报上的「这首歌」小程序码：scene 只能放 32 字符，用短码映射到 jobId + A/B 面
+import { shareCodeFor, resolveShareCode, isShareCode, isJobId } from './server/store/shareCodeStore.js';
+import * as reports from './server/analytics/reports.js';
+import { sanitizeKnobs, usesProKnobs } from './server/generation/knobs.js';
+// 网页扫码登录（手机作品同步到网页）：详见 server/security/webLogin.js
+import {
+  createTicket as createWebLoginTicket,
+  confirmTicket as confirmWebLoginTicket,
+  isValidTicket as isValidWebLoginTicket,
+  markScanned as markWebLoginScanned,
+  pollTicket as pollWebLoginTicket,
+  sceneForTicket as webLoginScene,
+} from './server/security/webLogin.js';
 import { wechatAccessToken } from './server/safety/moderation.js';
+import { songReadyTemplateId, subscribeSongReady, notifySongReady } from './server/notify/songReady.js';
 import { unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { startPipeline, getJob, getTranscodeInfo, peekJob, getProviderInfo, getPersistenceInfo } from './server/pipeline.js';
@@ -469,6 +492,75 @@ app.patch('/api/v1/profile', async (req, res) => {
   res.json({ ok: true, nickname: result.user.nickname });
 });
 
+// ───────────────────────── 行为事件采集 ─────────────────────────
+// 小程序与网页批量上报「做了什么」（进入渠道、页面停留、首页操作、分享、MV、下载…）。
+// 不需要登录：好友点开分享页时还没有会话，也要能记下「分享带来的访问」。
+// 只收白名单事件与白名单字段，见 analyticsStore.EVENTS；生成/分享页打开/MV 渲染只认服务端自己写的。
+app.post('/api/v1/events', (req, res) => {
+  const g = guardCheap(clientIp(req), { limit: 240, rule: 'events' });
+  if (!g.allowed) {
+    res.setHeader('Retry-After', String(g.retryAfterSec));
+    return res.status(429).json({ error: g.message, errorCode: g.code, retryAfterSec: g.retryAfterSec });
+  }
+  const ident = resolveRequestIdentity(req);
+  const userId = ident.via === 'token' ? ident.userId : '';
+  const anonId = String(req.body?.anonId || ident.deviceId || '').trim().slice(0, 80);
+  const platform = req.body?.platform === 'web' ? 'web' : 'mp';
+  const r = recordClientEvents(req.body?.events, { userId, anonId, platform });
+  // 上报失败不让客户端重试风暴：除了身份缺失，一律 200
+  if (!r.ok && r.reason === 'no_identity') return res.status(400).json({ ok: false, error: '缺少 anonId', errorCode: 'BAD_REQUEST' });
+  res.json({ ok: true, accepted: r.accepted, dropped: r.dropped });
+});
+
+// ───────────────────────── 网页扫码登录 ─────────────────────────
+// 网页端用小程序扫码，拿到与手机同一个账号的会话 → 手机生成的歌在网页上也能看、能下载。
+app.post('/api/v1/weblogin/ticket', cheapGuard('session'), (_req, res) => {
+  const t = createWebLoginTicket();
+  if (!t.ok) return res.status(503).json({ error: t.error, errorCode: 'WEBLOGIN_BUSY' });
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true, ticket: t.ticket, pollSecret: t.pollSecret, expiresIn: t.expiresIn, qrcodeUrl: `/api/v1/weblogin/qrcode/${t.ticket}` });
+});
+
+app.get('/api/v1/weblogin/qrcode/:ticket', cheapGuard('session'), async (req, res) => {
+  const ticket = String(req.params.ticket || '');
+  if (!isValidWebLoginTicket(ticket)) return res.status(400).json({ error: '登录码无效', errorCode: 'BAD_TICKET' });
+  try {
+    const envVersion = ['release', 'trial', 'develop'].includes(process.env.WEBLOGIN_ENV_VERSION) ? process.env.WEBLOGIN_ENV_VERSION : 'release';
+    const code = await fetchMiniProgramCodeFor({ getToken: wechatAccessToken, scene: webLoginScene(ticket), page: 'pages/weblogin/weblogin', envVersion });
+    res.set('Cache-Control', 'no-store');
+    res.type(code.contentType).send(code.bytes);
+  } catch {
+    res.set('Cache-Control', 'no-store');
+    res.status(503).json({ error: '登录码暂时生成不了，请稍后刷新', errorCode: 'MINIPROGRAM_CODE_UNAVAILABLE' });
+  }
+});
+
+app.post('/api/v1/weblogin/scan', async (req, res) => {
+  const owner = await userIdOf(req, res);
+  if (!owner) return;
+  res.json(markWebLoginScanned(String(req.body?.ticket || '')));
+});
+
+app.post('/api/v1/weblogin/confirm', async (req, res) => {
+  const owner = await userIdOf(req, res);
+  if (!owner) return;
+  const approve = req.body?.approve !== false;
+  const r = confirmWebLoginTicket(String(req.body?.ticket || ''), owner, { approve });
+  if (!r.ok) return res.status(r.status === 'expired' ? 410 : 409).json({ ...r, error: r.status === 'expired' ? '登录码已过期，请在电脑上刷新' : '这个登录码已经用过了' });
+  res.json(r);
+});
+
+app.post('/api/v1/weblogin/poll', cheapGuard('weblogin-poll'), (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const r = pollWebLoginTicket(String(req.body?.ticket || ''), String(req.body?.pollSecret || ''));
+  if (r.status === 'forbidden') return res.status(403).json({ ok: false, status: 'forbidden' });
+  if (r.status === 'confirmed' && r.userId) {
+    const token = issueToken({ userId: r.userId, deviceId: '' });
+    return res.json({ ok: true, status: 'confirmed', token, userId: r.userId, expiresIn: describeSession().defaultTtlSec });
+  }
+  res.json({ ok: r.ok, status: r.status });
+});
+
 /**
  * 用户消费清单（账单）：每一笔额度变动都可追溯，ref 能跳回对应作品。
  * 这是投诉举证时最需要的一条链 —— 用户说"我明明还有次数"，得能拿出流水。
@@ -559,6 +651,110 @@ app.get('/api/v1/miniprogram/code', async (_req, res) => {
     res.status(503).json({ error: '小程序码暂不可用，请在微信中搜索哼两句成歌', errorCode: 'MINIPROGRAM_CODE_UNAVAILABLE' });
   }
 });
+
+// ── 歌曲小程序码：好友长按海报上的码，直接打开这首歌的分享页（pages/share/share?scene=s=<短码>）──
+// 1) 作者取短码（只有作品主人能取）；2) 码图按短码生成并缓存；3) 好友打开时用短码换一张只读分享凭证。
+// 短码只等于一条分享链接（只读、只能听这一首），不带任何账号权限。
+const SHARE_CODE_ENV_VERSION = ['release', 'trial', 'develop'].includes(process.env.SHARE_CODE_ENV_VERSION)
+  ? process.env.SHARE_CODE_ENV_VERSION
+  : 'release';
+const shareQrCache = new Map(); // code -> { bytes, contentType }，最多 300 张
+
+// ── 「歌做好了」订阅消息 ──────────────────────────────────────────
+// 模板 ID 由服务器 .env 决定；没配就返回空，客户端不弹授权。
+app.get('/api/v1/notify/config', (req, res) => {
+  res.json({ ok: true, songReadyTemplateId: songReadyTemplateId() });
+});
+
+app.post('/api/v1/notify/song-ready', cheapGuard('notify_sub'), async (req, res) => {
+  try {
+    const { jobId } = req.body || {};
+    if (!isJobId(jobId)) return res.status(400).json({ error: '作品编号不对', errorCode: 'BAD_REQUEST' });
+    const job = peekJob(String(jobId));
+    if (!job) return res.status(404).json({ error: '作品不存在', errorCode: 'NOT_FOUND' });
+    const ident = resolveRequestIdentity(req);
+    if (!(ident.via === 'token' && job.userId && ident.userId === job.userId)) {
+      return res.status(ident.via === 'token' ? 403 : 401).json({ error: '只能订阅自己的作品', errorCode: 'FORBIDDEN' });
+    }
+    const r = subscribeSongReady({ jobId: job.jobId, userId: job.userId });
+    // 订阅时歌已经做好了（极快的情况）：立刻补发
+    if (r.ok && job.status === 'success') void notifySongReady(job).catch(() => {});
+    res.json({ ok: r.ok, reason: r.reason || '' });
+  } catch (e) {
+    logError('[notify/song-ready]', e);
+    res.status(500).json({ error: '订阅失败', errorCode: 'NOTIFY_FAILED' });
+  }
+});
+
+app.post('/api/v1/share/code', cheapGuard('share_code'), async (req, res) => {
+  try {
+    const { jobId, side } = req.body || {};
+    if (!isJobId(jobId)) return res.status(400).json({ error: '作品编号不对', errorCode: 'BAD_REQUEST' });
+    const job = peekJob(String(jobId));
+    if (!job) return res.status(404).json({ error: '作品不存在', errorCode: 'NOT_FOUND' });
+    const ident = resolveRequestIdentity(req);
+    if (!(ident.via === 'token' && job.userId && ident.userId === job.userId)) {
+      return res.status(ident.via === 'token' ? 403 : 401).json({ error: '只有作者能生成这首歌的小程序码', errorCode: 'FORBIDDEN' });
+    }
+    if (job.status !== 'success') return res.status(409).json({ error: '作品尚未完成', errorCode: 'SHARE_NOT_READY' });
+    const code = shareCodeFor({ jobId: job.jobId, side: Number(side) === 1 ? 1 : 0 });
+    res.json({ ok: true, code, qrPath: `/api/v1/share/qr/${code}` });
+  } catch (e) {
+    logError('[share/code]', e);
+    res.status(500).json({ error: '暂时生成不了小程序码', errorCode: 'SHARE_CODE_FAILED' });
+  }
+});
+
+app.get('/api/v1/share/qr/:code', cheapGuard('share_qr'), async (req, res) => {
+  const code = String(req.params.code || '');
+  try {
+    if (!isShareCode(code) || !resolveShareCode(code)) {
+      res.set('Cache-Control', 'no-store');
+      return res.status(404).json({ error: '码不存在', errorCode: 'NOT_FOUND' });
+    }
+    let img = shareQrCache.get(code);
+    if (!img) {
+      img = await fetchMiniProgramCodeFor({
+        getToken: wechatAccessToken,
+        scene: `s=${code}`,
+        page: 'pages/share/share',
+        envVersion: SHARE_CODE_ENV_VERSION,
+      });
+      shareQrCache.set(code, img);
+      if (shareQrCache.size > 300) shareQrCache.delete(shareQrCache.keys().next().value);
+    }
+    res.set('Cache-Control', 'public, max-age=604800');
+    res.type(img.contentType).send(img.bytes);
+  } catch {
+    res.set('Cache-Control', 'no-store');
+    res.status(503).json({ error: '小程序码暂不可用', errorCode: 'MINIPROGRAM_CODE_UNAVAILABLE' });
+  }
+});
+
+app.get('/api/v1/share/resolve/:code', cheapGuard('share_resolve'), async (req, res) => {
+  try {
+    const hit = resolveShareCode(String(req.params.code || ''));
+    if (!hit) return res.status(404).json({ error: '这首歌找不到了', errorCode: 'NOT_FOUND' });
+    const job = peekJob(hit.jobId);
+    if (!job) return res.status(404).json({ error: '这首歌找不到了', errorCode: 'NOT_FOUND' });
+    if (job.status !== 'success') return res.status(409).json({ error: '作品尚未完成', errorCode: 'SHARE_NOT_READY' });
+    res.set('Cache-Control', 'no-store');
+    res.json({ ok: true, jobId: job.jobId, side: hit.side, shareToken: issueShareToken({ jobId: job.jobId }) });
+  } catch (e) {
+    logError('[share/resolve]', e);
+    res.status(500).json({ error: '暂时打不开这首歌', errorCode: 'SHARE_RESOLVE_FAILED' });
+  }
+});
+
+/** 作者看自己的歌：朋友打开了几次（按 A/B 面）、几位朋友因此也做了一首 */
+function reachForJob(job) {
+  if (!job || !job.userId || job.status !== 'success') return null;
+  const r = shareReach(job.userId);
+  return {
+    listens: [r.listens[`${job.jobId}:0`] || 0, r.listens[`${job.jobId}:1`] || 0],
+    made: r.made[job.jobId] || 0,
+  };
+}
 
 app.post('/api/v1/session', cheapGuard('session'), async (req, res) => {
   try {
@@ -1132,7 +1328,9 @@ app.post('/api/v1/generate', async (req, res) => {
   /** @type {{key:string,userId:string}|null} */
   let idem = null;
   try {
-    const { audio, mimeType, knobs, deviceId, userId, audioId, analysisTicket } = req.body || {};
+    const { audio, mimeType, knobs: rawKnobs, deviceId, userId, audioId, analysisTicket, refJob } = req.body || {};
+    // 生成参数只收白名单字段，字符串限长去符号（网页端高级选项会把这些值拼进出歌提示词）
+    const knobs = sanitizeKnobs(rawKnobs);
     if (!audio && !audioId) {
       return res.status(400).json({ error: 'audio(base64) 或 audioId 不能为空', errorCode: 'BAD_REQUEST' });
     }
@@ -1261,6 +1459,9 @@ app.post('/api/v1/generate', async (req, res) => {
         retryable: false,
       });
     }
+    // ref：好友从分享页点「我也哼两句」来的，记下来源歌曲，作者那边才能看到「几位朋友也做了一首」
+    const ref = isJobId(refJob) && String(refJob) !== jobId ? String(refJob) : '';
+    recordServerEvent('generate_submit', ownerId, { jobId, bucket: rsv.used, platform: ident.via === 'token' ? '' : 'device', pro: usesProKnobs(knobs), ref });
 
     const job = startPipeline({
       audioBase64,
@@ -1360,6 +1561,21 @@ function withSavedSongTitles(job, includeWorkId = false) {
   };
 }
 
+// 分享页被好友打开：同一 IP 30 分钟内重复读取同一首只记一次（页面会重试/轮询）
+const shareViewSeen = new Map();
+function noteShareView(req, job) {
+  try {
+    const now = Date.now();
+    const key = `${job.jobId}|${Number(req.query && req.query.side) === 1 ? 1 : 0}|${clientIp(req)}`;
+    if (shareViewSeen.size > 5000) for (const [k, t] of shareViewSeen) if (now - t > 1800000) shareViewSeen.delete(k);
+    const last = shareViewSeen.get(key);
+    if (last && now - last < 1800000) return;
+    shareViewSeen.set(key, now);
+    const side = Number(req.query && req.query.side) === 1 ? 1 : 0;
+    recordServerEvent('share_view', job.userId || '', { jobId: job.jobId, ownerId: job.userId || '', side });
+  } catch { /* 统计旁路，不影响分享页 */ }
+}
+
 // 任务读取：owner 用 Session；好友用只读 Share Token。单独知道 jobId 不构成权限。
 app.get('/api/v1/task/:id', async (req, res) => {
   try {
@@ -1372,6 +1588,7 @@ app.get('/api/v1/task/:id', async (req, res) => {
     }
 
     if (access.via === 'share') {
+      noteShareView(req, snapshot);
       if (snapshot.status !== 'success') {
         return res.status(409).json({ error: '分享作品尚未完成', errorCode: 'SHARE_NOT_READY' });
       }
@@ -1385,6 +1602,7 @@ app.get('/api/v1/task/:id', async (req, res) => {
       // owner 每次打开都获得一张新的只读分享凭证。
       shareToken: issueShareToken({ jobId: job.jobId }),
       sharedReadOnly: false,
+      reach: reachForJob(job),
     });
   } catch (e) {
     res.status(500).json({ error: String(e?.message || e) });
@@ -1517,6 +1735,7 @@ app.post('/api/v1/video/:jobId/:index', async (req, res) => {
       return res.status(500).json({ error: result.error || '分享视频生成失败', errorCode: 'VIDEO_RENDER_FAILED' });
     }
 
+    recordServerEvent('mv_done', job.userId || '', { variant, cached: Boolean(result.cached) });
     return res.json({
       ok: true,
       videoUrl: result.publicPath,
@@ -1625,6 +1844,13 @@ app.get('/api/v1/works', cheapGuard('works'), async (req, res) => {
       // 补齐失败时仍返回现有作品；下一次打开本页会再次尝试。
       logWarn('[works] 成功任务补作品失败，稍后重试：', owner, e?.message || e);
     }
+    // 成就感：每首歌朋友打开了几次、几位朋友也做了一首（统计失败时全是 0，不影响列表）
+    const reach = shareReach(owner);
+    works = works.map((w) => ({
+      ...w,
+      listens: reach.listens[`${w.jobId}:${Number(w.songIndex) === 1 ? 1 : 0}`] || 0,
+      made: reach.made[w.jobId] || 0,
+    }));
     res.json({ ok: true, works, count: works.length, retentionDays: DEFAULT_RETENTION_DAYS });
   } catch (e) {
     logError('[works/list]', e);
@@ -1897,6 +2123,74 @@ app.get('/api/v1/admin/orders/stat', async (req, res) => {
 app.post('/api/v1/admin/orders/sweep', async (req, res) => {
   if (!requireAdmin(req, res)) return;
   res.json(await sweepStaleOrders({}));
+});
+
+// ── 经营分析：总览 / 漏斗 / 渠道广告 / 首页体验 / 留存 / 习惯 / 用户 / 财务 ──
+// 口径说明见 docs/数据指标口径-20261225.md；报表只读，不修改任何业务数据。
+function analyticsRoute(path, build) {
+  app.get(path, async (req, res) => {
+    if (!requireAdmin(req, res)) return;
+    try {
+      res.json(await build(req));
+    } catch (e) {
+      logError(`[admin/analytics] ${path}`, e);
+      res.status(500).json({ error: '报表生成失败，请稍后重试', detail: String(e?.message || e).slice(0, 200) });
+    }
+  });
+}
+const daysOf = (req) => Number(req.query.days) || 30;
+analyticsRoute('/api/v1/admin/analytics/overview', (req) => reports.overview({ days: daysOf(req) }));
+analyticsRoute('/api/v1/admin/analytics/funnel', (req) => reports.funnel({
+  days: daysOf(req),
+  channel: String(req.query.channel || ''),
+  platform: String(req.query.platform || ''),
+  cohort: req.query.cohort === 'active' ? 'active' : 'new',
+}));
+analyticsRoute('/api/v1/admin/analytics/channels', (req) => reports.channels({ days: daysOf(req) }));
+analyticsRoute('/api/v1/admin/analytics/home', (req) => reports.home({ days: daysOf(req) }));
+analyticsRoute('/api/v1/admin/analytics/retention', (req) => reports.retention({ weeks: Number(req.query.weeks) || 8 }));
+analyticsRoute('/api/v1/admin/analytics/habits', (req) => reports.habits({ days: daysOf(req) }));
+analyticsRoute('/api/v1/admin/analytics/quality', (req) => reports.quality({ days: daysOf(req) }));
+analyticsRoute('/api/v1/admin/analytics/viral', (req) => reports.viral({ days: daysOf(req) }));
+analyticsRoute('/api/v1/admin/analytics/finance', (req) => reports.finance({ days: daysOf(req) }));
+analyticsRoute('/api/v1/admin/analytics/users', (req) => reports.userList({
+  q: String(req.query.q || '').slice(0, 60),
+  platform: String(req.query.platform || ''),
+  channel: String(req.query.channel || ''),
+  segment: String(req.query.segment || ''),
+  sort: String(req.query.sort || 'lastActive'),
+  limit: Number(req.query.limit) || 50,
+  offset: Number(req.query.offset) || 0,
+  days: daysOf(req),
+}));
+analyticsRoute('/api/v1/admin/analytics/user/:id', (req) => reports.userDetail(String(req.params.id || '')));
+
+app.get('/api/v1/admin/analytics/ad-conversions.csv', async (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  try {
+    const csv = await reports.adConversionsCsv({ days: daysOf(req) });
+    res.set('Content-Disposition', `attachment; filename="ad-conversions-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.type('text/csv; charset=utf-8').send(`﻿${csv}`);
+  } catch (e) {
+    logError('[admin/ad-conversions]', e);
+    res.status(500).json({ error: '导出失败' });
+  }
+});
+
+// 广告花费：投放平台的消耗由运营每天录入（以后接腾讯广告 Marketing API 可自动同步）
+app.get('/api/v1/admin/ads/spend', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  res.json({ ok: true, rows: listAdSpend({ fromDay: String(req.query.from || '0000-00-00'), toDay: String(req.query.to || '9999-99-99') }) });
+});
+app.post('/api/v1/admin/ads/spend', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  const r = upsertAdSpend(req.body || {});
+  if (!r.ok) return res.status(400).json(r);
+  res.json(r);
+});
+app.post('/api/v1/admin/ads/spend/delete', (req, res) => {
+  if (!requireAdmin(req, res)) return;
+  res.json(deleteAdSpend(req.body?.id));
 });
 
 // ── 资产：容量统计与对账 ──

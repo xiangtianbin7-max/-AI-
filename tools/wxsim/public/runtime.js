@@ -234,7 +234,10 @@
       const t = taskOf(decodeURIComponent(m[1]), s, header && header['X-Share-Token']);
       return t ? ok(t) : { statusCode: 404, data: { error: '作品不存在' } };
     }
-    if (path.startsWith('/works') && method === 'GET') return ok({ works: s.works.map((w) => ({ ...w, coverUrl: coverFor(w.jobId, w.songIndex) })) });
+    // 模拟数据：前两首假装有朋友听过、有一位也做了一首（真实数字来自服务端 shareReach）
+    if (path.startsWith('/works') && method === 'GET') return ok({ works: s.works.map((w, i) => ({ ...w, coverUrl: coverFor(w.jobId, w.songIndex), listens: i === 0 ? 3 : (i === 1 ? 1 : 0), made: i === 0 ? 1 : 0 })) });
+    if (path.startsWith('/share/code') && method === 'POST') return ok({ ok: true, code: 'SimCode001', qrPath: '/simcover/minicode.svg' });
+    if ((m = path.match(/^\/share\/resolve\/([0-9A-Za-z]{10})/))) return ok({ ok: true, jobId: 'job_demo', side: 0, shareToken: 'sim_share_job_demo' });
     if (path.startsWith('/wxpay/orders')) return ok({ orders: [] });
     if ((m = path.match(/^\/works\/([^/]+)\/rename/))) {
       const w = s.works.find((x) => x.id === decodeURIComponent(m[1]));
@@ -709,6 +712,8 @@
     renderPage(page);
     try { page.onShow && page.onShow(); } catch (e) { showError(e); }
     renderPage(page);
+    // 真机在首次渲染完成后调用 onReady
+    setTimeout(() => { try { page.__root && page.onReady && page.onReady(); } catch (e) { showError(e); } }, 0);
     return page;
   }
   const nav = {

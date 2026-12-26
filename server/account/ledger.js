@@ -422,3 +422,27 @@ export function resetAccount(deviceId) {
 
 /** 测试用：清空内存缓存（SQLite 版无内存缓存，每次从盘读；保留空函数兼容测试） */
 export function _clearCacheForTest() { /* no-op: SQLite 无内存缓存 */ }
+
+/** 后台报表：全部账户的余额快照（只读） */
+export function listAccountsLite() {
+  return db()
+    .prepare('SELECT deviceId, trialRemaining, paidBalance, totalGenerated, createdAt, lastRecharge FROM accounts')
+    .all()
+    .map((r) => ({
+      userId: r.deviceId,
+      trialRemaining: Number(r.trialRemaining) || 0,
+      paidBalance: Number(r.paidBalance) || 0,
+      totalGenerated: Number(r.totalGenerated) || 0,
+      createdAt: r.createdAt,
+      lastRecharge: r.lastRecharge || '',
+    }));
+}
+
+/** 后台报表：区间内的生成扣费 / 退还流水（只读，历史生成次数的权威来源） */
+export function listGenerationEntries({ fromIso = '0000', toIso = '9999' } = {}) {
+  return db()
+    .prepare(`SELECT userId, type, delta, bucket, ref, at FROM ledger_entries
+              WHERE type IN ('consume','refund') AND at>=? AND at<=? ORDER BY at`)
+    .all(fromIso, toIso)
+    .map((r) => ({ userId: r.userId, type: r.type, delta: Number(r.delta) || 0, bucket: r.bucket, ref: r.ref, at: r.at }));
+}

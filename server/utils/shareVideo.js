@@ -199,6 +199,9 @@ export async function renderShareVideo(input = {}) {
       '-ar', '44100',
       '-ac', '2',
       '-shortest',
+      // 隐式标识（《人工智能生成合成内容标识办法》第五条）：文件元数据写明 AI 生成合成
+      '-metadata', 'comment=AIGC: AI 生成合成内容 · 哼两句成歌',
+      '-metadata', 'description=AI-generated content (AIGC) by hum2song',
       '-movflags', '+faststart',
       renderedFs,
     ]);

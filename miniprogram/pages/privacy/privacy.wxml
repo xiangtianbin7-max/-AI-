@@ -40,6 +40,12 @@
     </view>
 
     <view class="hl-panel hl-panel--metal card">
+      <view class="card__title">📊 使用情况统计</view>
+      <view class="card__p hl-dim">• 为改进产品，我们会记录使用情况：从哪个入口进入、在各页面停留多久、点了哪些按钮、是否完成创作、分享或制作 MV。</view>
+      <view class="card__p hl-dim">• 只记录“做了什么”，不记录录音内容、歌词、照片；统计数据只关联账号编号，不包含微信号、手机号。昵称只有在您主动填写署名后才会保存。</view>
+    </view>
+
+    <view class="hl-panel hl-panel--metal card">
       <view class="card__title">⚠️ 内容合规与边界规范</view>
       <view class="card__p hl-dim">• 严禁录制或生成包含违法违规、侵犯他人隐私、未经授权模仿公众人物名誉的声音内容。</view>
       <view class="card__p hl-dim">• 系统配备多重文本与声学安全过滤机制，若触发风险拦截将自动终止并<text class="strong">全额退还创作额度</text>。</view>
