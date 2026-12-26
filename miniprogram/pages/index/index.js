@@ -6,6 +6,7 @@ const session = require('../../utils/session.js');
 const pendingSubmission = require('../../utils/pendingSubmission.js');
 const pendingCreation = require('../../utils/pendingCreation.js');
 const tracker = require('../../utils/track.js');
+const shareRef = require('../../utils/shareRef.js');
 
 const app = getApp();
 
@@ -664,8 +665,10 @@ Page({
     }
     this.setData({ pendingSubmission: true });
     let gen;
+    const ref = shareRef.current();
     try { gen = await api.generate({
       audioId,
+      refJob: ref ? ref.jobId : '',
       mimeType: 'audio/mpeg',
       idemKey: this._idemKey,
       expectedUserId: owner,
@@ -708,6 +711,7 @@ Page({
 
     app.globalData.pendingJobId = jobId;
     pendingCreation.remember(jobId);
+    shareRef.consume(jobId);
     pendingSubmission.clear(this._idemKey);
     this._idemKey = null;
     wx.navigateTo({ url: '/pages/generating/generating?jobId=' + encodeURIComponent(jobId) });

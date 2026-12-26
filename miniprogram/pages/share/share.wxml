@@ -33,7 +33,7 @@
       </view>
     </view>
     <view class="friend-cta">
-      <button class="cta friend-cta__btn" bindtap="goCreate" hover-class="cta--down">我也哼两句，做一首我的歌</button>
+      <button class="cta friend-cta__btn {{heardAll ? 'friend-cta__btn--glow' : ''}}" bindtap="goCreate" hover-class="cta--down">我也哼两句，做一首我的歌</button>
       <view class="friend-cta__d">随便哼一段，1–2 分钟收到两首完整的歌</view>
     </view>
   </block>

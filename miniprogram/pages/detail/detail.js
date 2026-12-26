@@ -6,6 +6,7 @@ const shareCover = require('../../utils/shareCover.js');
 const mvPhotos = require('../../utils/mvPhotos.js');
 const coverArt = require('../../utils/coverArt.js');
 const tracker = require('../../utils/track.js');
+const shareRef = require('../../utils/shareRef.js');
 
 // 黑屏进度刻度：46 根，每 5 根一根长刻度（首页可理解度小问卷已挪到等待页）
 const TICKS = Array.from({ length: 46 }, (_, i) => i);
@@ -178,6 +179,8 @@ Page({
 
   _shareTitle() {
     if (this.data.sharedReadOnly) return '《' + this.data.title + '》· 朋友用哼唱做的歌';
+    // 听了朋友的歌之后做的：卡片标题就是一句回应，朋友收到会点开
+    if (shareRef.isReply(this.data.jobId)) return '听了你的歌，我也做了一首《' + this.data.title + '》';
     return '我哼了两句，AI 写成了《' + this.data.title + '》';
   },
 

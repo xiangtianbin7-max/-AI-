@@ -45,7 +45,7 @@
     <text class="transport__ai">AI 生成</text>
     <view class="key transport__btn" hover-class="key--down" catchtap="replay" role="button" aria-label="从头播放"><view class="ik ik-replay"></view></view>
   </view>
-  <view wx:else class="well transport transport--hint">好友长按小程序码，就能打开哼两句成歌</view>
+  <view wx:else class="well transport transport--hint">{{songCode ? '好友长按小程序码，直接听这首歌' : '好友长按小程序码，就能打开哼两句成歌'}}</view>
 
   <view class="sign">
     <text class="sign__k">署名</text>

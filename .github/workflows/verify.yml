@@ -105,6 +105,9 @@ jobs:
       - name: Analytics events, reports and web QR login
         run: node tools/test-analytics.mjs
 
+      - name: Song mini-program code and share reach
+        run: node tools/test-share-code.mjs
+
       - name: Generation knob whitelist
         run: node tools/test-generation-knobs.mjs
 

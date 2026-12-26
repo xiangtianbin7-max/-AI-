@@ -1,8 +1,8 @@
 {
   "navigationBarTitleText": "",
-  "navigationBarBackgroundColor": "#F6F5F2",
+  "navigationBarBackgroundColor": "#D6D4CF",
   "navigationBarTextStyle": "black",
-  "backgroundColor": "#F6F5F2",
+  "backgroundColor": "#C7C5C0",
   "enablePullDownRefresh": true,
   "usingComponents": {
     "audio-export": "/components/audio-export/audio-export",

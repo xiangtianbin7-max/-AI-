@@ -75,3 +75,7 @@ page { background: #C7C5C0; }
 .foot__d { text-align: center; font-size: 22rpx; color: #4F4D49; }
 
 .off-canvas { position: fixed; left: -9999px; top: 0; width: 540px; height: 960px; }
+
+/* 好友听完整首：按钮光晕呼吸两次，提示「轮到你了」 */
+.friend-cta__btn--glow { animation: ctaGlow 1.6s ease-in-out 2; }
+@keyframes ctaGlow { 0%, 100% { filter: none; } 50% { filter: brightness(1.08); box-shadow: inset 0 2rpx 0 rgba(255,255,255,.45), 0 0 0 2rpx #C8471A, 0 6rpx 0 #B9441A, 0 0 0 14rpx rgba(255,106,46,.22), 0 14rpx 30rpx -6rpx rgba(180,60,20,.5); } }

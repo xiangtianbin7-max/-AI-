@@ -10,7 +10,10 @@ import {
   upsertAdSpend,
   listAdSpend,
   deleteAdSpend,
+  shareReach,
 } from './server/store/analyticsStore.js';
+// 海报上的「这首歌」小程序码：scene 只能放 32 字符，用短码映射到 jobId + A/B 面
+import { shareCodeFor, resolveShareCode, isShareCode, isJobId } from './server/store/shareCodeStore.js';
 import * as reports from './server/analytics/reports.js';
 import { sanitizeKnobs, usesProKnobs } from './server/generation/knobs.js';
 // 网页扫码登录（手机作品同步到网页）：详见 server/security/webLogin.js
@@ -648,6 +651,84 @@ app.get('/api/v1/miniprogram/code', async (_req, res) => {
   }
 });
 
+// ── 歌曲小程序码：好友长按海报上的码，直接打开这首歌的分享页（pages/share/share?scene=s=<短码>）──
+// 1) 作者取短码（只有作品主人能取）；2) 码图按短码生成并缓存；3) 好友打开时用短码换一张只读分享凭证。
+// 短码只等于一条分享链接（只读、只能听这一首），不带任何账号权限。
+const SHARE_CODE_ENV_VERSION = ['release', 'trial', 'develop'].includes(process.env.SHARE_CODE_ENV_VERSION)
+  ? process.env.SHARE_CODE_ENV_VERSION
+  : 'release';
+const shareQrCache = new Map(); // code -> { bytes, contentType }，最多 300 张
+
+app.post('/api/v1/share/code', cheapGuard('share_code'), async (req, res) => {
+  try {
+    const { jobId, side } = req.body || {};
+    if (!isJobId(jobId)) return res.status(400).json({ error: '作品编号不对', errorCode: 'BAD_REQUEST' });
+    const job = peekJob(String(jobId));
+    if (!job) return res.status(404).json({ error: '作品不存在', errorCode: 'NOT_FOUND' });
+    const ident = resolveRequestIdentity(req);
+    if (!(ident.via === 'token' && job.userId && ident.userId === job.userId)) {
+      return res.status(ident.via === 'token' ? 403 : 401).json({ error: '只有作者能生成这首歌的小程序码', errorCode: 'FORBIDDEN' });
+    }
+    if (job.status !== 'success') return res.status(409).json({ error: '作品尚未完成', errorCode: 'SHARE_NOT_READY' });
+    const code = shareCodeFor({ jobId: job.jobId, side: Number(side) === 1 ? 1 : 0 });
+    res.json({ ok: true, code, qrPath: `/api/v1/share/qr/${code}` });
+  } catch (e) {
+    logError('[share/code]', e);
+    res.status(500).json({ error: '暂时生成不了小程序码', errorCode: 'SHARE_CODE_FAILED' });
+  }
+});
+
+app.get('/api/v1/share/qr/:code', cheapGuard('share_qr'), async (req, res) => {
+  const code = String(req.params.code || '');
+  try {
+    if (!isShareCode(code) || !resolveShareCode(code)) {
+      res.set('Cache-Control', 'no-store');
+      return res.status(404).json({ error: '码不存在', errorCode: 'NOT_FOUND' });
+    }
+    let img = shareQrCache.get(code);
+    if (!img) {
+      img = await fetchMiniProgramCodeFor({
+        getToken: wechatAccessToken,
+        scene: `s=${code}`,
+        page: 'pages/share/share',
+        envVersion: SHARE_CODE_ENV_VERSION,
+      });
+      shareQrCache.set(code, img);
+      if (shareQrCache.size > 300) shareQrCache.delete(shareQrCache.keys().next().value);
+    }
+    res.set('Cache-Control', 'public, max-age=604800');
+    res.type(img.contentType).send(img.bytes);
+  } catch {
+    res.set('Cache-Control', 'no-store');
+    res.status(503).json({ error: '小程序码暂不可用', errorCode: 'MINIPROGRAM_CODE_UNAVAILABLE' });
+  }
+});
+
+app.get('/api/v1/share/resolve/:code', cheapGuard('share_resolve'), async (req, res) => {
+  try {
+    const hit = resolveShareCode(String(req.params.code || ''));
+    if (!hit) return res.status(404).json({ error: '这首歌找不到了', errorCode: 'NOT_FOUND' });
+    const job = peekJob(hit.jobId);
+    if (!job) return res.status(404).json({ error: '这首歌找不到了', errorCode: 'NOT_FOUND' });
+    if (job.status !== 'success') return res.status(409).json({ error: '作品尚未完成', errorCode: 'SHARE_NOT_READY' });
+    res.set('Cache-Control', 'no-store');
+    res.json({ ok: true, jobId: job.jobId, side: hit.side, shareToken: issueShareToken({ jobId: job.jobId }) });
+  } catch (e) {
+    logError('[share/resolve]', e);
+    res.status(500).json({ error: '暂时打不开这首歌', errorCode: 'SHARE_RESOLVE_FAILED' });
+  }
+});
+
+/** 作者看自己的歌：朋友打开了几次（按 A/B 面）、几位朋友因此也做了一首 */
+function reachForJob(job) {
+  if (!job || !job.userId || job.status !== 'success') return null;
+  const r = shareReach(job.userId);
+  return {
+    listens: [r.listens[`${job.jobId}:0`] || 0, r.listens[`${job.jobId}:1`] || 0],
+    made: r.made[job.jobId] || 0,
+  };
+}
+
 app.post('/api/v1/session', cheapGuard('session'), async (req, res) => {
   try {
     const { deviceId, code, channel } = req.body || {};
@@ -1220,7 +1301,7 @@ app.post('/api/v1/generate', async (req, res) => {
   /** @type {{key:string,userId:string}|null} */
   let idem = null;
   try {
-    const { audio, mimeType, knobs: rawKnobs, deviceId, userId, audioId, analysisTicket } = req.body || {};
+    const { audio, mimeType, knobs: rawKnobs, deviceId, userId, audioId, analysisTicket, refJob } = req.body || {};
     // 生成参数只收白名单字段，字符串限长去符号（网页端高级选项会把这些值拼进出歌提示词）
     const knobs = sanitizeKnobs(rawKnobs);
     if (!audio && !audioId) {
@@ -1351,7 +1432,9 @@ app.post('/api/v1/generate', async (req, res) => {
         retryable: false,
       });
     }
-    recordServerEvent('generate_submit', ownerId, { jobId, bucket: rsv.used, platform: ident.via === 'token' ? '' : 'device', pro: usesProKnobs(knobs) });
+    // ref：好友从分享页点「我也哼两句」来的，记下来源歌曲，作者那边才能看到「几位朋友也做了一首」
+    const ref = isJobId(refJob) && String(refJob) !== jobId ? String(refJob) : '';
+    recordServerEvent('generate_submit', ownerId, { jobId, bucket: rsv.used, platform: ident.via === 'token' ? '' : 'device', pro: usesProKnobs(knobs), ref });
 
     const job = startPipeline({
       audioBase64,
@@ -1456,12 +1539,13 @@ const shareViewSeen = new Map();
 function noteShareView(req, job) {
   try {
     const now = Date.now();
-    const key = `${job.jobId}|${clientIp(req)}`;
+    const key = `${job.jobId}|${Number(req.query && req.query.side) === 1 ? 1 : 0}|${clientIp(req)}`;
     if (shareViewSeen.size > 5000) for (const [k, t] of shareViewSeen) if (now - t > 1800000) shareViewSeen.delete(k);
     const last = shareViewSeen.get(key);
     if (last && now - last < 1800000) return;
     shareViewSeen.set(key, now);
-    recordServerEvent('share_view', job.userId || '', { jobId: job.jobId, ownerId: job.userId || '' });
+    const side = Number(req.query && req.query.side) === 1 ? 1 : 0;
+    recordServerEvent('share_view', job.userId || '', { jobId: job.jobId, ownerId: job.userId || '', side });
   } catch { /* 统计旁路，不影响分享页 */ }
 }
 
@@ -1491,6 +1575,7 @@ app.get('/api/v1/task/:id', async (req, res) => {
       // owner 每次打开都获得一张新的只读分享凭证。
       shareToken: issueShareToken({ jobId: job.jobId }),
       sharedReadOnly: false,
+      reach: reachForJob(job),
     });
   } catch (e) {
     res.status(500).json({ error: String(e?.message || e) });
@@ -1732,6 +1817,13 @@ app.get('/api/v1/works', cheapGuard('works'), async (req, res) => {
       // 补齐失败时仍返回现有作品；下一次打开本页会再次尝试。
       logWarn('[works] 成功任务补作品失败，稍后重试：', owner, e?.message || e);
     }
+    // 成就感：每首歌朋友打开了几次、几位朋友也做了一首（统计失败时全是 0，不影响列表）
+    const reach = shareReach(owner);
+    works = works.map((w) => ({
+      ...w,
+      listens: reach.listens[`${w.jobId}:${Number(w.songIndex) === 1 ? 1 : 0}`] || 0,
+      made: reach.made[w.jobId] || 0,
+    }));
     res.json({ ok: true, works, count: works.length, retentionDays: DEFAULT_RETENTION_DAYS });
   } catch (e) {
     logError('[works/list]', e);

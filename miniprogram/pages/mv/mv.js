@@ -133,6 +133,7 @@ Page({
     styleName: 'AI 定制',
 
     mode: 'video',
+    songCode: false, // 海报上的码是不是「这首歌」的码（否则是通用码）
     compact: false,
     coverUrl: '',
     coverGrad: '',
@@ -355,6 +356,7 @@ Page({
     if (mode === this.data.mode || this.data.isRendering) return;
     if (mode === 'poster' && this.audio && this.data.isPlayingPreview) this.audio.pause();
     this.setData({ mode });
+    if (mode === 'poster') this._codeUrl();
     this._paintStage();
   },
 
@@ -483,6 +485,35 @@ Page({
     return null;
   },
 
+  /**
+   * 海报上的小程序码：优先用「这首歌」的码（好友长按直接打开这首歌的分享页），
+   * 取不到时退回通用码（打开首页）。同一首歌只取一次。
+   */
+  _codeUrl() {
+    const side = this.data.songIndex === 1 ? 1 : 0;
+    const key = this.jobId + ':' + side;
+    if (this._codeKey === key) return this._codeSrc || '';
+    this._codeKey = key;
+    this._codeSrc = '';
+    this._codeReady = api.createShareCode(this.jobId, side)
+      .catch(() => ({ ok: false }))
+      .then((r) => {
+        if (this._codeKey !== key) return this._codeSrc;
+        const song = Boolean(r && r.ok && r.data && r.data.qrPath);
+        this._codeSrc = song ? api.assetUrl(r.data.qrPath) : api.assetUrl(MINI_CODE_PATH);
+        this.setData({ songCode: song });
+        if (this.data.mode === 'poster') this._paintStage();
+        return this._codeSrc;
+      });
+    return '';
+  },
+
+  async _codeUrlReady() {
+    const now = this._codeUrl();
+    if (now) return now;
+    try { return (await this._codeReady) || api.assetUrl(MINI_CODE_PATH); } catch (e) { return api.assetUrl(MINI_CODE_PATH); }
+  },
+
   _pictureUrls() {
     if (this.data.photos.length) return this.data.photos.map((p) => p.url);
     return this.data.coverUrl ? [this.data.coverUrl] : [];
@@ -495,7 +526,7 @@ Page({
     const imgOf = (u) => this._stageImg(u);
     let f;
     if (this.data.mode === 'poster') {
-      f = this._posterFrame(imgOf(urls[0]), this._stageImg(api.assetUrl(MINI_CODE_PATH)));
+      f = this._posterFrame(imgOf(urls[0]), this._stageImg(this._codeUrl()));
     } else {
       f = this._frameAt(tArg == null ? this._clock() : tArg, urls, imgOf);
     }
@@ -845,7 +876,11 @@ Page({
       let img = null;
       if (urls[0]) { try { img = await this._loadImage(canvas, urls[0]); } catch (e) { img = null; } }
       let code = null;
-      try { code = await this._loadImage(canvas, api.assetUrl(MINI_CODE_PATH)); } catch (e) { code = null; }
+      const codeUrl = await this._codeUrlReady();
+      try { code = await this._loadImage(canvas, codeUrl); } catch (e) { code = null; }
+      if (!code && codeUrl !== api.assetUrl(MINI_CODE_PATH)) {
+        try { code = await this._loadImage(canvas, api.assetUrl(MINI_CODE_PATH)); } catch (e) { code = null; }
+      }
       this._drawFrame(ctx, this._posterFrame(img, code));
       const path = await this._export(canvas, 0.92);
       wx.hideLoading();

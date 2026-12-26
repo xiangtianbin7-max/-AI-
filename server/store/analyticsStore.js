@@ -34,16 +34,16 @@ export const EVENTS = {
   web_login: ['step'],
   pro_option: ['option', 'value'],
   // 以下只由服务端写（客户端上报同名事件会被拒绝，见 CLIENT_FORBIDDEN）
-  generate_submit: ['jobId', 'bucket', 'platform', 'pro'],
+  generate_submit: ['jobId', 'bucket', 'platform', 'pro', 'ref'],
   generate_success: ['jobId'],
   generate_fail: ['jobId'],
-  share_view: ['jobId', 'ownerId'],
+  share_view: ['jobId', 'ownerId', 'side'],
   mv_done: ['variant', 'cached'],
 };
 
 /** 只能由服务端产生的事件：客户端伪造这些会让漏斗数据失真 */
 const CLIENT_FORBIDDEN = new Set(['generate_submit', 'generate_success', 'generate_fail', 'share_view', 'mv_done']);
-const NUMERIC_PROPS = new Set(['scene', 'sec', 'photos']);
+const NUMERIC_PROPS = new Set(['scene', 'sec', 'photos', 'side']);
 const BOOL_PROPS = new Set(['pro', 'hasShareToken', 'cached']);
 
 const MIGRATE = (d) => {
@@ -67,6 +67,7 @@ const MIGRATE = (d) => {
   d.exec('CREATE INDEX IF NOT EXISTS ev_uid ON events(uid, ts)');
   d.exec('CREATE INDEX IF NOT EXISTS ev_anon ON events(anonId)');
   d.exec('CREATE INDEX IF NOT EXISTS ev_session ON events(sessionId)');
+  d.exec('CREATE INDEX IF NOT EXISTS ev_event ON events(event)');
   // 首次触达归因：每个 uid 只记第一次进入的渠道（拉新归属），并另存最近一次渠道（回访分析）
   d.exec(`CREATE TABLE IF NOT EXISTS attribution (
     uid         TEXT PRIMARY KEY,
@@ -391,6 +392,38 @@ export function shareStats({ fromDay, toDay }, opts = {}) {
               AND json_extract(props,'$.hasShareToken')=1`)
     .get(fromDay, toDay);
   return { byTarget, shareViews: Number(views?.n || 0), shareLandingUsers: Number(landings?.users || 0) };
+}
+
+/**
+ * 作者的成就感数据：每首歌被朋友打开了几次、几位朋友因为这首歌也做了一首。
+ *   listens：share_view 由服务端在好友读取分享作品时写入（uid = 作者），同一 IP 30 分钟只记一次；
+ *            旧事件没有 side，算在 A 面。键为 "jobId:side"。
+ *   made：好友从分享页点「我也哼两句」后提交的生成（generate_submit.ref = 来源 jobId），
+ *         按提交人去重、排除作者自己。键为 jobId。
+ * 失败返回空结果，不影响作品页。
+ */
+export function shareReach(ownerId, opts = {}) {
+  const out = { listens: {}, made: {} };
+  try {
+    const uid = cleanToken(ownerId, 80);
+    if (!uid) return out;
+    const d = db(opts);
+    for (const r of d
+      .prepare(`SELECT json_extract(props,'$.jobId') j, COALESCE(json_extract(props,'$.side'),0) s, COUNT(*) n
+                FROM events WHERE uid=? AND event='share_view' GROUP BY j, s`)
+      .all(uid)) {
+      if (r.j) out.listens[`${r.j}:${Number(r.s) === 1 ? 1 : 0}`] = Number(r.n) || 0;
+    }
+    const mine = new Set(Object.keys(out.listens).map((k) => k.split(':')[0]));
+    if (!mine.size) return out;
+    for (const r of d
+      .prepare(`SELECT json_extract(props,'$.ref') r, COUNT(DISTINCT uid) n FROM events
+                WHERE event='generate_submit' AND json_extract(props,'$.ref') IS NOT NULL AND uid<>? GROUP BY r`)
+      .all(uid)) {
+      if (r.r && mine.has(String(r.r))) out.made[String(r.r)] = Number(r.n) || 0;
+    }
+  } catch { /* 统计旁路 */ }
+  return out;
 }
 
 /** 单个用户的行为时间线（用户详情抽屉用） */

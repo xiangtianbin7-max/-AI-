@@ -5,6 +5,7 @@ const audioUtil = require('../../utils/audio.js');
 const workContext = require('../../utils/workContext.js');
 const shareCover = require('../../utils/shareCover.js');
 const coverArt = require('../../utils/coverArt.js');
+const shareRef = require('../../utils/shareRef.js');
 
 const BRAND = 'hum2.cn';
 const AI_SHORT = 'AI 生成';
@@ -73,6 +74,8 @@ Page({
   },
 
   onLoad(q) {
+    // 海报上的「这首歌」小程序码：scene = s=<短码>，先换出 jobId 和只读凭证再加载
+    this._sceneCode = shareRef.parseScene(q);
     const jobId = (q && q.jobId) || '';
     const songIndex = Math.max(0, Number(q && q.side) || 0);
     this.jobId = jobId;
@@ -81,7 +84,7 @@ Page({
     // 结果页的「改歌名 / 海报 / 下载」直接定位到对应功能
     this._focus = String((q && q.focus) || '');
     this.setData({
-      jobId, songIndex, recipient: Boolean(this.shareToken), sideLabel: songIndex === 0 ? 'A SIDE' : 'B SIDE',
+      jobId, songIndex, recipient: Boolean(this.shareToken || this._sceneCode), sideLabel: songIndex === 0 ? 'A SIDE' : 'B SIDE',
       coverSeed: jobId + '_' + songIndex,
       bgGrad: coverArt.palette(jobId + '_' + songIndex).gradient,
     });
@@ -90,7 +93,8 @@ Page({
     if (this.data.recipient && wx.setNavigationBarTitle) wx.setNavigationBarTitle({ title: '哼两句成歌' });
     if (!this.data.recipient) this._loadCreator();
     this.audio = audioUtil.createInnerAudioContext({
-      onEnded: () => this.setData({ isPlayingPreview: false }),
+      // 好友听完一整首：「我也哼两句」轻轻亮一下，不弹窗、不加字
+      onEnded: () => this.setData({ isPlayingPreview: false, heardAll: true }),
       onStop: () => this.setData({ isPlayingPreview: false }),
       onPlay: () => this.setData({ isPlayingPreview: true }),
       onPause: () => this.setData({ isPlayingPreview: false }),
@@ -161,9 +165,29 @@ Page({
     });
   },
 
-  async _load() {
+  async _resolveScene() {
     this.setData({ loadError: '' });
-    const r = await api.getTask(this.jobId, this.data.recipient ? this.shareToken : '');
+    const r = await api.resolveShareCode(this._sceneCode);
+    if (!r.ok || !r.data || !r.data.jobId) {
+      this.setData({ loadError: r.status === 404 ? '这首歌找不到了' : (r.error || '加载失败，请重试') });
+      return;
+    }
+    const songIndex = Number(r.data.side) === 1 ? 1 : 0;
+    this.jobId = String(r.data.jobId);
+    this.songIndex = songIndex;
+    this.shareToken = String(r.data.shareToken || '');
+    this.setData({
+      jobId: this.jobId, songIndex, sideLabel: songIndex === 0 ? 'A SIDE' : 'B SIDE',
+      coverSeed: this.jobId + '_' + songIndex,
+      bgGrad: coverArt.palette(this.jobId + '_' + songIndex).gradient,
+    });
+    this._load();
+  },
+
+  async _load() {
+    if (!this.jobId && this._sceneCode) return this._resolveScene();
+    this.setData({ loadError: '' });
+    const r = await api.getTask(this.jobId, this.data.recipient ? this.shareToken : '', this.songIndex);
     if (!r.ok) {
       this.setData({ loadError: r.error || '加载失败，请重试' });
       return;
@@ -207,6 +231,8 @@ Page({
       shareReady: Boolean(this.shareToken),
     });
     this._setSrc('full');
+    // 好友听的是谁的歌：7 天内自己做歌时带上，作者能看到「几位朋友也做了一首」
+    if (this.data.recipient) shareRef.remember(this.jobId, index);
     if (this.data.shareReady) wx.showShareMenu?.({ menus: ['shareAppMessage', 'shareTimeline'] });
     if (this._focus && !this.data.recipient) {
       const focus = this._focus;
@@ -819,6 +845,7 @@ Page({
 
   /** 好友视角：去首页录一首自己的歌（朋友圈单页模式无法跳转时给出提示）。 */
   goCreate() {
+    if (this.data.recipient) shareRef.remember(this.jobId, this.songIndex);
     if (this.audio) {
       this.audio.pause();
       this.setData({ isPlayingPreview: false });

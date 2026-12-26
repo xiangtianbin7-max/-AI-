@@ -215,7 +215,7 @@ function analyzeAudio({ audioId, mimeType }) {
  * ⚠️ idemKey 必须由调用方在**这一次创作**内保持不变：
  *    连点两下、断网重试都复用同一个键，后端才认得出是同一笔，不会扣两次额度。
  */
-function generate({ audioId, mimeType, knobs, idemKey, analysisTicket, expectedUserId }) {
+function generate({ audioId, mimeType, knobs, idemKey, analysisTicket, expectedUserId, refJob }) {
   return authRequest({
     method: 'POST',
     path: '/generate',
@@ -227,6 +227,8 @@ function generate({ audioId, mimeType, knobs, idemKey, analysisTicket, expectedU
       deviceId: session.getDeviceId(),
       userId: session.getUserId(),
       analysisTicket: analysisTicket || '',
+      // 从好友的歌点「我也哼两句」来的：带上来源歌曲，作者那边能看到「几位朋友也做了一首」
+      refJob: refJob || '',
     },
     timeout: 60000,
     expectedUserId,
@@ -237,12 +239,24 @@ function recoverGeneration(idemKey) {
   return authRequest({ path: '/generate/recovery', header: { 'Idempotency-Key': idemKey } });
 }
 
-function getTask(jobId, shareToken) {
+function getTask(jobId, shareToken, side) {
   const path = `/task/${encodeURIComponent(jobId)}`;
   if (shareToken) {
-    return request({ path, useSession: false, header: { 'X-Share-Token': shareToken } });
+    // side 只用于统计好友听的是 A 面还是 B 面
+    const q = Number(side) === 1 ? '?side=1' : '';
+    return request({ path: path + q, useSession: false, header: { 'X-Share-Token': shareToken } });
   }
   return authRequest({ path });
+}
+
+/** 作者取这首歌的短码（海报上的「这首歌」小程序码用）。返回 { code, qrPath }。 */
+function createShareCode(jobId, side) {
+  return authRequest({ method: 'POST', path: '/share/code', data: { jobId, side: Number(side) === 1 ? 1 : 0 } });
+}
+
+/** 好友扫海报码进来：短码换 { jobId, side, shareToken }，不需要登录。 */
+function resolveShareCode(code) {
+  return request({ path: `/share/resolve/${encodeURIComponent(code)}`, useSession: false });
 }
 
 
@@ -392,6 +406,8 @@ module.exports = {
   generate,
   recoverGeneration,
   getTask,
+  createShareCode,
+  resolveShareCode,
   renderShareVideo,
   getAccount,
   getProfile,
