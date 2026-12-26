@@ -84,8 +84,33 @@ App({
   },
 
   onError(err) {
-    // 小程序没有服务端日志采集，至少把崩溃留在控制台便于内测复盘。
     // ⚠️ 只记错误本身，绝不记音频 / 歌词内容。
     console.error('[mp] 运行时错误', err);
+    this._reportError(err);
+  },
+
+  onUnhandledRejection(res) {
+    const reason = res && res.reason;
+    console.error('[mp] 未处理的 Promise 拒绝', reason);
+    this._reportError(reason, 'Unhandled');
+  },
+
+  /**
+   * 运行时错误上报到后台「运行健康」：只发错误类型（如 TypeError）和出错页面，
+   * 不发错误全文（可能带歌名、歌词片段）。同类错误每次启动最多报 5 条。
+   */
+  _reportError(err, fallback) {
+    try {
+      const text = String((err && (err.stack || err.message)) || err || '');
+      const m = text.match(/([A-Za-z]+Error)/);
+      const kind = (m && m[1]) || fallback || 'Error';
+      const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
+      const page = (pages.length && pages[pages.length - 1].route) || '';
+      this._errCount = this._errCount || {};
+      const k = kind + '|' + page;
+      this._errCount[k] = (this._errCount[k] || 0) + 1;
+      if (this._errCount[k] > 5) return;
+      tracker.track('client_error', { kind, page: page.replace(/^pages\//, '').replace(/\//g, '.') });
+    } catch (e) { /* 上报失败不能再抛错 */ }
   },
 });

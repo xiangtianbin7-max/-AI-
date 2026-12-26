@@ -75,16 +75,14 @@
     <!-- 一句话反馈：只问一次，答过或关掉就不再出现 -->
     <view wx:if="{{surveyAsk}}" class="well survey">
       <view class="survey__head">
-        <text class="survey__q">顺手问一句：第一次打开时，知道怎么用吗？</text>
+        <text class="survey__q">{{surveyText}}</text>
         <view class="survey__x" bindtap="answerSurvey" data-a="" role="button" aria-label="不回答，关闭">×</view>
       </view>
-      <view class="survey__opts">
-        <view class="key survey__opt" hover-class="key--down" bindtap="answerSurvey" data-a="clear" role="button">一看就懂</view>
-        <view class="key survey__opt" hover-class="key--down" bindtap="answerSurvey" data-a="took_time" role="button">琢磨了一会儿</view>
-        <view class="key survey__opt" hover-class="key--down" bindtap="answerSurvey" data-a="confused" role="button">没看懂</view>
+      <view class="survey__opts {{surveyOpts.length > 3 ? 'survey__opts--many' : ''}}">
+        <view wx:for="{{surveyOpts}}" wx:key="a" class="key survey__opt" hover-class="key--down" bindtap="answerSurvey" data-a="{{item.a}}" role="button">{{item.label}}</view>
       </view>
     </view>
-    <view wx:elif="{{surveyThanks}}" class="well survey survey--thanks">谢谢，我们会把它做得更好懂</view>
+    <view wx:elif="{{surveyThanks}}" class="well survey survey--thanks">{{surveyThanksText}}</view>
   </block>
 
   <view wx:else class="alu error-panel">

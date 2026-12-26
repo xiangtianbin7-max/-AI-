@@ -417,3 +417,22 @@ page { background: #C7C5C0; }
 /* 录音：按住时方形底座也一起落下，橙色键再落一点 */
 .bay--down .record-zone { transform: translateY(3rpx); box-shadow: inset 0 2rpx 0 #FFFFFF, inset 0 -2rpx 4rpx rgba(0,0,0,.08), 0 0 0 2rpx #A8A69F, 0 2rpx 0 #ABA9A3, 0 3rpx 4rpx -3rpx rgba(0,0,0,.3); }
 .record-key { transition: transform .06s ease-out, box-shadow .06s ease-out, background .06s ease-out; }
+
+/* ===== 次数用完：就地购买面板（浅铝 + 黑字，橙色只给最推荐的价格） ===== */
+.buy-mask { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 900; display: flex; align-items: flex-end; background: rgba(12,12,12,.42); }
+.buy-sheet { width: 100%; box-sizing: border-box; padding: 18rpx 32rpx calc(28rpx + env(safe-area-inset-bottom)); border-radius: 32rpx 32rpx 0 0; color: #1B1B1B; background: linear-gradient(180deg,#E6E5E1 0%,#D3D1CC 100%); box-shadow: inset 0 2rpx 0 #FFFFFF, 0 -8rpx 30rpx rgba(0,0,0,.18); }
+.buy-grip { width: 72rpx; height: 8rpx; margin: 0 auto 22rpx; border-radius: 8rpx; background: rgba(0,0,0,.16); }
+.buy-cap { font-size: 20rpx; letter-spacing: 4rpx; color: #6F6D68; font-family: Menlo, monospace; }
+.buy-title { margin-top: 8rpx; font-size: 40rpx; font-weight: 700; }
+.buy-sub { margin: 6rpx 0 22rpx; font-size: 26rpx; color: #55534F; }
+.buy-pack { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16rpx; padding: 24rpx 26rpx; border-radius: 20rpx; background: linear-gradient(180deg,#F4F3F0,#E2E0DB); box-shadow: inset 0 2rpx 0 #FFFFFF, 0 0 0 2rpx rgba(0,0,0,.1), 0 6rpx 0 #ABA9A3; transition: transform .06s, box-shadow .06s; }
+.buy-pack--best { box-shadow: inset 0 2rpx 0 #FFFFFF, 0 0 0 3rpx #1B1B1B, 0 6rpx 0 #ABA9A3; }
+.buy-pack--down { transform: translateY(5rpx); box-shadow: inset 0 2rpx 6rpx rgba(0,0,0,.12), 0 0 0 2rpx rgba(0,0,0,.12), 0 1rpx 0 #ABA9A3; }
+.buy-pack--busy { opacity: .7; }
+.buy-pack__title { font-size: 30rpx; font-weight: 700; }
+.buy-tag { margin-left: 12rpx; padding: 2rpx 10rpx; border-radius: 6rpx; font-size: 18rpx; letter-spacing: 2rpx; color: #F1F3F2; background: #1B1B1B; vertical-align: 4rpx; }
+.buy-pack__note { margin-top: 6rpx; font-size: 22rpx; color: #6F6D68; }
+.buy-pack__price { font-size: 36rpx; font-weight: 700; font-family: Menlo, monospace; }
+.buy-pack--best .buy-pack__price { color: #FF6A2E; }
+.buy-later { padding: 18rpx 0 6rpx; text-align: center; font-size: 26rpx; color: #55534F; }
+.buy-legal { text-align: center; font-size: 20rpx; color: #8A8883; }

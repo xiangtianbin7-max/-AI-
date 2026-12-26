@@ -32,7 +32,7 @@ export const HomeUxPage: React.FC = () => {
             <ChartFrame title="首页停留时长分布" desc="每次离开首页时记录停留了多久（含切到后台）" table={{ head: ['停留', '次数'], rows: buckets.map((b) => [b.label, b.n]) }}>
               <BarChart labels={buckets.map((b) => b.label)} series={dwellSeries} isDays={false} />
             </ChartFrame>
-            <Panel title="主动反馈：第一次打开，知道该怎么用吗？" desc={`共 ${data.survey?.total ?? 0} 人回答 · 用户第一次拿到歌后在结果页底部问一次`}>
+            <Panel title="主动反馈：第一次打开，知道该怎么用吗？" desc={`共 ${data.survey?.total ?? 0} 人回答 · 第一次创作时在等待页问一次`}>
               <HBarList items={(data.survey?.answers || []).map((a: any) => ({ label: a.label, value: a.users, sub: fmtPct(a.share, 0) }))} />
               <p className="adm-meta mt-4 leading-relaxed">行为看懂率反映「会不会用」，主动反馈反映「觉不觉得好懂」。两者差得多时（例如行为上都会用，但很多人选「琢磨了一会儿」），说明首页能用但不够直观。</p>
             </Panel>

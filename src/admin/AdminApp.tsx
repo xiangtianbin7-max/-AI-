@@ -22,6 +22,7 @@ import {
   LogOut,
   Smartphone,
   ShieldAlert,
+  Activity,
 } from 'lucide-react';
 import { getAdminToken, setAdminToken, validateAdminToken } from './adminApi';
 import { Button, Input, Panel } from './ui';
@@ -30,13 +31,14 @@ import { GrowthPage } from './pages/Growth';
 import { FunnelPage } from './pages/Funnel';
 import { ChannelsPage } from './pages/Channels';
 import { HomeUxPage } from './pages/HomeUx';
+import { QualityPage } from './pages/Quality';
 import { HabitsPage } from './pages/Habits';
 import { UsersPage } from './pages/Users';
 import { OrdersPage } from './pages/Orders';
 import { AssetsPage } from './pages/Assets';
 import { ApisPage } from './pages/Apis';
 
-export type AdminRoute = 'overview' | 'growth' | 'funnel' | 'channels' | 'home' | 'habits' | 'users' | 'orders' | 'assets' | 'apis';
+export type AdminRoute = 'overview' | 'growth' | 'funnel' | 'channels' | 'home' | 'quality' | 'habits' | 'users' | 'orders' | 'assets' | 'apis';
 
 const NAV: { key: AdminRoute; label: string; icon: React.FC<{ className?: string }>; desc: string; group: string }[] = [
   { key: 'overview', label: '经营总览', icon: LayoutDashboard, desc: '用户、生成、营收、成本、毛利', group: '经营' },
@@ -45,6 +47,7 @@ const NAV: { key: AdminRoute; label: string; icon: React.FC<{ className?: string
   { key: 'funnel', label: '转化漏斗', icon: Filter, desc: '从进入到付费，每一步还剩多少人', group: '用户' },
   { key: 'channels', label: '渠道与广告', icon: Megaphone, desc: '来源、分享、广告花费与回本', group: '用户' },
   { key: 'home', label: '首页体验', icon: MousePointerClick, desc: '停留时长、看懂率、秒退、主动反馈', group: '用户' },
+  { key: 'quality', label: '歌曲质量与传播', icon: Activity, desc: '听完率、出歌耗时、分享带来的新创作者、报错', group: '用户' },
   { key: 'habits', label: '用户习惯', icon: Clock3, desc: '活跃时段、风格偏好、创作频率、分群', group: '用户' },
   { key: 'users', label: '用户明细', icon: Users, desc: '署名、来源、行为、付费，逐人可查', group: '用户' },
   { key: 'assets', label: '资产运维', icon: Database, desc: '作品、存储、对账', group: '系统' },
@@ -194,6 +197,7 @@ export const AdminApp: React.FC = () => {
           {route === 'funnel' && <FunnelPage />}
           {route === 'channels' && <ChannelsPage />}
           {route === 'home' && <HomeUxPage />}
+          {route === 'quality' && <QualityPage />}
           {route === 'habits' && <HabitsPage onOpenSegment={(seg) => go('users', `segment=${seg}`)} />}
           {route === 'users' && <UsersPage />}
           {route === 'orders' && <OrdersPage />}

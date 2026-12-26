@@ -26,6 +26,7 @@ import {
   sceneForTicket as webLoginScene,
 } from './server/security/webLogin.js';
 import { wechatAccessToken } from './server/safety/moderation.js';
+import { songReadyTemplateId, subscribeSongReady, notifySongReady } from './server/notify/songReady.js';
 import { unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { startPipeline, getJob, getTranscodeInfo, peekJob, getProviderInfo, getPersistenceInfo } from './server/pipeline.js';
@@ -658,6 +659,32 @@ const SHARE_CODE_ENV_VERSION = ['release', 'trial', 'develop'].includes(process.
   ? process.env.SHARE_CODE_ENV_VERSION
   : 'release';
 const shareQrCache = new Map(); // code -> { bytes, contentType }，最多 300 张
+
+// ── 「歌做好了」订阅消息 ──────────────────────────────────────────
+// 模板 ID 由服务器 .env 决定；没配就返回空，客户端不弹授权。
+app.get('/api/v1/notify/config', (req, res) => {
+  res.json({ ok: true, songReadyTemplateId: songReadyTemplateId() });
+});
+
+app.post('/api/v1/notify/song-ready', cheapGuard('notify_sub'), async (req, res) => {
+  try {
+    const { jobId } = req.body || {};
+    if (!isJobId(jobId)) return res.status(400).json({ error: '作品编号不对', errorCode: 'BAD_REQUEST' });
+    const job = peekJob(String(jobId));
+    if (!job) return res.status(404).json({ error: '作品不存在', errorCode: 'NOT_FOUND' });
+    const ident = resolveRequestIdentity(req);
+    if (!(ident.via === 'token' && job.userId && ident.userId === job.userId)) {
+      return res.status(ident.via === 'token' ? 403 : 401).json({ error: '只能订阅自己的作品', errorCode: 'FORBIDDEN' });
+    }
+    const r = subscribeSongReady({ jobId: job.jobId, userId: job.userId });
+    // 订阅时歌已经做好了（极快的情况）：立刻补发
+    if (r.ok && job.status === 'success') void notifySongReady(job).catch(() => {});
+    res.json({ ok: r.ok, reason: r.reason || '' });
+  } catch (e) {
+    logError('[notify/song-ready]', e);
+    res.status(500).json({ error: '订阅失败', errorCode: 'NOTIFY_FAILED' });
+  }
+});
 
 app.post('/api/v1/share/code', cheapGuard('share_code'), async (req, res) => {
   try {
@@ -2123,6 +2150,8 @@ analyticsRoute('/api/v1/admin/analytics/channels', (req) => reports.channels({ d
 analyticsRoute('/api/v1/admin/analytics/home', (req) => reports.home({ days: daysOf(req) }));
 analyticsRoute('/api/v1/admin/analytics/retention', (req) => reports.retention({ weeks: Number(req.query.weeks) || 8 }));
 analyticsRoute('/api/v1/admin/analytics/habits', (req) => reports.habits({ days: daysOf(req) }));
+analyticsRoute('/api/v1/admin/analytics/quality', (req) => reports.quality({ days: daysOf(req) }));
+analyticsRoute('/api/v1/admin/analytics/viral', (req) => reports.viral({ days: daysOf(req) }));
 analyticsRoute('/api/v1/admin/analytics/finance', (req) => reports.finance({ days: daysOf(req) }));
 analyticsRoute('/api/v1/admin/analytics/users', (req) => reports.userList({
   q: String(req.query.q || '').slice(0, 60),

@@ -254,6 +254,16 @@ function createShareCode(jobId, side) {
   return authRequest({ method: 'POST', path: '/share/code', data: { jobId, side: Number(side) === 1 ? 1 : 0 } });
 }
 
+/** 「歌做好了」订阅消息的模板 ID（服务器没配则为空，客户端就不弹授权）。 */
+function getNotifyConfig() {
+  return request({ path: '/notify/config', useSession: false });
+}
+
+/** 用户同意订阅后，告诉服务器这首歌做好时发一条。 */
+function subscribeSongReady(jobId) {
+  return authRequest({ method: 'POST', path: '/notify/song-ready', data: { jobId } });
+}
+
 /** 好友扫海报码进来：短码换 { jobId, side, shareToken }，不需要登录。 */
 function resolveShareCode(code) {
   return request({ path: `/share/resolve/${encodeURIComponent(code)}`, useSession: false });
@@ -408,6 +418,8 @@ module.exports = {
   getTask,
   createShareCode,
   resolveShareCode,
+  getNotifyConfig,
+  subscribeSongReady,
   renderShareVideo,
   getAccount,
   getProfile,

@@ -321,6 +321,10 @@ export interface GenerationKnobs {
   vocalGender?: 'm' | 'f';
   /** true = 纯伴奏（无 AI 人声） */
   makeInstrumental?: boolean;
+  /** 用户明确选过的维度（style / mood / track），只有这些进出歌标签 */
+  chosen?: string[];
+  /** 网页端专业面板已开启（统计用） */
+  pro?: boolean;
   /** 网页端高级选项：风格贴合度 / 贴合原声，0–1 */
   sliders?: { style_weight?: number; audio_weight?: number };
 }

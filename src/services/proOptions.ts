@@ -136,7 +136,13 @@ const valueOf = (list: Choice[], id: string) => list.find((c) => c.id === id)?.v
 export function applyProOptions(base: GenerationKnobs): GenerationKnobs {
   const p = state;
   if (!p.enabled) return base;
-  const k: GenerationKnobs = { ...base };
+  const k: GenerationKnobs = { ...base, pro: true };
+  // 告诉服务端哪些维度是用户明确选的：只有这些会进出歌标签（其余留白，让 A/B 两首保持差异）
+  const chosen: string[] = [];
+  if (valueOf(PRO_STYLES, p.style)) chosen.push('style');
+  if (valueOf(PRO_MOODS, p.mood)) chosen.push('mood');
+  if (p.instruments.length) chosen.push('track');
+  if (chosen.length) k.chosen = chosen;
   const style = valueOf(PRO_STYLES, p.style);
   if (style) k.style = style;
   const rhythm = valueOf(PRO_RHYTHMS, p.rhythm);

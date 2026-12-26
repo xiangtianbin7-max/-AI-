@@ -25,6 +25,13 @@ export const EVENTS = {
   record_start: ['page'],
   record_done: ['sec'],
   song_play: ['variant', 'page'],
+  // 歌曲质量信号：听完整首 / 结果页「喜欢 · 一般」
+  song_end: ['variant', 'page'],
+  song_like: ['v', 'variant'],
+  // 小程序运行时错误：只记错误类型和页面，绝不记内容
+  client_error: ['kind', 'page'],
+  // 「歌做好了」订阅消息授权结果
+  notify_opt: ['v'],
   share_open: ['target', 'page'],
   mv_start: ['photos'],
   download: ['format', 'variant'],
@@ -35,7 +42,7 @@ export const EVENTS = {
   pro_option: ['option', 'value'],
   // 以下只由服务端写（客户端上报同名事件会被拒绝，见 CLIENT_FORBIDDEN）
   generate_submit: ['jobId', 'bucket', 'platform', 'pro', 'ref'],
-  generate_success: ['jobId'],
+  generate_success: ['jobId', 'sec'],
   generate_fail: ['jobId'],
   share_view: ['jobId', 'ownerId', 'side'],
   mv_done: ['variant', 'cached'],
@@ -527,3 +534,89 @@ function safeJson(s) {
 }
 
 export const __test = { sanitizeProps, CLIENT_FORBIDDEN, db };
+
+// ───────────────────────── 质量与传播（后台「歌曲质量与传播」看板） ─────────────────────────
+
+/**
+ * 歌曲质量 + 运行健康的原始计数。
+ *   - 播放 / 听完：song_play / song_end，按页面分（detail=作者自己，detail_friend=好友）
+ *   - 喜欢：song_like，按 A/B 面分
+ *   - 出歌耗时：generate_success.sec（服务端写，提交到做好的秒数）
+ *   - 订阅消息授权：notify_opt
+ *   - 运行时错误：client_error，按类型 + 页面
+ */
+export function qualityStats({ fromDay, toDay }, opts = {}) {
+  const d = db(opts);
+  const byPage = (event) => d
+    .prepare(`SELECT page, json_extract(props,'$.page') p, COUNT(*) n, COUNT(DISTINCT uid) users
+              FROM events WHERE day>=? AND day<=? AND event=? GROUP BY page, p`)
+    .all(fromDay, toDay, event)
+    .map((r) => ({ page: String(r.p || r.page || ''), n: Number(r.n), users: Number(r.users) }));
+  const likes = d
+    .prepare(`SELECT json_extract(props,'$.variant') variant, json_extract(props,'$.v') v, COUNT(*) n
+              FROM events WHERE day>=? AND day<=? AND event='song_like' GROUP BY variant, v`)
+    .all(fromDay, toDay)
+    .map((r) => ({ variant: String(r.variant || ''), v: String(r.v || ''), n: Number(r.n) }));
+  const speed = d
+    .prepare(`SELECT day, json_extract(props,'$.sec') sec FROM events
+              WHERE day>=? AND day<=? AND event='generate_success' AND json_extract(props,'$.sec') IS NOT NULL`)
+    .all(fromDay, toDay)
+    .map((r) => ({ day: r.day, sec: Number(r.sec) }))
+    .filter((r) => Number.isFinite(r.sec));
+  const outcome = d
+    .prepare(`SELECT day, event, COUNT(*) n FROM events WHERE day>=? AND day<=?
+              AND event IN ('generate_submit','generate_success','generate_fail') GROUP BY day, event`)
+    .all(fromDay, toDay)
+    .map((r) => ({ day: r.day, event: r.event, n: Number(r.n) }));
+  const notifyOpt = d
+    .prepare(`SELECT json_extract(props,'$.v') v, COUNT(*) n FROM events
+              WHERE day>=? AND day<=? AND event='notify_opt' GROUP BY v`)
+    .all(fromDay, toDay)
+    .map((r) => ({ v: String(r.v || ''), n: Number(r.n) }));
+  const errors = d
+    .prepare(`SELECT json_extract(props,'$.kind') kind, json_extract(props,'$.page') page, COUNT(*) n, COUNT(DISTINCT uid) users
+              FROM events WHERE day>=? AND day<=? AND event='client_error' GROUP BY kind, page ORDER BY n DESC LIMIT 20`)
+    .all(fromDay, toDay)
+    .map((r) => ({ kind: String(r.kind || ''), page: String(r.page || ''), n: Number(r.n), users: Number(r.users) }));
+  const errorDaily = d
+    .prepare(`SELECT day, COUNT(*) n FROM events WHERE day>=? AND day<=? AND event='client_error' GROUP BY day`)
+    .all(fromDay, toDay)
+    .map((r) => ({ day: r.day, n: Number(r.n) }));
+  return { plays: byPage('song_play'), ends: byPage('song_end'), likes, speed, outcome, notifyOpt, errors, errorDaily };
+}
+
+/**
+ * 分享 → 好友收听 → 好友也做了一首。
+ *   sharers：点过分享的人；shareViews：好友打开分享页的次数（同 IP 同一面 30 分钟去重）；
+ *   refCreators：从别人的歌进来、7 天内做了自己第一首的人（generate_submit.ref）。
+ */
+export function viralStats({ fromDay, toDay }, opts = {}) {
+  const d = db(opts);
+  const one = (sql, ...args) => Number(d.prepare(sql).get(...args)?.n || 0);
+  const sharers = one(`SELECT COUNT(DISTINCT uid) n FROM events WHERE day>=? AND day<=? AND event='share_open'`, fromDay, toDay);
+  const shares = one(`SELECT COUNT(*) n FROM events WHERE day>=? AND day<=? AND event='share_open'`, fromDay, toDay);
+  const shareViews = one(`SELECT COUNT(*) n FROM events WHERE day>=? AND day<=? AND event='share_view'`, fromDay, toDay);
+  const sharedSongs = one(`SELECT COUNT(DISTINCT json_extract(props,'$.jobId')) n FROM events WHERE day>=? AND day<=? AND event='share_view'`, fromDay, toDay);
+  const refCreators = one(`SELECT COUNT(DISTINCT uid) n FROM events WHERE day>=? AND day<=? AND event='generate_submit'
+                           AND COALESCE(json_extract(props,'$.ref'),'') <> ''`, fromDay, toDay);
+  const daily = d
+    .prepare(`SELECT day,
+                SUM(CASE WHEN event='share_open' THEN 1 ELSE 0 END) shares,
+                SUM(CASE WHEN event='share_view' THEN 1 ELSE 0 END) views,
+                SUM(CASE WHEN event='generate_submit' AND COALESCE(json_extract(props,'$.ref'),'') <> '' THEN 1 ELSE 0 END) refs
+              FROM events WHERE day>=? AND day<=? AND event IN ('share_open','share_view','generate_submit') GROUP BY day`)
+    .all(fromDay, toDay)
+    .map((r) => ({ day: r.day, shares: Number(r.shares), views: Number(r.views), refs: Number(r.refs) }));
+  const topSongs = d
+    .prepare(`SELECT json_extract(props,'$.jobId') jobId, COUNT(*) views FROM events
+              WHERE day>=? AND day<=? AND event='share_view' GROUP BY jobId ORDER BY views DESC LIMIT 10`)
+    .all(fromDay, toDay)
+    .map((r) => ({ jobId: String(r.jobId || ''), views: Number(r.views) }));
+  const madeBy = new Map(d
+    .prepare(`SELECT json_extract(props,'$.ref') ref, COUNT(DISTINCT uid) n FROM events
+              WHERE day>=? AND day<=? AND event='generate_submit' AND COALESCE(json_extract(props,'$.ref'),'') <> '' GROUP BY ref`)
+    .all(fromDay, toDay)
+    .map((r) => [String(r.ref), Number(r.n)]));
+  for (const s of topSongs) s.made = madeBy.get(s.jobId) || 0;
+  return { sharers, shares, shareViews, sharedSongs, refCreators, daily, topSongs };
+}

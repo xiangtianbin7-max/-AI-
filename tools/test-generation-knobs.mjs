@@ -57,7 +57,15 @@ t('纯伴奏只认真值', () => {
 t('高级选项识别', () => {
   assert.equal(usesProKnobs(sanitizeKnobs({ style: 'pop', instruments: 'piano' })), false);
   assert.equal(usesProKnobs(sanitizeKnobs({ style: 'pop', vocalGender: 'f' })), true);
-  assert.equal(usesProKnobs(sanitizeKnobs({ instruments: ['piano'] })), true);
+  // 小程序配器旋钮本来就发数组，不能因此算成高级选项
+  assert.equal(usesProKnobs(sanitizeKnobs({ instruments: ['drums', 'bass', 'guitar', 'keys'] })), false);
+  assert.equal(usesProKnobs(sanitizeKnobs({ instruments: ['piano'], pro: true })), true);
+  assert.equal(sanitizeKnobs({ pro: 'yes' }).pro, undefined);
+});
+t('亲手拧过的旋钮只认 style / mood / track', () => {
+  assert.deepEqual(sanitizeKnobs({ chosen: ['mood', 'track', 'mood', 'evil', 3] }).chosen, ['mood', 'track']);
+  assert.equal(sanitizeKnobs({ chosen: 'mood' }).chosen, undefined);
+  assert.equal(sanitizeKnobs({ chosen: [] }).chosen, undefined);
 });
 
 console.log(`\n${pass} 通过，${fail} 失败`);

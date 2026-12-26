@@ -10,7 +10,9 @@
  * 小程序现有字段（style / structureMood / instruments / makeInstrumental）全部兼容。
  */
 
-const STRIP = /[\u0000-\u001f\u007f<>{}[\]\\`|]/g;
+import { sanitizeChosen } from './styleTags.js';
+
+const STRIP =/[\u0000-\u001f\u007f<>{}[\]\\`|]/g;
 
 function str(v, max) {
   if (typeof v !== 'string') return undefined;
@@ -56,6 +58,11 @@ export function sanitizeKnobs(raw) {
   if (dur !== undefined) out.durationSec = Math.round(dur);
   if (raw.vocalGender === 'm' || raw.vocalGender === 'f') out.vocalGender = raw.vocalGender;
   if (raw.makeInstrumental !== undefined) out.makeInstrumental = raw.makeInstrumental === true || raw.makeInstrumental === 'true';
+  // 用户亲手拧过的旋钮（style / mood / track）：只有这些维度会进出歌标签，见 styleTags.js
+  const chosen = sanitizeChosen(raw.chosen);
+  if (chosen) out.chosen = chosen;
+  // 网页端专业面板开启时为 true（只用于统计高级选项使用率）
+  if (raw.pro === true) out.pro = true;
   if (raw.sliders && typeof raw.sliders === 'object' && !Array.isArray(raw.sliders)) {
     const s = {};
     for (const [k, [lo, hi]] of Object.entries(SLIDER_RANGE)) {
@@ -69,5 +76,6 @@ export function sanitizeKnobs(raw) {
 
 /** 是否用了网页端的高级选项（用来在后台统计高级选项的使用率） */
 export function usesProKnobs(k) {
-  return Boolean(k && (k.vocalGender || k.vocal || k.negativeTags || k.sliders || k.rhythm || k.title || Array.isArray(k.instruments)));
+  // ⚠️ 不再用「instruments 是数组」判断：小程序配器旋钮本来就发数组，会把每次小程序创作都算成高级选项。
+  return Boolean(k && (k.pro === true || k.vocalGender || k.vocal || k.negativeTags || k.sliders || k.rhythm || k.title));
 }

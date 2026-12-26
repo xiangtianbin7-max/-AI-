@@ -7,6 +7,7 @@ const pendingSubmission = require('../../utils/pendingSubmission.js');
 const pendingCreation = require('../../utils/pendingCreation.js');
 const tracker = require('../../utils/track.js');
 const shareRef = require('../../utils/shareRef.js');
+const purchase = require('../../utils/purchase.js');
 
 const app = getApp();
 
@@ -92,6 +93,10 @@ function isCompactScreen() {
 
 Page({
   data: {
+    // 次数用完时就地购买：录音保留，付完自动开始生成
+    buySheet: false,
+    buyPackages: [],
+    buyPaying: '',
     recording: false,
     tapMode: false,
     seconds: 0,
@@ -138,6 +143,11 @@ Page({
 
   onLoad() {
     this.setData({ compact: isCompactScreen() });
+    // 「歌做好了」订阅消息：服务器配了模板才会弹授权
+    this._songReadyTmpl = '';
+    api.getNotifyConfig().then((r) => {
+      this._songReadyTmpl = (r && r.ok && r.data && r.data.songReadyTemplateId) || '';
+    }).catch(() => {});
     this._updateClock();
     this._analysisSeq = 0;
     this._holding = false;
@@ -506,6 +516,8 @@ Page({
     }
 
     const a = preview.data.analysis || {};
+    // 新录音的推荐覆盖旋钮：之前拧过的记录作废，只有之后再亲手拧的才算「用户选的」
+    this._chosen = {};
     const styleIndex = indexOfId(MUSIC_STYLES, a.recommendedStyle, this.data.styleIndex);
     const moodIndex = indexOfId(MOOD_PRESETS, a.recommendedMood, this.data.moodIndex);
     const trackIndex = indexOfId(TRACK_PRESETS, a.recommendedTrack, this.data.trackIndex);
@@ -530,6 +542,7 @@ Page({
   },
 
   _useRandomInspiration(message) {
+    this._chosen = {};
     const styleIndex = Math.floor(Math.random() * MUSIC_STYLES.length);
     const moodIndex = Math.floor(Math.random() * MOOD_PRESETS.length);
     const trackIndex = Math.floor(Math.random() * TRACK_PRESETS.length);
@@ -578,6 +591,12 @@ Page({
     });
   },
 
+  // 记录用户亲手拧过哪几个旋钮：服务端只把这些维度写进出歌标签，AI 自动推荐的留白，保证 A/B 两首有差异
+  _markChosen(key) {
+    if (!this._chosen) this._chosen = {};
+    this._chosen[key] = true;
+  },
+
   _knobFeedback(label) {
     // 录好后转旋钮：保留下一步提示，让用户知道调完还要点「生成」。
     return this.data.hasTake ? label + ' · 调好后点「生成」' : label;
@@ -586,6 +605,7 @@ Page({
   rotateStyle() {
     if (this.data.analyzing) return;
     tracker.track('home_action', { action: 'knob_style' });
+    this._markChosen('style');
     const i = (this.data.styleIndex + 1) % MUSIC_STYLES.length;
     this.setData({
       styleIndex: i,
@@ -598,6 +618,7 @@ Page({
   rotateMood() {
     if (this.data.analyzing) return;
     tracker.track('home_action', { action: 'knob_mood' });
+    this._markChosen('mood');
     const i = (this.data.moodIndex + 1) % MOOD_PRESETS.length;
     this.setData({
       moodIndex: i,
@@ -610,6 +631,7 @@ Page({
   rotateTrack() {
     if (this.data.analyzing) return;
     tracker.track('home_action', { action: 'knob_track' });
+    this._markChosen('track');
     const i = (this.data.trackIndex + 1) % TRACK_PRESETS.length;
     this.setData({
       trackIndex: i,
@@ -619,9 +641,113 @@ Page({
     });
   },
 
+  // ---------------- 次数用完：就地购买 ----------------
+
+  async _openBuySheet() {
+    tracker.track('pay_open', { sku: 'sheet' });
+    let status = null;
+    try { status = await purchase.loadPayStatus(); } catch (e) { status = null; }
+    if (!status || !status.canShowPurchase || !status.wxpayReady) {
+      // 支付通道没开（或 iOS 未开虚拟支付）：退回原来的提示，引导去额度页
+      wx.showModal({
+        title: '创作次数用完了',
+        content: '这次不扣次数，录音也还在。补充次数后回来，直接点「生成」就行。',
+        confirmText: '去看看',
+        cancelText: '稍后',
+        success: (r) => { if (r.confirm) wx.switchTab({ url: '/pages/mine/mine' }); },
+      });
+      return;
+    }
+    this._paymentMode = status.paymentMode;
+    this.setData({
+      buySheet: true,
+      buyPackages: purchase.PACKAGES.slice(),
+      headline: '创作次数用完了',
+      subline: '录音还在 · 选一个包，付完自动开始',
+      tip: '',
+    });
+  },
+
+  closeBuySheet() {
+    if (this.data.buyPaying) return;
+    this.setData({ buySheet: false, subline: '录音还在 · 补充次数后点「生成」' });
+  },
+
+  noop() {},
+
+  async pickBuyPack(e) {
+    if (this.data.buyPaying) return;
+    const sku = String((e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.sku) || '');
+    if (!sku) return;
+    tracker.track('pay_open', { sku });
+    this.setData({ buyPaying: sku });
+    let before = 0;
+    try {
+      const acc = await api.getAccount();
+      before = (acc.ok && acc.data && Number(acc.data.remaining)) || 0;
+    } catch (err) { before = 0; }
+    try {
+      const r = await purchase.buy(sku, {
+        paymentMode: this._paymentMode,
+        before,
+        onStage: (stage) => {
+          if (stage === 'ordering') wx.showLoading({ title: '准备微信支付' });
+          else if (stage === 'paying') wx.hideLoading();
+          else if (stage === 'crediting') wx.showLoading({ title: '次数入账中' });
+        },
+      });
+      wx.hideLoading();
+      if (!r.ok) {
+        if (!r.cancelled) {
+          wx.showModal({
+            title: r.phase === 'pay' ? '支付未能发起' : '暂时无法支付',
+            content: String(r.message || '支付失败'),
+            showCancel: false,
+          });
+        }
+        return;
+      }
+      this.setData({ buySheet: false });
+      if (r.credited) {
+        wx.showToast({ title: '已到账，开始生成', icon: 'success' });
+        // 录音还在：直接接着生成，不用用户再点一次
+        setTimeout(() => this.submit(), 600);
+      } else {
+        wx.showModal({
+          title: '支付已完成，正在确认',
+          content: '到账一般只要几秒。到账后点「生成」，录音还在，不用重录。',
+          showCancel: false,
+        });
+        this.setData({ subline: '支付已完成 · 到账后点「生成」' });
+      }
+    } catch (err) {
+      wx.hideLoading();
+      wx.showModal({ title: '暂时无法支付', content: String((err && err.message) || err || '支付失败'), showCancel: false });
+    } finally {
+      this.setData({ buyPaying: '' });
+    }
+  },
+
   // ---------------- 提交 ----------------
 
-  async submit() {
+  /** 问一次「歌做好了通知我」。出歌要 1–2 分钟，切走的人靠这条消息回来听。 */
+  _askSongReady() {
+    const id = this._songReadyTmpl;
+    if (!id || typeof wx.requestSubscribeMessage !== 'function') return Promise.resolve(false);
+    return new Promise((resolve) => {
+      wx.requestSubscribeMessage({
+        tmplIds: [id],
+        success: (res) => {
+          const ok = res && res[id] === 'accept';
+          tracker.track('notify_opt', { v: ok ? 'accept' : String((res && res[id]) || 'reject') });
+          resolve(ok);
+        },
+        fail: () => resolve(false),
+      });
+    });
+  },
+
+  async submit(e) {
     if (this.data.pendingSubmission || pendingSubmission.get()) return this.recoverSubmission();
     if (this.data.busy) return;
     if (!this.data.tempFilePath) {
@@ -632,6 +758,9 @@ Page({
       wx.showToast({ title: 'AI 还在听，马上好', icon: 'none' });
       return;
     }
+
+    // 必须在点击回调里同步发起（微信要求），所以放在第一个 await 之前；购买后自动续生成（非点击）不弹
+    const songReadyAsk = e && e.type === 'tap' ? this._askSongReady() : Promise.resolve(false);
 
     if (!this._idemKey) this._idemKey = fmt.idemKey();
     this.setData({ busy: true, headline: '正在把声音送进录音棚…', subline: '请稍候，马上进入生成页', tip: '' });
@@ -678,6 +807,7 @@ Page({
         structureMood: mood.sunoMood,
         instruments: track.instruments,
         makeInstrumental: !!track.instrumental,
+        chosen: Object.keys(this._chosen || {}),
       },
     }); } catch (e) { gen = { ok: false, status: 0 }; }
 
@@ -691,15 +821,7 @@ Page({
         subline: uncertain ? '点上方「查询创作」，不会重复扣次' : '可以再点一次「生成」',
         tip: uncertain ? '提交结果尚未确认，请先查询上次创作。' : (gen.error || '生成失败'),
       });
-      if (gen.errorCode === 'INSUFFICIENT_CREDITS') {
-        wx.showModal({
-          title: '创作次数用完了',
-          content: '这次不扣次数，录音也还在。补充次数后回来，直接点「生成」就行。',
-          confirmText: '去看看',
-          cancelText: '稍后',
-          success: (r) => { if (r.confirm) wx.switchTab({ url: '/pages/mine/mine' }); },
-        });
-      }
+      if (gen.errorCode === 'INSUFFICIENT_CREDITS') this._openBuySheet();
       return;
     }
 
@@ -709,6 +831,7 @@ Page({
       return;
     }
 
+    songReadyAsk.then((ok) => { if (ok) api.subscribeSongReady(jobId).catch(() => {}); });
     app.globalData.pendingJobId = jobId;
     pendingCreation.remember(jobId);
     shareRef.consume(jobId);

@@ -97,7 +97,13 @@ Page({
     if (wx.showShareMenu) wx.showShareMenu({ menus: ['shareAppMessage', 'shareTimeline'] });
 
     this.audio = audioUtil.createInnerAudioContext({
-      onEnded: () => this.setData({ playing: false }),
+      onEnded: () => {
+        this.setData({ playing: false });
+        // 歌曲质量信号：完整听完（高潮片段听完不算）
+        if (this.data.variant === 'full') {
+          tracker.track('song_end', { variant: this.data.songIndex === 1 ? 'B' : 'A', page: this.data.sharedReadOnly ? 'detail_friend' : 'detail' });
+        }
+      },
       onPlay: () => {
         this.setData({ playing: true });
         this._applyPendingSeek();
@@ -465,6 +471,8 @@ Page({
     const r = await api.starWork(this.data.workId, !this.data.starred);
     if (r.ok) {
       this.setData({ starred: !this.data.starred });
+      // 歌曲质量信号：A/B 哪首更讨喜
+      tracker.track('song_like', { v: this.data.starred ? 'like' : 'unlike', variant: this.data.songIndex === 1 ? 'B' : 'A' });
       wx.showToast({ title: this.data.starred ? '已收藏，在「我的作品」置顶' : '已取消收藏', icon: 'none' });
     }
   },

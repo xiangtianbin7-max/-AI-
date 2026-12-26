@@ -190,4 +190,22 @@
     </view>
     </view>
   </view>
+  <!-- 次数用完：就地购买（录音保留，付完自动开始生成） -->
+  <view class="buy-mask" wx:if="{{buySheet}}" catchtap="closeBuySheet" catchtouchmove="noop">
+    <view class="buy-sheet" catchtap="noop">
+      <view class="buy-grip"></view>
+      <view class="buy-cap">CREDITS · 次数用完了</view>
+      <view class="buy-title">录音还在，选一个包</view>
+      <view class="buy-sub">付完自动开始生成，不用重录</view>
+      <view wx:for="{{buyPackages}}" wx:key="sku" class="buy-pack {{item.tag ? 'buy-pack--best' : ''}} {{buyPaying === item.sku ? 'buy-pack--busy' : ''}}" data-sku="{{item.sku}}" bindtap="pickBuyPack" hover-class="buy-pack--down" hover-start-time="0" hover-stay-time="70">
+        <view class="buy-pack__main">
+          <view class="buy-pack__title">{{item.title}}<text class="buy-tag" wx:if="{{item.tag}}">BEST</text></view>
+          <view class="buy-pack__note">{{item.credits}} 次 · 每次两首 · {{item.unitPrice}}</view>
+        </view>
+        <view class="buy-pack__price">{{buyPaying === item.sku ? '支付中' : '¥' + item.price}}</view>
+      </view>
+      <view class="buy-later" bindtap="closeBuySheet">稍后再说</view>
+      <view class="buy-legal">生成失败自动退回次数 · 次数永久有效</view>
+    </view>
+  </view>
 </view>

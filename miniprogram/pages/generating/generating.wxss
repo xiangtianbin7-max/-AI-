@@ -77,6 +77,8 @@ page { background: #C7C5C0; }
 .survey__x { width: 64rpx; height: 64rpx; margin-right: -12rpx; display: flex; align-items: center; justify-content: center; font-size: 36rpx; color: #3C3A37; }
 .survey__opts { display: flex; gap: 16rpx; }
 .survey__opt { flex: 1; height: 88rpx; border-radius: 20rpx; display: flex; align-items: center; justify-content: center; font-size: 28rpx; }
+.survey__opts--many { gap: 10rpx; }
+.survey__opts--many .survey__opt { font-size: 24rpx; border-radius: 16rpx; }
 .survey--thanks { height: 148rpx; align-items: center; justify-content: center; font-size: 28rpx; }
 
 /* ───────── 出错 ───────── */

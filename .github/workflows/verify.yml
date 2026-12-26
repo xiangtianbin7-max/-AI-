@@ -108,6 +108,9 @@ jobs:
       - name: Song mini-program code and share reach
         run: node tools/test-share-code.mjs
 
+      - name: Song tags, song-ready notice, quality and sharing reports
+        run: node tools/test-quality-notify.mjs
+
       - name: Generation knob whitelist
         run: node tools/test-generation-knobs.mjs
 

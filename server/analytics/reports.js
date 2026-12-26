@@ -1020,4 +1020,88 @@ export async function finance({ days = 30, toDay, now } = {}, sources) {
   };
 }
 
+// ───────────────────────── 歌曲质量与传播 ─────────────────────────
+
+const SOURCE_LABEL = { douyin: '抖音', xhs: '小红书', channels: '视频号', friend: '朋友', other: '其他', dismissed: '跳过' };
+
+/**
+ * 歌曲质量（听完率、A/B 喜欢）+ 出歌速度与成功率 + 订阅消息 + 运行时错误 + 「从哪看到我们」。
+ * 行为类数据只能从新版小程序上线后开始有。
+ */
+export async function quality({ days = 30, toDay, now } = {}, sources) {
+  const r = makeRange({ days, toDay, now });
+  const S = sources || (await defaultSources());
+  const q = S.analytics.qualityStats(r);
+  const sum = (list, page) => list.filter((x) => x.page === page).reduce((a, x) => a + x.n, 0);
+  const ownerPlays = sum(q.plays, 'detail');
+  const ownerEnds = sum(q.ends, 'detail');
+  const friendPlays = sum(q.plays, 'detail_friend');
+  const friendEnds = sum(q.ends, 'detail_friend');
+  const likeOf = (side) => q.likes.filter((x) => x.variant === side).reduce((a, x) => a + (x.v === 'like' ? x.n : -x.n), 0);
+
+  const secs = q.speed.map((x) => x.sec);
+  const speedDaily = r.list.map((day) => {
+    const v = q.speed.filter((x) => x.day === day).map((x) => x.sec);
+    return { day, p50: v.length ? median(v) : 0, p90: v.length ? quantile(v, 0.9) : 0, n: v.length };
+  });
+  const out = (event) => q.outcome.filter((x) => x.event === event).reduce((a, x) => a + x.n, 0);
+  const success = out('generate_success');
+  const failed = out('generate_fail');
+
+  const accept = q.notifyOpt.filter((x) => x.v === 'accept').reduce((a, x) => a + x.n, 0);
+  const asked = q.notifyOpt.reduce((a, x) => a + x.n, 0);
+  let notifySent = null;
+  try {
+    const { songReadyStats } = await import('../notify/songReady.js');
+    const from = Date.parse(cnDayStartIso(r.fromDay));
+    notifySent = songReadyStats({ fromTs: from, toTs: from + r.days * DAY_MS }).sent;
+  } catch { notifySent = null; }
+
+  const source = S.analytics.surveyCounts({ ...r, q: 'source' })
+    .map((x) => ({ key: x.answer, label: SOURCE_LABEL[x.answer] || x.answer, users: x.users }))
+    .sort((a, b) => b.users - a.users);
+
+  return {
+    range: r,
+    songs: {
+      ownerPlays, ownerEnds, ownerEndRate: rate(ownerEnds, ownerPlays),
+      friendPlays, friendEnds, friendEndRate: rate(friendEnds, friendPlays),
+      likesA: Math.max(0, likeOf('A')), likesB: Math.max(0, likeOf('B')),
+    },
+    speed: {
+      samples: secs.length, p50: median(secs), p90: quantile(secs, 0.9),
+      success, failed, failRate: rate(failed, success + failed),
+      daily: speedDaily,
+    },
+    notify: { asked, accept, acceptRate: rate(accept, asked), sent: notifySent },
+    errors: { top: q.errors, daily: r.list.map((day) => ({ day, n: (q.errorDaily.find((x) => x.day === day) || {}).n || 0 })) },
+    source,
+    definitions: {
+      endRate: '听完率 = 完整版播放到最后的次数 ÷ 点播放的次数（高潮片段不算）',
+      speed: '出歌耗时 = 从提交到两首都做好（含转存和剪高潮）的秒数',
+      viral: '带来的新创作者 = 从别人分享的歌进来、7 天内做了自己第一首的人',
+    },
+  };
+}
+
+/** 分享 → 好友收听 → 好友也做了一首 */
+export async function viral({ days = 30, toDay, now } = {}, sources) {
+  const r = makeRange({ days, toDay, now });
+  const S = sources || (await defaultSources());
+  const v = S.analytics.viralStats(r);
+  const byDay = new Map(v.daily.map((x) => [x.day, x]));
+  return {
+    range: r,
+    sharers: v.sharers,
+    shares: v.shares,
+    shareViews: v.shareViews,
+    sharedSongs: v.sharedSongs,
+    refCreators: v.refCreators,
+    viewsPerShare: rate(v.shareViews, v.shares),
+    creatorsPerSharer: rate(v.refCreators, v.sharers),
+    daily: r.list.map((day) => ({ day, shares: byDay.get(day)?.shares || 0, views: byDay.get(day)?.views || 0, refs: byDay.get(day)?.refs || 0 })),
+    topSongs: v.topSongs,
+  };
+}
+
 export const __test = { makeRange, platformOf, segmentsOf, median, quantile, dayAdd, dayDiff, cnDayStartIso };

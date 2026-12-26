@@ -37,9 +37,49 @@ const STAGES = [
 ];
 const TICKS = Array.from({ length: 41 }, (_, i) => i);
 
-// 首页可理解度小问卷：放在等待页问一次（2026-12 从结果页挪过来），答过或关掉就不再出现
-const SURVEY_KEY = 'hum2song_survey_home_clarity';
-const SURVEY_ANSWERS = ['clear', 'took_time', 'confused'];
+// 等待页的小问题：用户正闲着等 1–2 分钟，问一句不打扰。每次最多一个，答过或关掉就不再出现。
+//   1. home_clarity：第一次创作时问「首页一看就懂吗」（2026-12 从结果页挪过来）
+//   2. source：之后的创作才问「从哪看到我们的」—— 不放在首次进入，用户已经拿到过一首歌、愿意顺手点一下。
+//      抖音 / 小红书的视频不放二维码，用户只能自己搜进来，后台分不出来源，只能靠这一问。
+const SURVEYS = [
+  {
+    q: 'home_clarity',
+    key: 'hum2song_survey_home_clarity',
+    text: '顺手问一句：第一次打开时，知道怎么用吗？',
+    thanks: '谢谢，我们会把它做得更好懂',
+    opts: [
+      { a: 'clear', label: '一看就懂' },
+      { a: 'took_time', label: '琢磨了一会儿' },
+      { a: 'confused', label: '没看懂' },
+    ],
+  },
+  {
+    q: 'source',
+    key: 'hum2song_survey_source',
+    text: '顺手问一句：你是从哪看到我们的？',
+    thanks: '谢谢，知道啦',
+    opts: [
+      { a: 'douyin', label: '抖音' },
+      { a: 'xhs', label: '小红书' },
+      { a: 'channels', label: '视频号' },
+      { a: 'friend', label: '朋友' },
+      { a: 'other', label: '其他' },
+    ],
+  },
+];
+
+/** 本次该问哪一题：第一题没答先问第一题；第二题要等第一题答过（即至少是第二次创作） */
+function pickSurvey() {
+  for (let i = 0; i < SURVEYS.length; i++) {
+    let answered = '';
+    try { answered = wx.getStorageSync(SURVEYS[i].key) || ''; } catch (e) { answered = 'x'; }
+    if (!answered) return i === 0 || hasAnswered(i - 1) ? SURVEYS[i] : null;
+  }
+  return null;
+}
+function hasAnswered(i) {
+  try { return Boolean(wx.getStorageSync(SURVEYS[i].key)); } catch (e) { return true; }
+}
 
 Page({
   data: {
@@ -48,7 +88,7 @@ Page({
     error: '', errorTitle: '', recoverable: false, done: false,
     elapsedText: '0 秒', slow: false, networkNote: '',
     tips: TIPS, tipIndex: 0, stages: STAGES, ticks: TICKS,
-    surveyAsk: false, surveyThanks: false, compact: false,
+    surveyAsk: false, surveyThanks: false, surveyQ: '', surveyText: '', surveyOpts: [], surveyThanksText: '', compact: false,
   },
 
   onLoad(q) {
@@ -63,9 +103,17 @@ Page({
     }
     app.globalData.pendingJobId = jobId;
     this._startedAt = pendingCreation.remember(jobId).startedAt;
-    let answered = '';
-    try { answered = wx.getStorageSync(SURVEY_KEY) || ''; } catch (e) { /* noop */ }
-    this.setData({ jobId, surveyAsk: !answered, compact: isShortScreen() });
+    // 第一题刚在本页答完，第二题要到下一次创作才出现（同一次等待只问一个）
+    const survey = pickSurvey();
+    this.setData({
+      jobId,
+      surveyAsk: Boolean(survey),
+      surveyQ: survey ? survey.q : '',
+      surveyText: survey ? survey.text : '',
+      surveyOpts: survey ? survey.opts : [],
+      surveyThanksText: survey ? survey.thanks : '',
+      compact: isShortScreen(),
+    });
     this._updateElapsed();
   },
 
@@ -205,9 +253,11 @@ Page({
 
   answerSurvey(e) {
     const a = e && e.currentTarget && e.currentTarget.dataset && e.currentTarget.dataset.a;
-    const ok = SURVEY_ANSWERS.includes(a);
-    if (ok) tracker.track('survey_answer', { q: 'home_clarity', a, page: 'generating' });
-    try { wx.setStorageSync(SURVEY_KEY, a || 'dismissed'); } catch (err) { /* noop */ }
+    const survey = SURVEYS.find((x) => x.q === this.data.surveyQ);
+    if (!survey) return;
+    const ok = survey.opts.some((o) => o.a === a);
+    if (ok) tracker.track('survey_answer', { q: survey.q, a, page: 'generating' });
+    try { wx.setStorageSync(survey.key, a || 'dismissed'); } catch (err) { /* noop */ }
     this.setData({ surveyAsk: false, surveyThanks: ok });
     if (ok) setTimeout(() => this.setData({ surveyThanks: false }), 2400);
   },
