@@ -9,7 +9,8 @@
     "pages/mv/mv",
     "pages/privacy/privacy",
     "pages/voice-consent/voice-consent",
-    "pages/orders/orders"
+    "pages/orders/orders",
+    "pages/weblogin/weblogin"
   ],
   "window": {
     "backgroundTextStyle": "light",
@@ -19,9 +20,9 @@
     "backgroundColor": "#F4F4F1"
   },
   "tabBar": {
-    "color": "#B8C0C4",
-    "selectedColor": "#171A1D",
-    "backgroundColor": "#FFFFFF",
+    "color": "#6F6D68",
+    "selectedColor": "#1B1B1B",
+    "backgroundColor": "#E4E3DF",
     "borderStyle": "white",
     "list": [
       {

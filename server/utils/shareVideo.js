@@ -2,13 +2,14 @@
 // 不调用视频生成模型，不消耗音乐创作额度；只使用本机 FFmpeg 做程序化合成。
 
 import { createHash, randomUUID } from 'node:crypto';
-import { access, mkdir, stat, unlink, writeFile } from 'node:fs/promises';
+import { access, mkdir, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { ffmpegExec, isFfmpegUsable } from './transcode.js';
 import { fsToAudioPublic, publicAudioToFs } from './derive.js';
 
 const MIN_VIDEO_BYTES = 32 * 1024;
+const MAX_VIDEO_FRAMES = 72;
 
 async function existsValid(file) {
   try {
@@ -29,24 +30,21 @@ function parseImageDataUrl(dataUrl = '') {
 }
 
 function parseVideoFrames(input = {}, clipDurationSec = 23) {
+  if (input.videoFrames?.length > MAX_VIDEO_FRAMES) return null;
   const raw = Array.isArray(input.videoFrames) && input.videoFrames.length
-    ? input.videoFrames.slice(0, 24)
+    ? input.videoFrames
     : [{ dataUrl: input.posterDataUrl, durationSec: clipDurationSec }];
   const parsed = raw.map((frame) => ({
     image: parseImageDataUrl(frame?.dataUrl || ''),
-    durationSec: Math.max(0.05, Number(frame?.durationSec) || 0),
+    durationSec: Number(frame?.durationSec),
   }));
-  if (!parsed.length || parsed.some((frame) => !frame.image || frame.image.buffer.length < 1024)) return null;
+  if (parsed.some(({ image, durationSec }) => !image || image.buffer.length < 1024 ||
+    !Number.isFinite(durationSec) || durationSec <= 0)) return null;
   const totalBytes = parsed.reduce((sum, frame) => sum + frame.image.buffer.length, 0);
   if (totalBytes > 20 * 1024 * 1024) return null;
   const suppliedDuration = parsed.reduce((sum, frame) => sum + frame.durationSec, 0);
-  if (!suppliedDuration) {
-    const even = clipDurationSec / parsed.length;
-    parsed.forEach((frame) => { frame.durationSec = even; });
-  } else {
-    const scale = clipDurationSec / suppliedDuration;
-    parsed.forEach((frame) => { frame.durationSec *= scale; });
-  }
+  const scale = clipDurationSec / suppliedDuration;
+  parsed.forEach((frame) => { frame.durationSec *= scale; });
   return parsed;
 }
 
@@ -95,6 +93,7 @@ function escapeFilterPath(p) {
 /**
  * @param {{
  *  audioPublicPath:string,
+ *  variant?:'short'|'full',
  *  posterDataUrl?:string,
  *  videoFrames?:Array<{dataUrl:string,durationSec:number}>,
  *  lyricsComposited?:boolean,
@@ -109,16 +108,21 @@ export async function renderShareVideo(input = {}) {
   }
 
   const audioPublicPath = String(input.audioPublicPath || '');
-  if (!audioPublicPath) return { ok: false, error: '高光音频尚未就绪' };
+  if (!audioPublicPath) return { ok: false, error: '音频尚未就绪' };
 
   const audioFs = publicAudioToFs(audioPublicPath);
   try {
     await access(audioFs);
   } catch {
-    return { ok: false, error: '高光音频文件不存在' };
+    return { ok: false, error: '音频文件不存在' };
   }
 
-  const clipDurationSec = Math.min(40, Math.max(5, Number(input.clipDurationSec) || 23));
+  const full = input.variant === 'full';
+  const requestedDuration = Number(input.clipDurationSec);
+  if (full && (!Number.isFinite(requestedDuration) || requestedDuration <= 0 || requestedDuration > 900)) {
+    return { ok: false, error: '完整歌曲时长无效' };
+  }
+  const clipDurationSec = full ? requestedDuration : Math.min(40, Math.max(5, requestedDuration || 23));
   const clipStartSec = Math.max(0, Number(input.clipStartSec) || 0);
   const frames = parseVideoFrames(input, clipDurationSec);
   if (!frames) return { ok: false, error: '竖版画面无效、数量过多或总体积过大，请重新选择照片' };
@@ -127,6 +131,7 @@ export async function renderShareVideo(input = {}) {
 
   const hash = createHash('sha1')
     .update(audioPublicPath)
+    .update(full ? 'full-v1' : 'short-v2')
     .update(String(clipDurationSec))
     .update(srt)
     .update(String(lyricsComposited));
@@ -142,6 +147,11 @@ export async function renderShareVideo(input = {}) {
     return { ok: true, publicPath, durationSec: clipDurationSec, cached: true, lyricsBurned: lyricsComposited || Boolean(srt) };
   }
 
+  const plainFs = outFs.replace(/\.mp4$/, '.plain.mp4');
+  if (srt && await existsValid(plainFs)) {
+    return { ok: true, publicPath: fsToAudioPublic(plainFs), durationSec: clipDurationSec, cached: true, lyricsBurned: false };
+  }
+
   await mkdir(path.dirname(outFs), { recursive: true });
   const id = randomUUID();
   const frameFiles = frames.map((frame, index) =>
@@ -149,6 +159,7 @@ export async function renderShareVideo(input = {}) {
   );
   const concatFs = path.join(path.dirname(audioFs), `.share-${id}.concat.txt`);
   const srtFs = path.join(path.dirname(audioFs), `.share-${id}.srt`);
+  const renderedFs = path.join(path.dirname(audioFs), `.share-${id}.mp4`);
 
   try {
     await Promise.all(frameFiles.map((file, index) => writeFile(file, frames[index].image.buffer)));
@@ -162,24 +173,25 @@ export async function renderShareVideo(input = {}) {
     await writeFile(concatFs, concatRows.join('\n') + '\n', 'utf8');
     if (srt) await writeFile(srtFs, srt, 'utf8');
 
-    const baseFilter =
-      'scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1,fps=30';
+    const baseFilter = 'scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1,fps=30' +
+      (full ? ',tpad=stop_mode=clone:stop_duration=900' : '');
 
     const subtitleFilter = srt
       ? `,subtitles='${escapeFilterPath(srtFs)}':charenc=UTF-8:force_style='FontName=Noto Sans CJK SC,FontSize=30,PrimaryColour=&H00FFFFFF,OutlineColour=&H90000000,BorderStyle=1,Outline=2,Shadow=1,Alignment=2,MarginV=115'`
       : '';
 
-    const args = [
+    const encode = (filter) => ffmpegExec([
       '-y',
       '-f', 'concat',
       '-safe', '0',
-      '-i', concatFs,
+      '-i', concatFs.split(path.sep).join('/'),
       '-i', audioFs,
-      '-t', String(clipDurationSec),
-      '-vf', baseFilter + subtitleFilter,
+      ...(full ? [] : ['-t', String(clipDurationSec)]),
+      '-vf', filter,
       '-r', '30',
       '-c:v', 'libx264',
       '-preset', 'veryfast',
+      '-threads', '2',
       '-crf', '23',
       '-pix_fmt', 'yuv420p',
       '-c:a', 'aac',
@@ -187,48 +199,39 @@ export async function renderShareVideo(input = {}) {
       '-ar', '44100',
       '-ac', '2',
       '-shortest',
+      // 隐式标识（《人工智能生成合成内容标识办法》第五条）：文件元数据写明 AI 生成合成
+      '-metadata', 'comment=AIGC: AI 生成合成内容 · 哼两句成歌',
+      '-metadata', 'description=AI-generated content (AIGC) by hum2song',
       '-movflags', '+faststart',
-      outFs,
-    ];
+      renderedFs,
+    ]);
 
+    let resultFs = outFs;
+    let lyricsBurned = lyricsComposited || Boolean(srt);
     try {
-      await ffmpegExec(args);
+      await encode(baseFilter + subtitleFilter);
     } catch (e) {
-      // 某些 FFmpeg 构建没有 libass/subtitles；真实视频优先，歌词烧录失败则降级成画面+真实高光音频。
       if (!srt) throw e;
-      await ffmpegExec([
-        '-y',
-        '-f', 'concat',
-        '-safe', '0',
-        '-i', concatFs,
-        '-i', audioFs,
-        '-t', String(clipDurationSec),
-        '-vf', baseFilter,
-        '-r', '30',
-        '-c:v', 'libx264',
-        '-preset', 'veryfast',
-        '-crf', '23',
-        '-pix_fmt', 'yuv420p',
-        '-c:a', 'aac',
-        '-b:a', '160k',
-        '-ar', '44100',
-        '-ac', '2',
-        '-shortest',
-        '-movflags', '+faststart',
-        outFs,
-      ]);
+      await encode(baseFilter);
+      resultFs = plainFs;
+      lyricsBurned = false;
     }
 
-    if (!(await existsValid(outFs))) {
+    if (!(await existsValid(renderedFs))) {
       return { ok: false, error: 'FFmpeg 未产出有效 MP4' };
+    }
+    try {
+      await rename(renderedFs, resultFs);
+    } catch (e) {
+      if (!(await existsValid(resultFs))) throw e;
     }
 
     return {
       ok: true,
-      publicPath,
+      publicPath: fsToAudioPublic(resultFs),
       durationSec: clipDurationSec,
       cached: false,
-      lyricsBurned: lyricsComposited || Boolean(srt),
+      lyricsBurned,
     };
   } catch (e) {
     return { ok: false, error: String(e?.message || e) };
@@ -236,5 +239,6 @@ export async function renderShareVideo(input = {}) {
     await Promise.all(frameFiles.map((file) => unlink(file).catch(() => {})));
     await unlink(concatFs).catch(() => {});
     await unlink(srtFs).catch(() => {});
+    await unlink(renderedFs).catch(() => {});
   }
 }

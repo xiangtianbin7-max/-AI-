@@ -128,3 +128,23 @@ export function getCostStats({ from, to } = {}) {
 export function _clearAllForTest() {
   try { db().exec('DELETE FROM costs'); } catch { /* ignore */ }
 }
+
+/** 后台经营报表：按北京时间每日上游成本（分），只计 ok=1 */
+export function getDailyCostSeries({ fromDay = '0000-00-00', toDay = '9999-99-99' } = {}) {
+  const d = db();
+  return d
+    .prepare(`SELECT date(ts, '+8 hours') day, SUM(amountFen) fen, COUNT(*) n FROM costs
+              WHERE ok=1 AND date(ts, '+8 hours')>=? AND date(ts, '+8 hours')<=?
+              GROUP BY day ORDER BY day`)
+    .all(fromDay, toDay)
+    .map((r) => ({ day: r.day, fen: Number(r.fen) || 0, n: Number(r.n) || 0 }));
+}
+
+/** 后台经营报表：每个用户累计上游成本（分） */
+export function getCostByUser() {
+  const d = db();
+  return d
+    .prepare("SELECT userId, SUM(amountFen) fen FROM costs WHERE ok=1 AND userId IS NOT NULL AND userId<>'' GROUP BY userId")
+    .all()
+    .map((r) => ({ userId: r.userId, fen: Number(r.fen) || 0 }));
+}

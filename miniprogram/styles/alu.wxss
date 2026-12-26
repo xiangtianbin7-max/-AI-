@@ -1,0 +1,51 @@
+/* 第三版共用材质（2026-12-26，样稿已确认）：等待页、结果页、分享页共用。
+ * 浅色阳极氧化铝机身 + 凹槽 + 凸键 + 黑屏。
+ * 屏幕字一律浅色（.lw / .lws / .lwd）；绿色 .lg 只给跳动的数字、声波和进度刻度。
+ * 橙色 .cta 每屏只用一次，给这一屏最重要的操作。 */
+@import "ink-icons.wxss";
+
+.alu-page { min-height: 100vh; box-sizing: border-box; color: #1B1B1B; background: linear-gradient(180deg,#D6D4CF 0%,#C7C5C0 100%); }
+.mono { font-family: 'IBM Plex Mono', Menlo, Consolas, monospace; }
+
+.alu {
+  border-radius: 40rpx;
+  background:
+    repeating-linear-gradient(0deg,rgba(255,255,255,.05) 0 2rpx,rgba(0,0,0,.022) 2rpx 4rpx,rgba(255,255,255,0) 4rpx 8rpx),
+    linear-gradient(104deg,rgba(255,255,255,0) 18%,rgba(255,255,255,.42) 44%,rgba(255,255,255,0) 70%),
+    linear-gradient(180deg,#F0EFEC 0%,#E1E0DC 52%,#D6D5D0 100%);
+  box-shadow: inset 0 2rpx 0 rgba(255,255,255,.95), inset 0 -2rpx 0 rgba(0,0,0,.14), 0 2rpx 2rpx rgba(0,0,0,.10), 0 0 0 2rpx rgba(0,0,0,.07), 0 24rpx 48rpx -20rpx rgba(0,0,0,.42);
+}
+.well { background: #CBC9C4; box-shadow: inset 0 4rpx 10rpx rgba(0,0,0,.32), inset 0 -2rpx 0 rgba(255,255,255,.75); }
+.groove { height: 4rpx; background: linear-gradient(180deg,rgba(0,0,0,.16) 0 2rpx,rgba(255,255,255,.8) 2rpx 4rpx); }
+.key {
+  border: 0; color: #1B1B1B;
+  background: radial-gradient(120% 90% at 50% 12%,#FFFFFF 0%,#EFEEEB 42%,#D8D7D2 100%);
+  box-shadow: inset 0 2rpx 0 #FFF, inset 0 -4rpx 6rpx rgba(0,0,0,.10), 0 0 0 2rpx #A8A69F, 0 6rpx 0 #ABA9A3, 0 12rpx 20rpx -4rpx rgba(0,0,0,.32);
+}
+.key--down, .pressed {
+  border: 0; color: #1B1B1B;
+  background: linear-gradient(180deg,#D3D2CD,#DFDEDA);
+  box-shadow: inset 0 6rpx 14rpx rgba(0,0,0,.28), 0 0 0 2rpx #A8A69F, 0 2rpx 0 rgba(255,255,255,.8);
+}
+.cta {
+  border: 0; color: #1B1B1B;
+  background: radial-gradient(120% 100% at 50% 0%,#FF8C5C 0%,#FF6A2E 45%,#E9531B 100%);
+  box-shadow: inset 0 2rpx 0 rgba(255,255,255,.45), inset 0 -4rpx 6rpx rgba(0,0,0,.18), 0 0 0 2rpx #C8471A, 0 6rpx 0 #B9441A, 0 14rpx 24rpx -6rpx rgba(180,60,20,.45);
+}
+.cta--down { transform: translateY(4rpx); box-shadow: inset 0 4rpx 8rpx rgba(0,0,0,.2), 0 0 0 2rpx #C8471A, 0 2rpx 0 #B9441A; }
+
+/* 黑屏：中性黑底 + 点阵 + 玻璃反光 */
+.lcd { position: relative; overflow: hidden; color: #F1F3F2; background: radial-gradient(120% 90% at 50% 0%,#1B1E1D 0%,#101211 58%,#090A0A 100%); box-shadow: inset 0 0 0 2rpx #000, inset 0 8rpx 28rpx rgba(0,0,0,.85); }
+.lcd::after { content: ''; position: absolute; left: 0; top: 0; right: 0; bottom: 0; pointer-events: none; background: radial-gradient(circle,rgba(0,0,0,0) 2rpx,rgba(0,0,0,.26) 2.8rpx), linear-gradient(160deg,rgba(255,255,255,.08),rgba(255,255,255,0) 38%); background-size: 6rpx 6rpx, 100% 100%; }
+.lw { color: #F1F3F2; text-shadow: 0 0 12rpx rgba(255,255,255,.2); }
+.lws { color: #A3AAA6; }
+.lwd { color: #6F7672; }
+.lg { color: #62FFA6; text-shadow: 0 0 4rpx rgba(98,255,166,.85), 0 0 20rpx rgba(98,255,166,.35); }
+.lcd-line { height: 2rpx; background: rgba(255,255,255,.09); }
+.lcd-chip { padding: 2rpx 14rpx; border: 2rpx solid rgba(255,255,255,.3); border-radius: 6rpx; font-size: 22rpx; letter-spacing: 2rpx; color: #F1F3F2; }
+
+/* 机身上的字 */
+.ink { color: #1B1B1B; }
+.ink2 { color: #3C3A37; }
+.ink3 { color: #4F4D49; }
+.cap { font-size: 22rpx; letter-spacing: 3rpx; color: #4F4D49; }

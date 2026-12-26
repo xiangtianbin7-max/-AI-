@@ -12,6 +12,8 @@ const AI_GENERATED_TEXT_SHORT = 'AI 生成';
 Component({
   properties: {
     short: { type: Boolean, value: false },
+    // 深色背景上用浅色样式：只换配色，保持同样显著，不提供隐藏
+    dark: { type: Boolean, value: false },
   },
   data: {
     label: AI_GENERATED_TEXT,

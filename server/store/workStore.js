@@ -77,6 +77,7 @@ const MIGRATE = (d) => {
   add('shortStartSec', "REAL NOT NULL DEFAULT 0");
   add('inputDescription', "TEXT NOT NULL DEFAULT ''");
   add('moderationStatus', "TEXT NOT NULL DEFAULT 'approved'");
+  d.exec('CREATE INDEX IF NOT EXISTS works_user_job_idx ON works (userId, jobId)');
 };
 
 function parseWork(row) {
@@ -171,6 +172,11 @@ export async function listWorks(userId, opts = {}) {
   const includeDeleted = Boolean(opts.includeDeleted);
   const rows = d.prepare('SELECT * FROM works WHERE userId=? ORDER BY createdAt DESC').all(userId);
   return rows.map(parseWork).filter((w) => includeDeleted || w.status !== WORK_STATUS.DELETED);
+}
+
+export function listWorkTitlesForJob(userId, jobId, opts = {}) {
+  return db(opts).prepare(`SELECT id, songIndex, title FROM works
+    WHERE userId=? AND jobId=? AND status != 'deleted' ORDER BY updatedAt DESC, id`).all(userId, jobId);
 }
 
 export async function getWork(userId, workId, opts = {}) {
@@ -485,3 +491,20 @@ function normalizeAssets(assets) {
 }
 
 export const __test = { dirAbs, fileFor, safeId, WORK_STATUS, TOMBSTONE_DAYS };
+
+/** 后台报表：全部作品的轻量清单（不含歌词与资产明细） */
+export function listWorksLite(opts = {}) {
+  return db(opts)
+    .prepare('SELECT userId, id, jobId, style, durationSec, status, starred, createdAt FROM works')
+    .all()
+    .map((r) => ({
+      userId: r.userId,
+      id: r.id,
+      jobId: r.jobId,
+      style: r.style || '',
+      durationSec: Number(r.durationSec) || 0,
+      status: r.status,
+      starred: Boolean(r.starred),
+      createdAt: r.createdAt,
+    }));
+}

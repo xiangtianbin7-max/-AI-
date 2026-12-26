@@ -3,7 +3,25 @@
  * 三层质感：CRT 荧光绿屏幕（deep dark + glow）／金属机身面板（chassis）／触感按键（tactile keys）
  */
 
+@import "styles/icons.wxss";
+
 page {
+  /* 2026-12-25 视觉系统：红色＝品牌主操作（来自红键），绿色只用于微信分享；
+     创作流程（生成 / 结果 / 短视频）用沉浸式深色，作品库与额度页用浅色。 */
+  --brand: #e0293c;
+  --brand-hi: #ff4d5e;
+  --wechat: #07c160;
+  --ink: #16181b;
+  --ink-2: #6b7176;
+  --ink-3: #a3a8ad;
+  --paper: #f6f5f2;
+  --card: #ffffff;
+  --hair: #ecebe6;
+  --night: #121316;
+  --glass: rgba(255, 255, 255, 0.08);
+  --glass-line: rgba(255, 255, 255, 0.12);
+  --on-night: #f5f6f7;
+  --on-night-2: rgba(255, 255, 255, 0.62);
   --bg: #f4f4f1;
   --panel: #171b1d;
   --line: #262d30;

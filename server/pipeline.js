@@ -13,6 +13,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { analyzeAudio, guessGender } from './providers/audio.js';
+import { composeMinimalTags, vocalTagFromAnalysis } from './generation/styleTags.js';
 import { expandLyrics, splitLyricsTitle } from './providers/lyrics.js';
 // 出歌模型不再直连某个厂商：统一走 provider 注册层，由 SONG_PROVIDER 决定用 SUNO 还是 Mureka。
 // 轮询必须回到**提交时用的那个厂商**，所以 submitSong 返回的 provider 会记在 job 上。
@@ -70,6 +71,9 @@ import {
 } from './store/costStore.js';
 // S1 · 结构化日志（替代散落的 console.error / console.warn）
 import { error as logError, warn as logWarn } from './utils/logger.js';
+// 经营分析：生成成功 / 失败只在这里（状态真正变化时）记一次
+import { recordServerEvent } from './store/analyticsStore.js';
+import { notifySongReady } from './notify/songReady.js';
 
 // 向后兼容：时长常量原先定义在本模块，现在统一由 utils/lengthModel.js 提供
 export {
@@ -470,6 +474,7 @@ async function resolveChorusAnchor({ lyrics, customId, durationSec, provider, jo
     chorusStarts: located.chorusStarts,
     chorusSpans: located.chorusSpans,
     chorusLineSpans: located.chorusLineSpans,
+    lyricLineSpans: located.lyricLineSpans,
     note: `副歌 ${located.chorusStarts.length} 处（${located.matched ? '精确' : '比例'}对齐，${located.alignedChars}/${located.chars} 字）`,
   };
 }
@@ -544,8 +549,14 @@ export function buildStylePrompt(analysis, knobs = {}) {
   //    默认走「精简标签」：只留核心曲风 + 中文，把配器/节奏交回模型自由发挥 → 两条 take 差异更大。
   //    想回到旧行为（全标签）：设 SUNO_TAGS_MINIMAL=0。
   const minimalTags = String(process.env.SUNO_TAGS_MINIMAL ?? '1') !== '0';
+  //    精简模式下仍要带上：用户亲手拧过的情绪/配器、网页端明确选的节奏/嗓音、录音里提炼的嗓音标签（让人声像你）。
   const tags = minimalTags
-    ? [dims.style, 'chinese'].filter(Boolean).join(', ')
+    ? composeMinimalTags({
+        dims,
+        knobs,
+        vocalTag: vocalTagFromAnalysis(analysis, knobs.vocalGender || guessGender(analysis)),
+        instrumental: Boolean(knobs.makeInstrumental),
+      })
     : [
         dims.style,
         String(dims.rhythm).replace(/\s*BPM\s*/i, ' ').trim(),
@@ -1178,6 +1189,7 @@ async function doAdvanceUpstream(jobId) {
               userId: job.userId,
             });
             s.chorusAnchor = { ok: anchorInfo.ok, note: anchorInfo.note, starts: anchorInfo.chorusStarts };
+            if (anchorInfo.lyricLineSpans?.length) s.lyricLineSpans = anchorInfo.lyricLineSpans;
             s.short = await buildShortVariant(saved.publicPath, fullSec, anchorInfo);
             // 本地产物齐了：此处是唯一的「这首歌已经可用」标记点，
             // 终态判定与下次轮询的跳过都以此为准（详见 isLocallyDone 注释）
@@ -1231,6 +1243,7 @@ async function doAdvanceUpstream(jobId) {
   // 标记成功会让用户拿到一首「没有短歌、没有稳定音频地址」的半成品。
   const stillWorking = succeeded.filter((s) => !isLocallyDone(s));
   job.progress = Math.min(97, 72 + succeeded.filter((s) => isLocallyDone(s)).length * 12);
+  const statusBefore = job.status;
 
   if (succeeded.length && stillWorking.length === 0) {
     job.status = 'success';
@@ -1241,6 +1254,15 @@ async function doAdvanceUpstream(jobId) {
     job.status = 'failed';
     job.error = songs.map((s) => s.error).filter(Boolean).join(' | ') || '生成失败';
     job.stage = 'failed';
+  }
+  if (job.status !== statusBefore && (job.status === 'success' || job.status === 'failed')) {
+    recordServerEvent(job.status === 'success' ? 'generate_success' : 'generate_fail', job.userId || '', {
+      jobId: job.jobId,
+      // 从提交到做好的秒数：后台「出歌耗时」图的数据来源
+      sec: job.createdAt ? Math.max(0, Math.round((Date.now() - Number(job.createdAt)) / 1000)) : undefined,
+    });
+    // 用户点「生成」时同意过订阅：歌好了发一条（没配模板 / 没订阅则什么都不做）
+    if (job.status === 'success') void notifySongReady(job).catch(() => {});
   }
   // 扁平化一份给前端直接用（前端不做嵌套判空）
   job.moderationStatus = job.moderation?.status || 'approved';

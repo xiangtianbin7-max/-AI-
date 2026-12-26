@@ -123,3 +123,316 @@
 .tip { margin-top: 16rpx; padding: 12rpx 16rpx; border-radius: 16rpx; color: #F0F1F3; background: #2B2F34; border: 2rpx solid #484D54; font-size: 22rpx; }
 @keyframes signalPulse { from { transform: scaleY(.35); } to { transform: scaleY(1); } }
 @keyframes recPulse { from { opacity: .65; } to { opacity: 1; } }
+
+/* Incremental 0.1.9 update: preserve the chassis, knobs and event hit areas. */
+/* 有未完成的创作时整页切到紧凑版式，保证红键始终在首屏 */
+.resume-creation { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin-bottom: 12rpx; padding: 14rpx 22rpx; border-radius: 999rpx; background: #1b221e; color: #e7f3ec; font-size: 23rpx; box-shadow: inset 0 2rpx 4rpx rgba(0,0,0,.5); }
+.resume-creation text:last-child { color: #7af0a3; }
+.oled__message { line-height: 1.55; min-height: 78rpx; margin-bottom: 0; }
+.oled__start { color: #b2c9bb; font-size: 22rpx; text-align: center; line-height: 1.5; margin: 2rpx 0 24rpx; }
+.record-key { width: 112rpx; height: 112rpx; box-sizing: border-box; margin-bottom: 8rpx; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 38% 30%,#FF5252 0%,#E02636 55%,#A8101E 100%); border: 2rpx solid rgba(255,140,140,.45); box-shadow: 0 12rpx 24rpx rgba(0,0,0,.45),0 4rpx 8rpx rgba(180,20,30,.35),inset 0 3rpx 4rpx rgba(255,255,255,.7),inset 0 -5rpx 8rpx rgba(0,0,0,.4); transition: transform .12s ease-out,box-shadow .12s ease-out; }
+.record-key--pressed,.record-key--on { transform: translateY(4rpx); box-shadow: 0 3rpx 7rpx rgba(0,0,0,.4),inset 0 2rpx 3rpx rgba(255,255,255,.4); }
+.record-key--on { background: #d41026; border-color: #ffb4b4; }
+.record-stop { width: 32rpx; height: 32rpx; border-radius: 5rpx; background: #fff; }
+.record-mic { position: relative; width: 32rpx; height: 40rpx; border: 4rpx solid #fff; border-top: 0; border-radius: 0 0 20rpx 20rpx; box-sizing: border-box; }
+.record-mic__body { position: absolute; width: 16rpx; height: 30rpx; top: -10rpx; left: 4rpx; border: 3rpx solid #fff; box-sizing: border-box; border-radius: 12rpx; background: #e02636; }
+.record-mic__stand { position: absolute; width: 4rpx; height: 12rpx; bottom: -14rpx; left: 10rpx; background: #fff; }
+.record-mic__stand::after { content: ''; position: absolute; width: 24rpx; height: 4rpx; bottom: 0; left: -10rpx; border-radius: 2rpx; background: #fff; }
+.raised-metal-key { background: radial-gradient(circle at 38% 30%,#9DA1A8 0%,#767A80 55%,#565A60 100%); border: 2rpx solid rgba(255,255,255,.35); box-shadow: 0 10rpx 18rpx rgba(0,0,0,.4),0 4rpx 6rpx rgba(0,0,0,.25),inset 0 2rpx 4rpx rgba(255,255,255,.7),inset 0 -4rpx 6rpx rgba(0,0,0,.35); transition: transform .12s ease-out,box-shadow .12s ease-out; }
+.stack-action--pressed .raised-metal-key { transform: translateY(3rpx); box-shadow: 0 2rpx 5rpx rgba(0,0,0,.35),inset 0 2rpx 3rpx rgba(255,255,255,.4); }
+
+/* ───────── 2026-12-25 体验升级：一眼看懂按红键 ─────────
+ * 原则：不改金属材质与配色，只调整信息层级——
+ * ① 屏幕上固定写"按住红键，哼两句"并显示三步进度；
+ * ② 红键更大、带呼吸光圈，录音前其他按键"休眠"变暗；
+ * ③ 录好后「生成」键亮起绿光，告诉用户下一步。 */
+
+.oled { min-height: 560rpx; padding: 28rpx 30rpx; }
+.oled--rec { border-color: #3a1216; box-shadow: 0 32rpx 72rpx rgba(0,0,0,.55), inset 0 2rpx 2rpx rgba(255,255,255,.2), 0 0 0 3rpx rgba(255,51,68,.35); }
+
+/* 三步引导 */
+.steps { z-index: 1; display: flex; align-items: center; margin-top: 18rpx; padding: 0 4rpx; }
+.steps__item { display: flex; align-items: center; gap: 8rpx; color: rgba(0,255,102,.38); font-size: 20rpx; font-weight: 600; white-space: nowrap; }
+.steps__no { width: 30rpx; height: 30rpx; border-radius: 50%; border: 2rpx solid currentColor; display: flex; align-items: center; justify-content: center; font: 700 18rpx monospace; line-height: 1; }
+.steps__line { flex: 1; height: 2rpx; margin: 0 10rpx; background: rgba(0,255,102,.18); min-width: 16rpx; }
+.steps__line.is-done { background: rgba(0,255,102,.6); }
+.steps__item.is-now { color: #00FF66; text-shadow: 0 0 10rpx rgba(0,255,102,.55); }
+.steps__item.is-now .steps__no { background: #00FF66; color: #0c0e10; border-color: #00FF66; box-shadow: 0 0 12rpx rgba(0,255,102,.7); text-shadow: none; animation: stepBlink 1.4s ease-in-out infinite; }
+.steps__item.is-done { color: rgba(0,255,102,.8); }
+.steps__item.is-done .steps__no { background: rgba(0,255,102,.16); }
+
+.signal { height: 104rpx; margin-top: 18rpx; }
+
+.oled__message { margin-top: 14rpx; min-height: 64rpx; font-size: 36rpx; letter-spacing: 2rpx; line-height: 1.3; }
+.oled__start { margin: 6rpx 0 18rpx; min-height: 66rpx; padding: 0 12rpx; color: #b9d0c2; font-size: 23rpx; line-height: 1.45; display: flex; align-items: center; justify-content: center; text-align: center; }
+
+.oled__selection { flex-direction: row; justify-content: space-between; align-items: flex-end; font-size: 24rpx; }
+.oled__time { font-size: 40rpx; }
+
+/* 录音时长刻度：5 秒起可用，8–15 秒最佳区间高亮 */
+.rec-meter { position: relative; height: 10rpx; margin-top: 14rpx; border-radius: 6rpx; background: rgba(255,255,255,.08); overflow: hidden; opacity: .55; }
+.rec-meter--on { opacity: 1; }
+.rec-meter__fill { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg,#FF3344 0%,#FF3344 16%,#00FF66 27%,#00FF66 100%); box-shadow: 0 0 10rpx rgba(0,255,102,.6); transition: width .9s linear; }
+.rec-meter__mark--min { position: absolute; left: 16.6%; top: 0; bottom: 0; width: 2rpx; background: rgba(255,255,255,.6); }
+.rec-meter__zone { position: absolute; left: 26.6%; width: 23.4%; top: 0; bottom: 0; border-left: 2rpx dashed rgba(0,255,102,.6); border-right: 2rpx dashed rgba(0,255,102,.6); }
+.rec-meter__legend { display: flex; justify-content: space-between; margin-top: 6rpx; color: rgba(185,208,194,.55); font: 16rpx monospace; }
+
+.signal-strip { margin: 16rpx 0; }
+
+/* 旋钮说明：告诉新用户"不用管，AI 会调" */
+.knob-caption { padding: 10rpx 16rpx 8rpx; background: #15171A; color: #9aa0a8; font-size: 19rpx; text-align: center; letter-spacing: 1rpx; }
+.knob-cell { padding: 22rpx 12rpx 20rpx; }
+.knob-cell--ai .knob { box-shadow: 0 0 0 4rpx rgba(0,255,102,.55), 0 0 24rpx rgba(0,255,102,.45); animation: knobListen 1.1s ease-in-out infinite alternate; }
+.knob-en { font-size: 17rpx; letter-spacing: 1rpx; }
+
+/* 红键：更大 + 呼吸光圈；其他键录音前休眠 */
+.hardware-actions { height: 248rpx; }
+.record-zone { position: relative; width: 150rpx; height: 150rpx; margin-bottom: 4rpx; display: flex; align-items: center; justify-content: center; }
+.record-key { width: 136rpx; height: 136rpx; margin-bottom: 0; position: relative; z-index: 2; }
+.record-mic { transform: scale(1.18); }
+.record-stop { width: 40rpx; height: 40rpx; border-radius: 8rpx; }
+.record-halo { position: absolute; left: 0; top: 0; width: 150rpx; height: 150rpx; border-radius: 50%; border: 4rpx solid rgba(255,69,58,.85); box-sizing: border-box; animation: haloPulse 1.8s ease-out infinite; z-index: 1; pointer-events: none; }
+.record-halo--late { animation-delay: .9s; }
+.record-ring { position: absolute; left: -4rpx; top: -4rpx; width: 158rpx; height: 158rpx; border-radius: 50%; box-sizing: border-box; border: 6rpx solid rgba(255,51,68,.9); box-shadow: 0 0 24rpx rgba(255,51,68,.8); animation: recPulse .6s ease-in-out infinite alternate; z-index: 1; pointer-events: none; }
+.action-label--rec { font-size: 24rpx; color: #FFFFFF; letter-spacing: 1rpx; }
+.is-sleep { opacity: .5; filter: saturate(.4); }
+.is-sleep .action-label, .is-sleep .stack-label { color: #cfd3d8; }
+
+/* 录好后「生成」亮起 */
+.stack-action--cta { background: linear-gradient(180deg,#8f9a92 0%,#76827a 100%); box-shadow: inset 0 2rpx 0 rgba(255,255,255,.45), inset 0 0 0 3rpx rgba(0,255,102,.75), 0 0 26rpx rgba(0,255,102,.45); animation: ctaGlow 1.2s ease-in-out infinite alternate; }
+.stack-action--cta .stack-icon--synth { color: #00FF66; text-shadow: 0 0 10rpx #00FF66; }
+.stack-action--cta .stack-label { color: #FFFFFF; font-size: 26rpx; }
+
+.tip { line-height: 1.5; }
+
+@keyframes haloPulse { 0% { transform: scale(.9); opacity: .95; } 100% { transform: scale(1.32); opacity: 0; } }
+@keyframes ctaGlow { from { box-shadow: inset 0 2rpx 0 rgba(255,255,255,.45), inset 0 0 0 3rpx rgba(0,255,102,.5), 0 0 10rpx rgba(0,255,102,.25); } to { box-shadow: inset 0 2rpx 0 rgba(255,255,255,.45), inset 0 0 0 3rpx rgba(0,255,102,.95), 0 0 30rpx rgba(0,255,102,.6); } }
+@keyframes stepBlink { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+@keyframes knobListen { from { box-shadow: 0 0 0 3rpx rgba(0,255,102,.35), 0 0 10rpx rgba(0,255,102,.25); } to { box-shadow: 0 0 0 5rpx rgba(0,255,102,.75), 0 0 28rpx rgba(0,255,102,.55); } }
+
+/* ───────── 首屏适配：红键必须在首屏 ─────────
+ * 390×844（可用约 1286rpx）：整机收紧到约 1210rpx，多出的高度交给屏幕区（flex:1）。
+ * 375×667 等矮屏（< 1240rpx，JS 加 page--compact）：隐藏扬声器条、旋钮缩小，整机约 970rpx。 */
+.page { padding: 20rpx 24rpx; }
+.machine-head { margin-bottom: 12rpx; }
+.oled { min-height: 470rpx; padding: 24rpx 28rpx; }
+.steps { margin-top: 16rpx; }
+.signal { height: 92rpx; margin-top: 14rpx; }
+.oled__message { margin-top: 10rpx; min-height: 56rpx; }
+.oled__tip { z-index: 1; margin: 6rpx 8rpx 0; padding: 8rpx 14rpx; border-radius: 10rpx; background: rgba(255,179,0,.1); border: 1rpx solid rgba(255,179,0,.35); color: #FFC94D; font-size: 21rpx; line-height: 1.45; text-align: center; }
+.oled__start { margin: 6rpx 0 14rpx; min-height: 34rpx; }
+.signal-strip { margin: 14rpx 0; }
+.knob-caption { padding: 8rpx 16rpx 6rpx; }
+.knob-cell { padding: 16rpx 12rpx 16rpx; }
+.knob-label { margin-top: 10rpx; }
+.hardware-actions { height: 236rpx; }
+
+.page--compact { padding: 16rpx 20rpx; }
+.page--compact .machine-head { margin-bottom: 10rpx; }
+.page--compact .oled { min-height: 400rpx; padding: 20rpx 24rpx; border-radius: 40rpx; }
+.page--compact .steps { margin-top: 12rpx; }
+.page--compact .signal { height: 64rpx; margin-top: 10rpx; }
+.page--compact .signal { transform: scaleY(.66); }
+.page--compact .oled__message { font-size: 32rpx; min-height: 48rpx; margin-top: 6rpx; }
+.page--compact .oled__start { margin: 4rpx 0 10rpx; }
+.page--compact .signal-strip { display: none; }
+.page--compact .hardware-panel { margin-top: 14rpx; }
+.page--compact .knob-cell { padding: 8rpx 8rpx 12rpx; }
+.page--compact .knob-well { transform: scale(.76); margin: -18rpx 0 -20rpx; }
+.page--compact .knob-label { margin-top: 4rpx; font-size: 22rpx; }
+.page--compact .hardware-actions { height: 216rpx; }
+.page--compact .record-zone { transform: scale(.92); margin-bottom: -4rpx; }
+
+/* ───────── 2026-12-26 第三版（样稿已确认）：浅色阳极氧化铝机身 + 黑屏浅色字 ─────────
+ * 布局不变，只换材质和颜色：
+ * ① 机身：浅色细拉丝铝 + 斜向反光 + 倒角高光；屏幕和按键嵌在凹槽里。
+ * ② 屏幕字一律浅色；绿色只留给声波、计时和录音刻度（约占屏幕文字两成）。
+ * ③ 橙色只给录音键；录好后「生成」用墨色键提示下一步，不再发绿光。 */
+page { background: #C7C5C0; }
+.page.metal-chassis-bg { color: #1B1B1B; background: linear-gradient(180deg,#D6D4CF 0%,#C7C5C0 100%); box-shadow: none; }
+
+/* 铝面板 / 凹槽 / 按键 三种材质 */
+.alu-slab, .hardware-panel {
+  background:
+    repeating-linear-gradient(0deg,rgba(255,255,255,.05) 0 2rpx,rgba(0,0,0,.022) 2rpx 4rpx,rgba(255,255,255,0) 4rpx 8rpx),
+    linear-gradient(104deg,rgba(255,255,255,0) 18%,rgba(255,255,255,.42) 44%,rgba(255,255,255,0) 70%),
+    linear-gradient(180deg,#F0EFEC 0%,#E1E0DC 52%,#D6D5D0 100%);
+  box-shadow: inset 0 2rpx 0 rgba(255,255,255,.95), inset 0 -2rpx 0 rgba(0,0,0,.14), 0 2rpx 2rpx rgba(0,0,0,.10), 0 0 0 2rpx rgba(0,0,0,.07), 0 24rpx 48rpx -20rpx rgba(0,0,0,.42);
+}
+.alu-slab { flex: 1; display: flex; flex-direction: column; padding: 18rpx; border-radius: 40rpx; }
+.oled-well { flex: 1; display: flex; padding: 6rpx; border-radius: 26rpx; background: #CBC9C4; box-shadow: inset 0 4rpx 10rpx rgba(0,0,0,.32), inset 0 -2rpx 0 rgba(255,255,255,.75); }
+
+/* 铭牌行 */
+.machine-badge { padding: 0 4rpx; background: none; border: 0; box-shadow: none; color: #1B1B1B; font: 600 22rpx monospace; letter-spacing: 3rpx; }
+.status-dot { background: #8D9490; box-shadow: none; }
+.status-dot--rec { background: #FF5B1F; box-shadow: 0 0 10rpx rgba(255,91,31,.7); }
+.status-dot--listen { background: #E0A100; box-shadow: none; }
+.machine-free { padding: 8rpx 16rpx; border-radius: 10rpx; color: #3C3A37; font: 22rpx monospace; background: #CBC9C4; box-shadow: inset 0 4rpx 10rpx rgba(0,0,0,.32), inset 0 -2rpx 0 rgba(255,255,255,.75); }
+.machine-music { width: 88rpx; height: 88rpx; font-size: 34rpx; color: #1B1B1B; border: 0; background: radial-gradient(120% 90% at 50% 12%,#FFFFFF 0%,#EFEEEB 42%,#D8D7D2 100%); box-shadow: inset 0 2rpx 0 #FFF, inset 0 -4rpx 6rpx rgba(0,0,0,.10), 0 0 0 2rpx #A8A69F, 0 6rpx 0 #ABA9A3, 0 12rpx 20rpx -4rpx rgba(0,0,0,.32); }
+.resume-creation { color: #1B1B1B; background: #CBC9C4; box-shadow: inset 0 4rpx 10rpx rgba(0,0,0,.28), inset 0 -2rpx 0 rgba(255,255,255,.75); }
+.resume-creation text:last-child { color: #1B1B1B; font-weight: 600; }
+
+/* 屏幕：中性黑底 + 点阵，字是浅色 */
+.oled.crt-screen { flex: 1; min-height: 0; border: 0; border-radius: 22rpx; color: #F1F3F2; background: radial-gradient(120% 90% at 50% 0%,#1B1E1D 0%,#101211 58%,#090A0A 100%); box-shadow: inset 0 0 0 2rpx #000, inset 0 8rpx 28rpx rgba(0,0,0,.85); }
+.oled--rec.crt-screen { box-shadow: inset 0 0 0 2rpx #000, inset 0 8rpx 28rpx rgba(0,0,0,.85), inset 0 0 0 4rpx rgba(255,91,31,.45); }
+.oled__scan.crt-scanlines { opacity: 1; background: radial-gradient(circle,rgba(0,0,0,0) 2rpx,rgba(0,0,0,.26) 2.8rpx), linear-gradient(160deg,rgba(255,255,255,.08),rgba(255,255,255,0) 38%); background-size: 6rpx 6rpx, 100% 100%; }
+.oled__top { border-bottom-color: rgba(255,255,255,.09); }
+.oled__rec { color: #F1F3F2; font-weight: 500; }
+.oled__clock { color: #A3AAA6; }
+.oled__dot { background: #8D9490; box-shadow: none; }
+.oled__dot--on { background: #FF5B1F; box-shadow: 0 0 10rpx #FF5B1F; }
+.oled__ai { background: none; border-color: rgba(255,255,255,.3); color: #F1F3F2; }
+.steps__item { color: #6F7672; }
+.steps__line { background: rgba(255,255,255,.14); }
+.steps__line.is-done { background: rgba(255,255,255,.4); }
+.steps__item.is-now { color: #F1F3F2; text-shadow: none; }
+.steps__item.is-now .steps__no { background: #F1F3F2; color: #0A0B0B; border-color: #F1F3F2; box-shadow: none; }
+.steps__item.is-done { color: #A3AAA6; }
+.steps__item.is-done .steps__no { background: rgba(255,255,255,.10); }
+/* 绿色 ①：声波 */
+.signal__bar { background: #4FD98C; box-shadow: 0 0 8rpx rgba(98,255,166,.45); }
+.signal--active .signal__bar, .signal--play .signal__bar { background: #62FFA6; box-shadow: 0 0 12rpx rgba(98,255,166,.55); }
+.signal__cursor, .signal__cursor-dot { background: #62FFA6; box-shadow: 0 0 10rpx #62FFA6; }
+.signal--active .signal__cursor, .signal--active .signal__cursor-dot { background: #FF5B1F; box-shadow: 0 0 10rpx #FF5B1F; }
+.oled__message.pixel-green-glow { color: #F1F3F2; text-shadow: 0 0 12rpx rgba(255,255,255,.2); font-family: inherit; font-weight: 600; }
+.oled__start { color: #A3AAA6; }
+.oled__bottom { border-top-color: rgba(255,255,255,.09); }
+.oled__selection { color: #F1F3F2; font-weight: 500; text-shadow: none; }
+/* 绿色 ②：跳动的计时 */
+.oled__time { color: #62FFA6; text-shadow: 0 0 4rpx rgba(98,255,166,.85), 0 0 20rpx rgba(98,255,166,.35); }
+/* 绿色 ③：录音刻度 */
+.rec-meter { background: rgba(255,255,255,.08); }
+.rec-meter__fill { background: #62FFA6; box-shadow: 0 0 8rpx rgba(98,255,166,.5); }
+.rec-meter__mark--min { background: rgba(255,255,255,.5); }
+.rec-meter__zone { background: rgba(255,255,255,.07); border-left-color: rgba(255,255,255,.3); border-right-color: rgba(255,255,255,.3); }
+.rec-meter__legend { color: #6F7672; }
+
+/* 小屏 + 扬声器孔 */
+.signal-strip { margin: 16rpx 0 0; padding: 0; }
+.mini-status { border: 0; color: #A3AAA6; font: 20rpx monospace; background: #0E100F; box-shadow: inset 0 0 0 2rpx #000, 0 0 0 6rpx #CBC9C4; }
+.mini-status__track.slider-groove { border-color: rgba(255,255,255,.18); background: rgba(255,255,255,.06); box-shadow: none; }
+.mini-status__fill { background: #62FFA6; box-shadow: none; }
+.speaker { border: 0; background: #D7D6D1; box-shadow: inset 0 2rpx 6rpx rgba(0,0,0,.22), inset 0 -2rpx 0 rgba(255,255,255,.7); }
+.speaker__hole.cnc-micro-hole { background: #3A3834; box-shadow: 0 1rpx 0 rgba(255,255,255,.85); }
+
+/* 控制面板：一整块铝，旋钮和按键直接立在上面 */
+.hardware-panel { border: 0; border-radius: 40rpx; padding: 6rpx 10rpx 14rpx; overflow: visible; }
+.control-panel, .hardware-actions { background: transparent; gap: 0; }
+.control-panel { margin-bottom: 0; border-top: 2rpx solid rgba(0,0,0,.13); border-bottom: 2rpx solid rgba(0,0,0,.13); }
+.knob-cell.metal-tile-bg, .action-cell.metal-tile-bg, .stack-action.metal-tile-bg { background: transparent; box-shadow: none; }
+.knob-caption { background: transparent; color: #4F4D49; font-size: 22rpx; }
+.knob-dot { background: #6E6C67; opacity: 1; box-shadow: none; }
+.knob.precision-aluminum-knob {
+  border: 8rpx solid transparent;
+  background:
+    repeating-radial-gradient(circle,rgba(0,0,0,.04) 0 2rpx,rgba(255,255,255,.05) 2rpx 4rpx) padding-box,
+    conic-gradient(from 15deg,#FBFBF9,#C4C2BC 12%,#F3F2EF 25%,#BCBAB4 38%,#FBFBF9 50%,#C4C2BC 62%,#F3F2EF 75%,#BCBAB4 88%,#FBFBF9) padding-box,
+    repeating-conic-gradient(#B7B5AF 0deg 3deg,#F4F3F0 3deg 6deg) border-box;
+  box-shadow: 0 2rpx 0 #8F8D87, 0 10rpx 18rpx -4rpx rgba(0,0,0,.42), inset 0 2rpx 2rpx #FFFFFF, inset 0 -2rpx 4rpx rgba(0,0,0,.22);
+}
+.knob__mark.vermilion-indicator-dot { top: 6rpx; width: 4rpx; height: 20rpx; margin-left: -2rpx; border-radius: 2rpx; background: #1B1B1B; box-shadow: 2rpx 0 0 rgba(255,255,255,.7); }
+.knob-label { color: #1B1B1B; font-size: 28rpx; font-weight: 500; }
+.knob-en { color: #4F4D49; }
+.knob-cell--ai .knob { box-shadow: 0 0 0 4rpx rgba(98,255,166,.5), 0 10rpx 18rpx -4rpx rgba(0,0,0,.42); }
+
+/* 按键：浅色凸键；图标和字用墨色 */
+.metal-button.tactile-key-raised, .stack-icon.raised-metal-key { border: 0; color: #4F4D49; background: radial-gradient(120% 90% at 50% 12%,#FFFFFF 0%,#EFEEEB 42%,#D8D7D2 100%); box-shadow: inset 0 2rpx 0 #FFF, inset 0 -4rpx 6rpx rgba(0,0,0,.10), 0 0 0 2rpx #A8A69F, 0 6rpx 0 #ABA9A3, 0 12rpx 20rpx -4rpx rgba(0,0,0,.32); }
+.metal-button.tactile-key-raised { border-radius: 24rpx; }
+.stack-icon.raised-metal-key { width: 80rpx; height: 80rpx; border-radius: 20rpx; font-size: 30rpx; }
+.icon-play { border-left-color: #4F4D49; filter: none; }
+.icon-pause { border-left-color: #4F4D49; border-right-color: #4F4D49; }
+.action-label, .stack-label { color: #1B1B1B; font-size: 28rpx; font-weight: 500; }
+.action-en, .stack-en, .stack-action:first-child .stack-en { color: #4F4D49; font-weight: 400; text-shadow: none; }
+.action-en--rec { color: #4F4D49; text-shadow: none; }
+.is-sleep .action-label, .is-sleep .stack-label { color: #4F4D49; }
+.stack-icon--synth { color: #4F4D49; text-shadow: none; }
+
+/* 唯一的橙色：录音键（橙色圆盘嵌在方形按键座里） */
+.record-zone { width: 152rpx; height: 152rpx; border-radius: 36rpx; background: radial-gradient(120% 90% at 50% 12%,#FFFFFF 0%,#EFEEEB 42%,#D8D7D2 100%); box-shadow: inset 0 2rpx 0 #FFFFFF, inset 0 -4rpx 6rpx rgba(0,0,0,.10), 0 0 0 2rpx #A8A69F, 0 8rpx 0 #ABA9A3, 0 16rpx 24rpx -4rpx rgba(0,0,0,.32); }
+.record-key { width: 108rpx; height: 108rpx; border: 0; background: radial-gradient(circle at 50% 28%,#FF9A70 0%,#FF6A2E 46%,#E2470F 100%); box-shadow: inset 0 2rpx 2rpx rgba(255,255,255,.6), inset 0 -4rpx 6rpx rgba(0,0,0,.25), 0 2rpx 4rpx rgba(0,0,0,.35); }
+.record-key--pressed, .record-key--on { transform: translateY(2rpx); background: radial-gradient(circle at 50% 28%,#FF8A5A 0%,#F25A1F 50%,#D2400C 100%); box-shadow: inset 0 4rpx 6rpx rgba(0,0,0,.25), 0 0 32rpx rgba(255,91,31,.65); }
+.record-mic { border-color: #1B1B1B; }
+.record-mic__body { border-color: #1B1B1B; background: #FF6A2E; }
+.record-mic__stand, .record-mic__stand::after, .record-stop { background: #1B1B1B; }
+.record-halo { border-radius: 36rpx; border-color: rgba(255,106,46,.75); }
+.record-ring { left: -6rpx; top: -6rpx; width: 164rpx; height: 164rpx; border-radius: 40rpx; border-color: rgba(255,91,31,.85); box-shadow: 0 0 20rpx rgba(255,91,31,.6); }
+.action-label--rec { color: #1B1B1B; font-weight: 600; }
+
+/* 录好后「生成」：墨色键 + 轻微上浮，告诉用户下一步（不再用绿光，橙色留给录音键） */
+.stack-action--cta { background: transparent; box-shadow: none; animation: none; }
+.stack-action--cta .stack-icon.raised-metal-key { color: #FFFFFF; background: radial-gradient(120% 90% at 50% 12%,#4A4844 0%,#2A2926 60%,#1B1B1B 100%); box-shadow: inset 0 2rpx 0 rgba(255,255,255,.25), 0 0 0 2rpx #1B1B1B, 0 6rpx 0 #000, 0 12rpx 20rpx -4rpx rgba(0,0,0,.4); animation: inkCue 1.3s ease-in-out infinite alternate; }
+.stack-action--cta .stack-icon--synth { color: #FFFFFF; text-shadow: none; }
+.stack-action--cta .stack-label { color: #1B1B1B; font-weight: 700; }
+@keyframes inkCue { from { transform: translateY(0); } to { transform: translateY(-3rpx); } }
+
+/* 第三版首屏适配：390×844 一屏放下（铝面板加了内边距，其余处收紧） */
+.machine-head { margin-bottom: 8rpx; }
+.alu-slab { padding: 12rpx; }
+.signal-strip { margin-top: 12rpx; }
+.hardware-panel { margin-top: 8rpx; padding: 2rpx 10rpx 6rpx; }
+.page--compact .alu-slab { padding: 10rpx; }
+.page--compact .hardware-panel { margin-top: 12rpx; }
+
+/* 分割线回归（2026-12-26）：每个控件立在自己的一块铝板上，板与板之间是铣出来的细缝
+ * （一道暗线 + 一道高光，光从左上来），三个旋钮与下面三列按键上下对齐，一眼看出每块板管一件事。
+ * 按下去：整块板微微凹下，按键落到底座上、底边阴影收起；松手弹回。录音时录音板一直保持按下。 */
+.knob-cell, .action-cell, .action-stack, .stack-action { position: relative; }
+.knob-cell.metal-tile-bg, .action-cell.metal-tile-bg, .stack-action.metal-tile-bg {
+  background: linear-gradient(180deg, rgba(255,255,255,.26) 0%, rgba(255,255,255,0) 55%, rgba(0,0,0,.035) 100%);
+  box-shadow: none;
+  transition: background .07s ease-out, box-shadow .07s ease-out;
+}
+/* 细缝：横缝在两排之间，竖缝在列之间 */
+.control-panel { border-top: 2rpx solid rgba(0,0,0,.16); border-bottom: 2rpx solid rgba(0,0,0,.18); }
+.hardware-actions { position: relative; }
+.hardware-actions::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2rpx; z-index: 1; background: rgba(255,255,255,.85); pointer-events: none; }
+.bay--l { border-left: 2rpx solid rgba(0,0,0,.18); }
+.bay--l::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 2rpx; background: rgba(255,255,255,.85); pointer-events: none; }
+.bay--t { border-top: 2rpx solid rgba(0,0,0,.18); }
+.bay--t::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2rpx; background: rgba(255,255,255,.85); pointer-events: none; }
+.action-stack { gap: 0; }
+
+/* 按下：板凹下去 */
+.knob-cell.bay--down, .action-cell.bay--down, .stack-action.stack-action--pressed {
+  background: linear-gradient(180deg, rgba(0,0,0,.06) 0%, rgba(0,0,0,.025) 100%);
+  box-shadow: inset 0 6rpx 12rpx -4rpx rgba(0,0,0,.22);
+}
+/* 按键：底边 6rpx 的「裙边」是键帽的厚度，按下时键帽落下 5rpx，裙边只剩 1rpx */
+.metal-button.tactile-key-raised, .stack-icon.raised-metal-key, .record-zone { transition: transform .06s ease-out, box-shadow .06s ease-out; }
+.bay--down .metal-button.tactile-key-raised, .stack-action--pressed .stack-icon.raised-metal-key {
+  transform: translateY(5rpx);
+  background: linear-gradient(180deg,#DCDBD6,#E6E5E1);
+  box-shadow: inset 0 3rpx 6rpx rgba(0,0,0,.16), 0 0 0 2rpx #A8A69F, 0 1rpx 0 #ABA9A3;
+}
+.stack-action--cta.stack-action--pressed .stack-icon.raised-metal-key {
+  animation: none;
+  transform: translateY(5rpx);
+  background: radial-gradient(120% 90% at 50% 12%,#3A3834 0%,#22211F 60%,#151515 100%);
+  box-shadow: inset 0 3rpx 6rpx rgba(0,0,0,.5), 0 0 0 2rpx #1B1B1B, 0 1rpx 0 #000;
+}
+/* 旋钮：按一下整只旋钮轻轻压下（转动角度写在 style 上，所以压的是外圈） */
+.knob-well { transition: transform .07s ease-out; }
+.bay--down .knob-well { transform: translateY(3rpx) scale(.98); }
+.page--compact .bay--down .knob-well { transform: translateY(2rpx) scale(.745); }
+/* 录音：按住时方形底座也一起落下，橙色键再落一点 */
+.bay--down .record-zone { transform: translateY(3rpx); box-shadow: inset 0 2rpx 0 #FFFFFF, inset 0 -2rpx 4rpx rgba(0,0,0,.08), 0 0 0 2rpx #A8A69F, 0 2rpx 0 #ABA9A3, 0 3rpx 4rpx -3rpx rgba(0,0,0,.3); }
+.record-key { transition: transform .06s ease-out, box-shadow .06s ease-out, background .06s ease-out; }
+
+/* ===== 次数用完：就地购买面板（浅铝 + 黑字，橙色只给最推荐的价格） ===== */
+.buy-mask { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 900; display: flex; align-items: flex-end; background: rgba(12,12,12,.42); }
+.buy-sheet { width: 100%; box-sizing: border-box; padding: 18rpx 32rpx calc(28rpx + env(safe-area-inset-bottom)); border-radius: 32rpx 32rpx 0 0; color: #1B1B1B; background: linear-gradient(180deg,#E6E5E1 0%,#D3D1CC 100%); box-shadow: inset 0 2rpx 0 #FFFFFF, 0 -8rpx 30rpx rgba(0,0,0,.18); }
+.buy-grip { width: 72rpx; height: 8rpx; margin: 0 auto 22rpx; border-radius: 8rpx; background: rgba(0,0,0,.16); }
+.buy-cap { font-size: 20rpx; letter-spacing: 4rpx; color: #6F6D68; font-family: Menlo, monospace; }
+.buy-title { margin-top: 8rpx; font-size: 40rpx; font-weight: 700; }
+.buy-sub { margin: 6rpx 0 22rpx; font-size: 26rpx; color: #55534F; }
+.buy-pack { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16rpx; padding: 24rpx 26rpx; border-radius: 20rpx; background: linear-gradient(180deg,#F4F3F0,#E2E0DB); box-shadow: inset 0 2rpx 0 #FFFFFF, 0 0 0 2rpx rgba(0,0,0,.1), 0 6rpx 0 #ABA9A3; transition: transform .06s, box-shadow .06s; }
+.buy-pack--best { box-shadow: inset 0 2rpx 0 #FFFFFF, 0 0 0 3rpx #1B1B1B, 0 6rpx 0 #ABA9A3; }
+.buy-pack--down { transform: translateY(5rpx); box-shadow: inset 0 2rpx 6rpx rgba(0,0,0,.12), 0 0 0 2rpx rgba(0,0,0,.12), 0 1rpx 0 #ABA9A3; }
+.buy-pack--busy { opacity: .7; }
+.buy-pack__title { font-size: 30rpx; font-weight: 700; }
+.buy-tag { margin-left: 12rpx; padding: 2rpx 10rpx; border-radius: 6rpx; font-size: 18rpx; letter-spacing: 2rpx; color: #F1F3F2; background: #1B1B1B; vertical-align: 4rpx; }
+.buy-pack__note { margin-top: 6rpx; font-size: 22rpx; color: #6F6D68; }
+.buy-pack__price { font-size: 36rpx; font-weight: 700; font-family: Menlo, monospace; }
+.buy-pack--best .buy-pack__price { color: #FF6A2E; }
+.buy-later { padding: 18rpx 0 6rpx; text-align: center; font-size: 26rpx; color: #55534F; }
+.buy-legal { text-align: center; font-size: 20rpx; color: #8A8883; }

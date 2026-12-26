@@ -42,6 +42,7 @@ import {
   touchWork,
 } from './api';
 import { isMiniProgram, isIos, requestWxPayment } from './wxpay';
+import { applyProOptions } from './proOptions';
 
 const STORAGE_KEYS = {
   USER: 'hum2song_user_v3',
@@ -503,6 +504,8 @@ class AppStore {
     inputDesc = '自录声音',
     knobs: GenerationKnobs = {}
   ): { success: boolean; error?: string; taskId?: string } {
+    // 网页端高级选项（曲风/乐器/嗓音等）开启时叠加到本次参数上；未开启原样不变
+    knobs = applyProOptions(knobs);
     const { count, isTrialAvailable } = this.getRemainingGenerations();
     if (count <= 0) {
       return { success: false, error: 'INSUFFICIENT_CREDITS' };

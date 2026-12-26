@@ -63,6 +63,16 @@ export const PrivacyPage: React.FC<PrivacyPageProps> = ({ onNavigate }) => {
           </p>
         </div>
 
+        {/* 使用情况统计（行为采集说明） */}
+        <div className="bg-white rounded-3xl p-5 border border-[#EEECE6] shadow-[0_20px_50px_rgba(0,0,0,0.02)] space-y-2">
+          <h3 className="font-semibold text-sm text-[#2D3436] flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[#636E72]" />
+            <span>使用情况统计</span>
+          </h3>
+          <p className="leading-relaxed text-[#636E72]">• 为改进产品，我们会记录使用情况：从哪个入口进入、在各页面停留多久、点了哪些按钮、是否完成创作、分享或制作 MV。</p>
+          <p className="leading-relaxed text-[#636E72]">• 只记录“做了什么”，不记录录音内容、歌词、照片；统计数据只关联账号编号，不包含微信号、手机号。昵称只有在您主动填写署名后才会保存。</p>
+        </div>
+
         {/* Card 3: Content Moderation & Prohibitions */}
         <div className="bg-white rounded-3xl p-5 border border-[#EEECE6] shadow-[0_20px_50px_rgba(0,0,0,0.02)] space-y-2">
           <h3 className="font-semibold text-sm text-[#2D3436] flex items-center gap-2">

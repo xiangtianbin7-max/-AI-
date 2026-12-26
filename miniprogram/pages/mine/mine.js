@@ -1,20 +1,13 @@
 const api = require('../../utils/api.js');
+const purchase = require('../../utils/purchase.js');
 
 /**
  * 虚拟支付未配置完成时，iOS 不展示旧版 JSAPI 购买入口；
  * 微信虚拟支付配置完成后，iOS 与其他设备统一展示原版套餐页面。
+ * 支付流程本身在 utils/purchase.js（首页「次数用完」面板共用）。
  */
-function isIOS() {
-  try {
-    const si = wx.getSystemInfoSync();
-    return /ios/i.test(si.platform || '') || /iOS/.test(si.system || '');
-  } catch (e) {
-    return false;
-  }
-}
-
 function canShowPurchase() {
-  return !isIOS();
+  return !purchase.isIOS();
 }
 
 Page({
@@ -22,35 +15,13 @@ Page({
     loading: true,
     remaining: 0,
     total: 0,
+    trial: false,
     // 充值是否可展示：iOS 仅在微信虚拟支付配置完成后开启。
     canShowPurchase: false,
     wxpayReady: false,
     paymentMode: '',
     payingSku: '',
-    packages: [
-      {
-        sku: 'credits_7_tier1',
-        title: '七次灵感包',
-        credits: 7,
-        price: '12.9',
-        originalPrice: '20.0',
-        note: '7 次创作 · 每次交付 A/B 两首',
-        unitPrice: '约 ¥1.84 / 次',
-        maxSongs: 14,
-        tag: '',
-      },
-      {
-        sku: 'credits_31_tier2',
-        title: '灵感畅玩包',
-        credits: 31,
-        price: '39.9',
-        originalPrice: '58.0',
-        note: '31 次创作 · 每次交付 A/B 两首',
-        unitPrice: '约 ¥1.29 / 次',
-        maxSongs: 62,
-        tag: '强烈推荐 · 每次A/B两首',
-      },
-    ],
+    packages: purchase.PACKAGES.slice(),
     // 额度变动明细（账单），对齐网页 CreditsPage 的 getLedger
     ledger: [],
     // 合规信息（提审与备案要求：页脚必须可查）
@@ -67,12 +38,23 @@ Page({
     this._load();
   },
 
+  // 大标题滚出屏幕后，把标题放回导航栏
+  onPageScroll(e) {
+    const titled = e.scrollTop > 56;
+    if (titled === this._navTitled) return;
+    this._navTitled = titled;
+    if (wx.setNavigationBarTitle) wx.setNavigationBarTitle({ title: titled ? '创作额度' : '' });
+  },
+
+  goCreate() {
+    wx.switchTab({ url: '/pages/index/index' });
+  },
+
   async _load() {
     this.setData({ loading: true });
-    const [acc, pay, virtualPay, ledger] = await Promise.all([
+    const [acc, payStatus, ledger] = await Promise.all([
       api.getAccount(),
-      api.request({ path: '/wxpay/status' }),
-      api.request({ path: '/virtualpay/status' }),
+      purchase.loadPayStatus(),
       api.getLedger(100),
     ]);
     if (acc.ok && acc.data) {
@@ -80,6 +62,7 @@ Page({
       this.setData({
         remaining,
         total: Number(acc.data.totalGenerated) || 0,
+        trial: Boolean(acc.data.trialAvailable),
       });
       if (remaining > 0 && wx.setTabBarBadge) {
         wx.setTabBarBadge({ index: 2, text: String(Math.min(99, remaining)) });
@@ -94,13 +77,11 @@ Page({
       amount: Number(e.delta) || 0,
       createdText: this._fmtAt(e.at),
     }));
-    const virtualReady = !!(virtualPay.ok && virtualPay.data && virtualPay.data.configured);
-    const jsapiReady = !!(pay.ok && pay.data && pay.data.configured);
     this.setData({
       ledger: fmtEntries,
-      canShowPurchase: virtualReady || !isIOS(),
-      wxpayReady: virtualReady || jsapiReady,
-      paymentMode: virtualReady ? 'virtual' : 'jsapi',
+      canShowPurchase: payStatus.canShowPurchase,
+      wxpayReady: payStatus.wxpayReady,
+      paymentMode: payStatus.paymentMode,
       loading: false,
     });
   },
@@ -135,58 +116,42 @@ Page({
     }
 
     this.setData({ payingSku: sku });
-    wx.showLoading({ title: '准备微信支付' });
+    const before = Number(this.data.remaining) || 0;
 
     try {
-      const session = await api.ensureSession();
-      if (!session.ok) {
-        throw new Error(session.error || '微信登录失败');
-      }
-
-      const before = Number(this.data.remaining) || 0;
-      const useVirtualPay = this.data.paymentMode === 'virtual';
-      let order;
-      if (useVirtualPay) {
-        const code = await this._freshWxLoginCode();
-        order = await api.createVirtualPayOrder(sku, code);
-      } else {
-        order = await api.createWxpayOrder(sku);
-      }
-      if (!order.ok || !order.data || !order.data.payParams) {
-        throw new Error(order.error || '创建支付订单失败');
-      }
-
+      const r = await purchase.buy(sku, {
+        paymentMode: this.data.paymentMode,
+        before,
+        onStage: (stage) => {
+          if (stage === 'ordering') wx.showLoading({ title: '准备微信支付' });
+          else if (stage === 'paying') wx.hideLoading();
+          else if (stage === 'crediting') wx.showLoading({ title: '额度入账中' });
+        },
+      });
       wx.hideLoading();
-      const pay = order.data.payParams;
-      const paid = useVirtualPay
-        ? await this._requestVirtualPayment(pay)
-        : await this._requestJsapiPayment(pay);
 
-      if (!paid.ok) {
-        if (!paid.cancelled) {
+      if (!r.ok) {
+        if (r.cancelled) return;
+        if (r.phase === 'pay') {
           wx.showModal({
             title: '支付未能发起',
-            content: `${paid.message}。请检查微信版本、网络和支付权限后重试。`,
+            content: `${r.message}。请检查微信版本、网络和支付权限后重试。`,
             showCancel: false,
           });
+        } else {
+          wx.showModal({ title: '暂时无法支付', content: String(r.message || '支付失败'), showCancel: false });
         }
         return;
       }
 
-      wx.showLoading({ title: '额度入账中' });
-      // 支付成功后主动向微信查单；查到 SUCCESS 时服务端立即幂等入账，
-      // 不再只等异步回调，也不要求用户退出或重新登录。
-      const queryOrderNo = order.data.outTradeNo;
-      const credited = await this._waitForCredit(before, queryOrderNo, 30);
-      wx.hideLoading();
-
-      if (credited) {
+      if (r.credited) {
+        this.setData({ remaining: r.remaining, total: r.totalGenerated || this.data.total });
         wx.showModal({
           title: '充值成功，额度已到账',
           content: `已增加 ${pkg.credits} 次创作额度，现在就可以继续生成歌曲，无需退出或重新登录。`,
           confirmText: '立即创作',
           cancelText: '留在本页',
-          success: (r) => { if (r.confirm) wx.switchTab({ url: '/pages/index/index' }); },
+          success: (m) => { if (m.confirm) wx.switchTab({ url: '/pages/index/index' }); },
         });
       } else {
         wx.showModal({
@@ -194,7 +159,7 @@ Page({
           content: '本页会继续自动刷新额度，无需退出或重新登录。若微信回调稍有延迟，到账后即可直接创作。',
           showCancel: false,
         });
-        this._watchCredit(before, queryOrderNo, 30);
+        this._watchCredit(before, r.outTradeNo, 30);
       }
       await this._load();
     } catch (err) {
@@ -209,95 +174,12 @@ Page({
     }
   },
 
-  _freshWxLoginCode() {
-    return new Promise((resolve, reject) => {
-      wx.login({
-        success: (r) => r && r.code ? resolve(r.code) : reject(new Error('未取得微信支付登录凭据')),
-        fail: () => reject(new Error('微信登录失败，请稍后重试')),
-      });
-    });
-  },
-
-  _requestVirtualPayment(pay) {
-    return new Promise((resolve) => {
-      if (typeof wx.requestVirtualPayment !== 'function') {
-        resolve({ ok: false, message: '当前微信版本不支持虚拟支付，请升级微信后重试' });
-        return;
-      }
-      wx.requestVirtualPayment({
-        signData: String(pay.signData || ''),
-        paySig: String(pay.paySig || ''),
-        signature: String(pay.signature || ''),
-        mode: 'short_series_goods',
-        success: () => resolve({ ok: true }),
-        fail: (err) => {
-          const msg = String((err && err.errMsg) || '');
-          resolve({
-            ok: false,
-            cancelled: msg.indexOf('cancel') >= 0,
-            message: msg || `虚拟支付面板未能打开（${Number(err && err.errCode) || 0}）`,
-          });
-        },
-      });
-    });
-  },
-
-  _requestJsapiPayment(pay) {
-    return new Promise((resolve) => {
-      if (!wx.canIUse || !wx.canIUse('requestPayment')) {
-        resolve({ ok: false, message: '当前微信版本不支持小程序支付，请升级微信后重试' });
-        return;
-      }
-      wx.requestPayment({
-        timeStamp: pay.timeStamp,
-        nonceStr: pay.nonceStr,
-        package: pay.package,
-        signType: pay.signType || 'RSA',
-        paySign: pay.paySign,
-        success: () => resolve({ ok: true }),
-        fail: (err) => {
-          const msg = String((err && err.errMsg) || '');
-          resolve({
-            ok: false,
-            cancelled: msg.indexOf('cancel') >= 0,
-            message: msg || '微信支付面板未能打开',
-          });
-        },
-      });
-    });
-  },
-
-  async _waitForCredit(before, outTradeNo, attempts) {
-    const total = Math.max(1, Number(attempts) || 1);
-    for (let i = 0; i < total; i++) {
-      if (outTradeNo) {
-        const queryOrder = this.data.paymentMode === 'virtual'
-          ? api.queryVirtualPayOrder
-          : api.queryWxpayOrder;
-        if (queryOrder) await queryOrder(outTradeNo).catch(() => {});
-      }
-      const acc = await api.getAccount();
-      if (acc.ok && acc.data) {
-        const remaining = Number(acc.data.remaining) || 0;
-        if (remaining > before) {
-          this.setData({
-            remaining,
-            total: Number(acc.data.totalGenerated) || this.data.total,
-          });
-          return true;
-        }
-      }
-      if (i < total - 1) await new Promise((resolve) => setTimeout(resolve, 1000));
-    }
-    return false;
-  },
-
   _watchCredit(before, outTradeNo, remainingChecks) {
     if (this._creditTimer) clearTimeout(this._creditTimer);
     const left = Math.max(0, Number(remainingChecks) || 0);
     if (!left) return;
     this._creditTimer = setTimeout(async () => {
-      const credited = await this._waitForCredit(before, outTradeNo, 1);
+      const { credited } = await purchase.waitForCredit(before, outTradeNo, 1, this.data.paymentMode);
       if (credited) {
         this._creditTimer = null;
         await this._load();

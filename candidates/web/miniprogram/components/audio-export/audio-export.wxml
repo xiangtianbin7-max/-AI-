@@ -1,0 +1,39 @@
+<!-- Native port of 6cc617f AudioExportModal.tsx. Original hierarchy and control order retained. -->
+<view wx:if="{{work}}" class="export-mask" bindtap="close">
+  <view class="export-sheet" catchtap="noop">
+    <view class="export-header">
+      <view class="export-heading"><view class="export-logo">♫</view><view><view class="export-title">导出音频文件</view><view class="export-subtitle">MP3 音频 · WAV 可在网页端下载</view></view></view>
+      <view class="export-close" bindtap="close">×</view>
+    </view>
+    <scroll-view scroll-y class="export-body">
+      <view class="export-meta">
+        <image wx:if="{{work.coverUrl}}" class="export-cover" src="{{work.coverUrl}}" mode="aspectFill" />
+        <view wx:else class="export-cover export-cover--empty">♫</view>
+        <view class="export-meta-copy"><view class="export-song">《{{work.title}}》</view><view class="export-style">曲风：{{work.styleName}} · 原声采样</view></view>
+        <view class="export-duration">{{variant === 'short' ? shortText : fullText}}</view>
+      </view>
+      <view class="export-section">
+        <view class="export-label">选择音频规格与格式</view>
+        <view class="export-grid">
+          <view class="format-option {{format === 'mp3' ? 'format-option--on' : ''}}" data-format="mp3" bindtap="chooseFormat">
+            <view class="format-heading"><text>MP3 高品质</text><text class="format-chip">极速传输</text></view><view class="format-detail">192 kbps CBR</view><view class="format-caption">文件轻便，微信分享</view>
+          </view>
+        </view>
+      </view>
+      <view class="export-section">
+        <view class="export-label">选择导出时间范围</view>
+        <view class="clip-selector">
+          <view class="clip-option {{variant === 'short' ? 'clip-option--on' : ''}}" data-variant="short" bindtap="chooseVariant"><view class="clip-dot clip-dot--pink"></view><text>黄金副歌高潮 [{{shortText}}]</text></view>
+          <view class="clip-option {{variant === 'full' ? 'clip-option--on' : ''}}" data-variant="full" bindtap="chooseVariant"><view class="clip-dot"></view><text>完整歌曲 [{{fullText}}]</text></view>
+        </view>
+      </view>
+      <view class="export-summary"><view><text>导出格式：</text><text class="summary-value">MP3 音频</text></view><view><text>文件大小：</text><text class="summary-value">{{sizeText}}</text></view><view><text>版本：</text><text class="summary-mint">{{work.songIndex === 0 ? 'A面' : 'B面'}} · {{variant === 'short' ? '高光片段' : '完整版'}}</text></view></view>
+      <view class="export-actions">
+        <view class="export-primary {{busy || loading ? 'export-disabled' : ''}}" bindtap="download">{{loading ? '正在读取作品…' : busy ? '正在准备音频…' : '保存 MP3 到小程序'}}</view>
+        <view class="export-grid"><view class="export-secondary" bindtap="copyLink">{{copied ? '已复制直链' : '复制下载直链'}}</view><view class="export-secondary" bindtap="sendFile">发至文件助手</view></view>
+      </view>
+      <view wx:if="{{sent}}" class="export-success">已完成微信文件转发。</view>
+      <view wx:if="{{error}}" class="export-error">{{error}}</view>
+    </scroll-view>
+  </view>
+</view>

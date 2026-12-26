@@ -57,7 +57,7 @@ function openDeviceSession() {
  * 不抛异常 —— 页面层直接判 ok，省得满屏 try/catch。
  */
 function request(opts) {
-  const { method = 'GET', path, data, header = {}, timeout = 30000 } = opts || {};
+  const { method = 'GET', path, data, header = {}, timeout = 30000, useSession = true } = opts || {};
   return new Promise((resolve) => {
     wx.request({
       url: url(path),
@@ -66,7 +66,7 @@ function request(opts) {
       // ⚠️ 注意：这里**不能**因为传了 ArrayBuffer 就把 dataType 改成非 json ——
       //    那改的是「响应」怎么解析。上传接口返回的是 JSON，改了就拿不到 audioId。
       data: data === undefined ? {} : data,
-      header: { ...authHeader(), ...header },
+      header: useSession ? { ...authHeader(), ...header } : header,
       timeout,
       dataType: 'json',
       success: (res) => {
@@ -161,6 +161,10 @@ async function authRequest(opts) {
     if (!initial.ok) return initial;
   }
 
+  if (opts.expectedUserId && session.getUserId() !== opts.expectedUserId) {
+    return { ok: false, status: 0, errorCode: 'SESSION_CHANGED', error: '登录账号已变化，请查询上次创作' };
+  }
+
   const first = await request(opts);
   if (first.ok || first.status !== 401) return first;
 
@@ -168,6 +172,9 @@ async function authRequest(opts) {
   session.clearSession();
   const s = await ensureSession();
   if (!s.ok) return s;
+  if (opts.expectedUserId && session.getUserId() !== opts.expectedUserId) {
+    return { ok: false, status: 0, errorCode: 'SESSION_CHANGED', error: '登录账号已变化，请查询上次创作' };
+  }
   return request(opts);
 }
 
@@ -208,7 +215,7 @@ function analyzeAudio({ audioId, mimeType }) {
  * ⚠️ idemKey 必须由调用方在**这一次创作**内保持不变：
  *    连点两下、断网重试都复用同一个键，后端才认得出是同一笔，不会扣两次额度。
  */
-function generate({ audioId, mimeType, knobs, idemKey, analysisTicket }) {
+function generate({ audioId, mimeType, knobs, idemKey, analysisTicket, expectedUserId, refJob }) {
   return authRequest({
     method: 'POST',
     path: '/generate',
@@ -220,21 +227,53 @@ function generate({ audioId, mimeType, knobs, idemKey, analysisTicket }) {
       deviceId: session.getDeviceId(),
       userId: session.getUserId(),
       analysisTicket: analysisTicket || '',
+      // 从好友的歌点「我也哼两句」来的：带上来源歌曲，作者那边能看到「几位朋友也做了一首」
+      refJob: refJob || '',
     },
     timeout: 60000,
+    expectedUserId,
   });
 }
 
-function getTask(jobId, shareToken) {
-  const q = shareToken ? `?shareToken=${encodeURIComponent(shareToken)}` : '';
-  return authRequest({ path: `/task/${encodeURIComponent(jobId)}${q}` });
+function recoverGeneration(idemKey) {
+  return authRequest({ path: '/generate/recovery', header: { 'Idempotency-Key': idemKey } });
+}
+
+function getTask(jobId, shareToken, side) {
+  const path = `/task/${encodeURIComponent(jobId)}`;
+  if (shareToken) {
+    // side 只用于统计好友听的是 A 面还是 B 面
+    const q = Number(side) === 1 ? '?side=1' : '';
+    return request({ path: path + q, useSession: false, header: { 'X-Share-Token': shareToken } });
+  }
+  return authRequest({ path });
+}
+
+/** 作者取这首歌的短码（海报上的「这首歌」小程序码用）。返回 { code, qrPath }。 */
+function createShareCode(jobId, side) {
+  return authRequest({ method: 'POST', path: '/share/code', data: { jobId, side: Number(side) === 1 ? 1 : 0 } });
+}
+
+/** 「歌做好了」订阅消息的模板 ID（服务器没配则为空，客户端就不弹授权）。 */
+function getNotifyConfig() {
+  return request({ path: '/notify/config', useSession: false });
+}
+
+/** 用户同意订阅后，告诉服务器这首歌做好时发一条。 */
+function subscribeSongReady(jobId) {
+  return authRequest({ method: 'POST', path: '/notify/song-ready', data: { jobId } });
+}
+
+/** 好友扫海报码进来：短码换 { jobId, side, shareToken }，不需要登录。 */
+function resolveShareCode(code) {
+  return request({ path: `/share/resolve/${encodeURIComponent(code)}`, useSession: false });
 }
 
 
 /** 真实 9:16 分享视频：服务器 FFmpeg 合成，高光音频 + 多张同步画面，不扣创作次数。 */
-function renderShareVideo(jobId, index, videoFrames, lyricsComposited) {
+function renderShareVideo(jobId, index, videoFrames, lyricsComposited, variant = 'short') {
   const frames = Array.isArray(videoFrames) ? videoFrames : [];
-  const legacyPoster = typeof videoFrames === 'string' ? videoFrames : (frames[0]?.dataUrl || '');
+  const legacyPoster = typeof videoFrames === 'string' ? videoFrames : '';
   return authRequest({
     method: 'POST',
     path: `/video/${encodeURIComponent(jobId)}/${encodeURIComponent(index || 0)}`,
@@ -242,6 +281,7 @@ function renderShareVideo(jobId, index, videoFrames, lyricsComposited) {
       posterDataUrl: String(legacyPoster || ''),
       videoFrames: frames,
       lyricsComposited: Boolean(lyricsComposited),
+      variant,
     },
     timeout: 180000,
   });
@@ -349,11 +389,22 @@ function lyricsSrc(jobId, index, shareToken) {
 }
 
 /** 额度变动明细（账单）：每一笔额度变动可追溯，对齐网页 CreditsPage 的 getLedger */
+/** 网页扫码登录：手机扫码后告诉服务器「已扫码」，再确认 / 拒绝 */
+function webLoginScan(ticket) {
+  return authRequest({ method: 'POST', path: '/weblogin/scan', data: { ticket } });
+}
+
+function webLoginConfirm(ticket, approve) {
+  return authRequest({ method: 'POST', path: '/weblogin/confirm', data: { ticket, approve: approve !== false } });
+}
+
 function getLedger(limit) {
   return authRequest({ path: `/account/entries?limit=${encodeURIComponent(limit || 100)}` });
 }
 
 module.exports = {
+  webLoginScan,
+  webLoginConfirm,
   baseUrl,
   url,
   assetUrl,
@@ -363,7 +414,12 @@ module.exports = {
   uploadAudio,
   analyzeAudio,
   generate,
+  recoverGeneration,
   getTask,
+  createShareCode,
+  resolveShareCode,
+  getNotifyConfig,
+  subscribeSongReady,
   renderShareVideo,
   getAccount,
   getProfile,

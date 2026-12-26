@@ -28,6 +28,19 @@ const SHAPE = `【写作要求】
 - 每段行数：主歌 4 行、副歌 4 行、Bridge 2–3 行、Outro 2 行；
 - 行内以 7–12 字为主，避免长句（长句会被压得很赶，听感变差）。`;
 
+// 「原话入歌」：用户听到自己随口说的那句话被唱成副歌，是整首歌最大的惊喜点。
+const SEED_HOOK = `【原话入歌 —— 最重要】
+- 从种子词句里挑出最有感觉、最上口的一句（可以删掉语气词和重复，但不要换用词），原样作为**副歌第一句**，每次副歌复现都完整出现；
+- 这一句可以略超出单行字数，其余行照常；
+- 歌名优先从这句里取；
+- 如果种子明显只是噪声、无意义音节或识别错误，就不必强行使用，按氛围写。
+
+【场景】
+- 先从种子里读出说话人此刻的场景、对象和情绪（比如堵车、下班路上、想念某人、给朋友打气），主歌围绕这个场景写具体画面和细节，不要空泛抒情。`;
+
+const HUM_HOOK = `【哼唱记忆点】
+- 如果原声是哼唱（啦、嘿、呜之类的音节），把这类音节作为副歌里的记忆点保留一处。`;
+
 /**
  * @param {object} p
  * @param {string[]} [p.avoidTerms] 内容安全命中词 —— 重试时明确告诉模型「这些表述不可出现、也不可换说法暗示」
@@ -40,9 +53,8 @@ export async function expandLyrics({ analysis, style, mood, durationSec = 180, b
 
   const brief = buildLyricBrief({ bpm, style, durationSec });
 
-  const system = [ROLE, RULES, brief.text, SHAPE].join('\n\n');
-
   const seed = analysis?.asrText?.trim();
+  const system = [ROLE, RULES, brief.text, SHAPE, seed ? SEED_HOOK : HUM_HOOK].join('\n\n');
   const userPrompt = [
     `种子词句：${seed ? `"${seed}"` : '（没有人声词句，请依据下面的氛围自由发挥，写一段无具体语义、以意象和语气词为主的歌词）'}`,
     `声音特征：${analysis?.voiceDesc || '无'}`,
