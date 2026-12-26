@@ -1028,6 +1028,15 @@ const SOURCE_LABEL = { douyin: '抖音', xhs: '小红书', channels: '视频号'
  * 歌曲质量（听完率、A/B 喜欢）+ 出歌速度与成功率 + 订阅消息 + 运行时错误 + 「从哪看到我们」。
  * 行为类数据只能从新版小程序上线后开始有。
  */
+const PAY_REASON_LABEL = {
+  cancel: '自己关了付款面板',
+  region: '苹果账号不是大陆地区',
+  version: '微信版本太旧',
+  sign: '签名 / 登录状态不对',
+  network: '网络问题',
+  other: '其他',
+};
+
 export async function quality({ days = 30, toDay, now } = {}, sources) {
   const r = makeRange({ days, toDay, now });
   const S = sources || (await defaultSources());
@@ -1061,8 +1070,32 @@ export async function quality({ days = 30, toDay, now } = {}, sources) {
     .map((x) => ({ key: x.answer, label: SOURCE_LABEL[x.answer] || x.answer, users: x.users }))
     .sort((a, b) => b.users - a.users);
 
+  // 付款卡在哪：客户端失败上报 + 订单库里真实的下单 / 到账
+  const pf = S.analytics.payFailStats ? S.analytics.payFailStats(r) : { opens: 0, openUsers: 0, rows: [], daily: [] };
+  let orders = [];
+  try { orders = (await S.orders()) || []; } catch { orders = []; }
+  const inRange = orders.filter((o) => { const d = cnDayOf(o.createdAt); return d >= r.fromDay && d <= r.toDay; });
+  const paidOrders = inRange.filter((o) => o.credited || o.status === 'credited' || o.status === 'paid');
+  const byReason = {};
+  for (const x of pf.rows) byReason[x.reason] = (byReason[x.reason] || 0) + x.n;
+  const pay = {
+    opens: pf.opens, openUsers: pf.openUsers,
+    ordersCreated: inRange.length, ordersPaid: paidOrders.length,
+    paidFen: paidOrders.reduce((a, o) => a + (Number(o.amountFen) || 0), 0),
+    fails: pf.rows.filter((x) => x.reason !== 'cancel').reduce((a, x) => a + x.n, 0),
+    cancels: byReason.cancel || 0,
+    reasons: Object.entries(byReason).map(([key, n]) => ({ key, label: PAY_REASON_LABEL[key] || key, n })).sort((a, b) => b.n - a.n),
+    codes: pf.rows.slice(0, 15),
+    daily: r.list.map((day) => ({
+      day,
+      fails: (pf.daily.find((x) => x.day === day) || {}).n || 0,
+      paid: paidOrders.filter((o) => cnDayOf(o.paidAt || o.createdAt) === day).length,
+    })),
+  };
+
   return {
     range: r,
+    pay,
     songs: {
       ownerPlays, ownerEnds, ownerEndRate: rate(ownerEnds, ownerPlays),
       friendPlays, friendEnds, friendEndRate: rate(friendEnds, friendPlays),
@@ -1080,6 +1113,7 @@ export async function quality({ days = 30, toDay, now } = {}, sources) {
       endRate: '听完率 = 完整版播放到最后的次数 ÷ 点播放的次数（高潮片段不算）',
       speed: '出歌耗时 = 从提交到两首都做好（含转存和剪高潮）的秒数',
       viral: '带来的新创作者 = 从别人分享的歌进来、7 天内做了自己第一首的人',
+      pay: '点购买 = 点了套餐的次数；付成 = 订单库里已到账的订单；失败原因来自 2.0.1 起的小程序上报',
     },
   };
 }

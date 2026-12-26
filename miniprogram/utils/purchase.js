@@ -2,9 +2,11 @@
  * 购买创作次数 —— 「创作额度」页和首页「次数用完」面板共用同一套支付流程。
  *
  * 流程：确认登录 → 下单（虚拟支付 / JSAPI）→ 拉起支付 → 主动查单并等额度到账。
- * 只负责支付本身，不弹任何界面文案；文案由调用方按场景决定。
+ * 只负责支付本身，不弹任何界面文案；文案由调用方按场景决定（见 failureNotice）。
+ * 每次失败都会上报 pay_fail（阶段 / 原因分类 / 微信错误码），后台据此看清钱卡在哪一步。
  */
 const api = require('./api.js');
+const tracker = require('./track.js');
 
 const PACKAGES = [
   {
@@ -68,10 +70,86 @@ function freshWxLoginCode() {
   });
 }
 
+/**
+ * 把微信支付失败归成几类，后台据此统计；原始 errCode 原样带上，方便对照微信文档。
+ * cancel 用户自己关了面板 · region 苹果账号非大陆地区 · version 微信太旧
+ * sign 签名或登录态不匹配 · network 网络 · other 其余
+ */
+function classifyPayError(msg, code) {
+  const m = String(msg || '');
+  if (/cancel/i.test(m) || code === -2) return 'cancel';
+  if (/大陆|地区|region/i.test(m)) return 'region';
+  if (/not support|不支持|版本|version/i.test(m)) return 'version';
+  if (/sign|签名|session|登录/i.test(m)) return 'sign';
+  if (/network|timeout|网络|超时/i.test(m)) return 'network';
+  return 'other';
+}
+
+function payFailure(err) {
+  const msg = String((err && err.errMsg) || '');
+  const code = Number(err && err.errCode);
+  const reason = classifyPayError(msg, code);
+  return {
+    ok: false,
+    cancelled: reason === 'cancel',
+    reason,
+    code: Number.isFinite(code) ? String(code) : '',
+    message: msg || '支付面板未能打开',
+  };
+}
+
+function osName() {
+  try {
+    const si = wx.getSystemInfoSync();
+    const p = String(si.platform || '').toLowerCase();
+    if (p === 'ios' || p === 'android' || p === 'devtools') return p;
+    return /ios/i.test(si.system || '') ? 'ios' : 'other';
+  } catch (e) {
+    return 'other';
+  }
+}
+
+function reportFailure(r, paymentMode) {
+  try {
+    tracker.track('pay_fail', {
+      phase: r.phase || 'pay',
+      reason: r.reason || 'other',
+      code: String(r.code || '').slice(0, 16),
+      mode: paymentMode,
+      os: osName(),
+    });
+  } catch (e) { /* 上报失败不影响支付提示 */ }
+}
+
+/**
+ * 支付失败后给用户看什么：一句大白话，不出现英文报错和错误码。
+ * 苹果账号地区问题微信已经自己弹过提示，这里只补一句怎么办，用轻提示不再叠一个弹窗。
+ * @returns {null | {toast?:string, title?:string, content?:string}}
+ */
+function failureNotice(r) {
+  if (!r || r.ok || r.cancelled) return null;
+  if (r.reason === 'region') return { toast: '可换安卓手机或大陆账号的 iPhone 购买' };
+  if (r.reason === 'version') return { title: '微信版本太旧', content: '请把微信升级到最新版本后再购买。' };
+  if (r.reason === 'network') return { title: '网络不太好', content: '请检查网络后再点一次购买。' };
+  if (r.phase === 'order') {
+    const m = String(r.message || '');
+    const readable = /[一-龥]/.test(m) && !/[A-Za-z]{6,}/.test(m) ? m : '下单没有成功';
+    return { title: '暂时无法下单', content: `${readable}。请稍后再试一次。` };
+  }
+  return { title: '支付没能打开', content: '请稍后再点一次购买；还不行的话，退出小程序重新进入，或换一部手机购买。' };
+}
+
+function showFailure(r) {
+  const n = failureNotice(r);
+  if (!n) return;
+  if (n.toast) wx.showToast({ title: n.toast, icon: 'none', duration: 3500 });
+  else wx.showModal({ title: n.title, content: n.content, showCancel: false });
+}
+
 function requestVirtualPayment(pay) {
   return new Promise((resolve) => {
     if (typeof wx.requestVirtualPayment !== 'function') {
-      resolve({ ok: false, message: '当前微信版本不支持虚拟支付，请升级微信后重试' });
+      resolve({ ok: false, reason: 'version', code: 'no_api', message: '当前微信版本不支持虚拟支付，请升级微信后重试' });
       return;
     }
     wx.requestVirtualPayment({
@@ -80,14 +158,7 @@ function requestVirtualPayment(pay) {
       signature: String(pay.signature || ''),
       mode: 'short_series_goods',
       success: () => resolve({ ok: true }),
-      fail: (err) => {
-        const msg = String((err && err.errMsg) || '');
-        resolve({
-          ok: false,
-          cancelled: msg.indexOf('cancel') >= 0,
-          message: msg || `虚拟支付面板未能打开（${Number(err && err.errCode) || 0}）`,
-        });
-      },
+      fail: (err) => resolve(payFailure(err)),
     });
   });
 }
@@ -95,7 +166,7 @@ function requestVirtualPayment(pay) {
 function requestJsapiPayment(pay) {
   return new Promise((resolve) => {
     if (!wx.canIUse || !wx.canIUse('requestPayment')) {
-      resolve({ ok: false, message: '当前微信版本不支持小程序支付，请升级微信后重试' });
+      resolve({ ok: false, reason: 'version', code: 'no_api', message: '当前微信版本不支持小程序支付，请升级微信后重试' });
       return;
     }
     wx.requestPayment({
@@ -105,14 +176,7 @@ function requestJsapiPayment(pay) {
       signType: pay.signType || 'RSA',
       paySign: pay.paySign,
       success: () => resolve({ ok: true }),
-      fail: (err) => {
-        const msg = String((err && err.errMsg) || '');
-        resolve({
-          ok: false,
-          cancelled: msg.indexOf('cancel') >= 0,
-          message: msg || '微信支付面板未能打开',
-        });
-      },
+      fail: (err) => resolve(payFailure(err)),
     });
   });
 }
@@ -151,13 +215,28 @@ async function waitForCredit(before, outTradeNo, attempts, paymentMode) {
 async function buy(sku, opts = {}) {
   const pkg = PACKAGES.find((x) => x.sku === sku);
   if (!pkg) return { ok: false, message: '套餐不存在' };
-  const stage = typeof opts.onStage === 'function' ? opts.onStage : () => {};
   const paymentMode = opts.paymentMode === 'virtual' ? 'virtual' : 'jsapi';
+  let r;
+  try {
+    r = await buyOnce(pkg, paymentMode, opts);
+  } catch (err) {
+    const m = String((err && err.message) || err || '');
+    r = { ok: false, phase: 'order', reason: classifyPayError(m), code: 'throw', message: m || '支付失败', pkg };
+  }
+  if (!r.ok) reportFailure(r, paymentMode);
+  return r;
+}
+
+async function buyOnce(pkg, paymentMode, opts) {
+  const sku = pkg.sku;
+  const stage = typeof opts.onStage === 'function' ? opts.onStage : () => {};
   const before = Number(opts.before) || 0;
 
   stage('ordering');
   const session = await api.ensureSession();
-  if (!session.ok) return { ok: false, phase: 'order', message: session.error || '微信登录失败', pkg };
+  if (!session.ok) {
+    return { ok: false, phase: 'order', reason: 'sign', code: 'session', message: session.error || '微信登录失败', pkg };
+  }
 
   let order;
   if (paymentMode === 'virtual') {
@@ -167,13 +246,23 @@ async function buy(sku, opts = {}) {
     order = await api.createWxpayOrder(sku);
   }
   if (!order.ok || !order.data || !order.data.payParams) {
-    return { ok: false, phase: 'order', message: order.error || '创建支付订单失败', pkg };
+    const status = Number(order && order.status) || 0;
+    return {
+      ok: false,
+      phase: 'order',
+      reason: status === 0 ? 'network' : 'other',
+      code: String((order && order.errorCode) || status || ''),
+      message: order.error || '创建支付订单失败',
+      pkg,
+    };
   }
 
   stage('paying');
   const pay = order.data.payParams;
   const paid = paymentMode === 'virtual' ? await requestVirtualPayment(pay) : await requestJsapiPayment(pay);
-  if (!paid.ok) return { ok: false, phase: 'pay', cancelled: !!paid.cancelled, message: paid.message, pkg };
+  if (!paid.ok) {
+    return { ok: false, phase: 'pay', cancelled: !!paid.cancelled, reason: paid.reason, code: paid.code, message: paid.message, pkg };
+  }
 
   stage('crediting');
   // 支付成功后主动向微信查单；查到 SUCCESS 时服务端立即幂等入账，不只等异步回调。
@@ -182,4 +271,4 @@ async function buy(sku, opts = {}) {
   return { ok: true, credited: result.credited, remaining: result.remaining, totalGenerated: result.totalGenerated, outTradeNo, pkg };
 }
 
-module.exports = { PACKAGES, isIOS, loadPayStatus, buy, waitForCredit };
+module.exports = { PACKAGES, isIOS, loadPayStatus, buy, waitForCredit, failureNotice, showFailure, classifyPayError };

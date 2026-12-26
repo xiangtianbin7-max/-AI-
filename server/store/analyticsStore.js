@@ -36,6 +36,8 @@ export const EVENTS = {
   mv_start: ['photos'],
   download: ['format', 'variant'],
   pay_open: ['sku'],
+  // 付款失败：阶段 / 原因分类 / 微信原始错误码 / 支付方式 / 手机系统。不含订单号和用户信息
+  pay_fail: ['phase', 'reason', 'code', 'mode', 'os'],
   profile_set: ['field'],
   survey_answer: ['q', 'a'],
   web_login: ['step'],
@@ -619,4 +621,32 @@ export function viralStats({ fromDay, toDay }, opts = {}) {
     .map((r) => [String(r.ref), Number(r.n)]));
   for (const s of topSongs) s.made = madeBy.get(s.jobId) || 0;
   return { sharers, shares, shareViews, sharedSongs, refCreators, daily, topSongs };
+}
+
+/**
+ * 付款卡在哪：点了购买的人数 / 失败按原因、错误码、系统分组 / 每天失败数。
+ * 只来自客户端 pay_open、pay_fail 事件；真正付成的笔数由订单库给出（见 reports.quality）。
+ */
+export function payFailStats({ fromDay, toDay }, opts = {}) {
+  const d = db(opts);
+  const opens = d
+    .prepare(`SELECT COUNT(*) n, COUNT(DISTINCT uid) users FROM events WHERE day>=? AND day<=? AND event='pay_open'`)
+    .get(fromDay, toDay);
+  const rows = d
+    .prepare(`SELECT json_extract(props,'$.phase') phase, json_extract(props,'$.reason') reason,
+                     json_extract(props,'$.code') code, json_extract(props,'$.os') os,
+                     COUNT(*) n, COUNT(DISTINCT uid) users
+              FROM events WHERE day>=? AND day<=? AND event='pay_fail'
+              GROUP BY phase, reason, code, os ORDER BY n DESC`)
+    .all(fromDay, toDay)
+    .map((r) => ({
+      phase: String(r.phase || ''), reason: String(r.reason || 'other'), code: String(r.code || ''),
+      os: String(r.os || ''), n: Number(r.n), users: Number(r.users),
+    }));
+  const daily = d
+    .prepare(`SELECT day, COUNT(*) n FROM events WHERE day>=? AND day<=? AND event='pay_fail'
+              AND COALESCE(json_extract(props,'$.reason'),'') <> 'cancel' GROUP BY day`)
+    .all(fromDay, toDay)
+    .map((r) => ({ day: String(r.day), n: Number(r.n) }));
+  return { opens: Number(opens?.n || 0), openUsers: Number(opens?.users || 0), rows, daily };
 }

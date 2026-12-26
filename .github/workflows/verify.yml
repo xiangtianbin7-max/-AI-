@@ -111,6 +111,9 @@ jobs:
       - name: Song tags, song-ready notice, quality and sharing reports
         run: node tools/test-quality-notify.mjs
 
+      - name: Payment failure reasons and stable access token
+        run: node tools/test-purchase-errors.mjs
+
       - name: Generation knob whitelist
         run: node tools/test-generation-knobs.mjs
 

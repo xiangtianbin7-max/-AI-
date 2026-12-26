@@ -698,13 +698,7 @@ Page({
       });
       wx.hideLoading();
       if (!r.ok) {
-        if (!r.cancelled) {
-          wx.showModal({
-            title: r.phase === 'pay' ? '支付未能发起' : '暂时无法支付',
-            content: String(r.message || '支付失败'),
-            showCancel: false,
-          });
-        }
+        purchase.showFailure(r);
         return;
       }
       this.setData({ buySheet: false });
