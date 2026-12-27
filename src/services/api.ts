@@ -213,6 +213,8 @@ export function authHeaders(init: Record<string, string> = {}): Record<string, s
 export async function ensureSession(): Promise<string> {
   const existing = getSessionToken();
   if (existing) return existing;
+  // 正式网页不再新建匿名账号：要创作 / 购买先扫码登录（见 webLogin.ts）。只有本地开发仍用 deviceId 换票。
+  if (!import.meta.env.DEV) return '';
   try {
     const t = withTimeout(8000);
     const res = await fetch(`${apiBase()}${API_VERSION_PREFIX}/session`, {
@@ -916,6 +918,34 @@ export async function createWxpayH5Order(params: {
       throw new Error(`H5 下单失败 HTTP ${res.status}${text ? ` - ${text.slice(0, 160)}` : ''}`);
     }
     return (await res.json()) as WxpayH5OrderResult;
+  } finally {
+    t.done();
+  }
+}
+
+/** Native 扫码支付下单 —— 电脑网页显示二维码，手机微信扫一扫付款 */
+export interface WxpayNativeOrderResult {
+  outTradeNo: string;
+  credits: number;
+  amountFen: number;
+  codeUrl: string;
+}
+
+/** 返回 null 表示商户还不能用扫码支付（或下单失败），调用方改为引导去小程序购买；status 401 表示需要先扫码登录 */
+export async function createWxpayNativeOrder(params: { sku: string }): Promise<{ ok: true; order: WxpayNativeOrderResult } | { ok: false; status: number; error: string }> {
+  const t = withTimeout(15000);
+  try {
+    const res = await fetch(`${apiBase()}${API_VERSION_PREFIX}/wxpay/nativeorder`, {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(params),
+      signal: t.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.codeUrl) return { ok: false, status: res.status, error: String(data.error || `HTTP ${res.status}`) };
+    return { ok: true, order: data as WxpayNativeOrderResult };
+  } catch (e) {
+    return { ok: false, status: 0, error: e instanceof Error ? e.message : String(e) };
   } finally {
     t.done();
   }

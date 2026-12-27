@@ -273,7 +273,7 @@ export async function overview({ days = 30, toDay, now } = {}, sources) {
   const stalePending = ctx.orders.filter((o) => o.status === 'pending' && Date.now() - Date.parse(o.createdAt) > 30 * 60000);
   if (stalePending.length) alerts.push({ level: 'warning', text: `${stalePending.length} 笔订单下单超过 30 分钟仍未支付，可在「订单财务」一键关闭` });
   if (platforms.web > platforms.mp * 3 && platforms.web > 100) {
-    alerts.push({ level: 'warning', text: `网页匿名账号 ${platforms.web} 个，远多于小程序用户：网页每次清缓存都会新建账号，「用户总数」被放大，看真实人数请以小程序用户和活跃用户为准` });
+    alerts.push({ level: 'info', text: `旧的网页匿名账号 ${platforms.web} 个（2026-12-27 前打开网页就会新建，多数是搜索引擎、链接安全扫描和只看一眼的访客，合计只做过 1 首歌，没有费用风险）。现在网页要扫码登录才能创作，不再新建；看真实人数请以小程序用户和活跃用户为准` });
   }
   if (!ctx.trackingStart) alerts.push({ level: 'info', text: '行为采集还没有收到第一条数据：上线新版小程序与网页后，来源、停留、首页互动、分享等指标才会开始累计' });
 

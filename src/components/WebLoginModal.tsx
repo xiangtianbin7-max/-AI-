@@ -11,6 +11,8 @@ interface Props {
   onClose: () => void;
   /** 登录成功：调用方负责同步作品和额度 */
   onLinked: () => void | Promise<void>;
+  /** 为什么弹出来：generate = 点了生成，buy = 点了购买；不传就是用户自己点的登录 */
+  reason?: string;
 }
 
 const COPY: Record<WebLoginStatus | 'loading', { title: string; body: string }> = {
@@ -23,7 +25,7 @@ const COPY: Record<WebLoginStatus | 'loading', { title: string; body: string }> 
   error: { title: '登录码暂时生成不了', body: '请稍后再试；也可以先在手机上用小程序创作' },
 };
 
-export const WebLoginModal: React.FC<Props> = ({ open, onClose, onLinked }) => {
+export const WebLoginModal: React.FC<Props> = ({ open, onClose, onLinked, reason }) => {
   const [ticket, setTicket] = useState<WebLoginTicket | null>(null);
   const [status, setStatus] = useState<WebLoginStatus | 'loading'>('loading');
   const [imgFailed, setImgFailed] = useState(false);
@@ -78,8 +80,8 @@ export const WebLoginModal: React.FC<Props> = ({ open, onClose, onLinked }) => {
       <div className="w-full max-w-sm rounded-2xl bg-[#181B1E] border border-[#2E3339] p-6 text-[#ECEFF1]" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between">
           <div>
-            <h3 id="web-login-title" className="text-[15px] font-semibold">和手机账号联通</h3>
-            <p className="text-[12px] text-[#8C939E] mt-1">联通后，手机上做的歌在这里也能听、能下载，额度也通用</p>
+            <h3 id="web-login-title" className="text-[15px] font-semibold">{reason === 'generate' ? '扫码登录后就能生成' : reason === 'buy' ? '扫码登录后再购买' : '和手机账号联通'}</h3>
+            <p className="text-[12px] text-[#8C939E] mt-1">{reason === 'buy' ? '次数记在你的微信账号上，网页和小程序通用，清缓存也不会丢' : reason === 'generate' ? '用手机微信扫一扫，和小程序是同一个账号：次数、作品都通用' : '联通后，手机上做的歌在这里也能听、能下载，额度也通用'}</p>
           </div>
           <button onClick={onClose} className="p-1 rounded-md text-[#8C939E] hover:text-white cursor-pointer" aria-label="关闭"><X className="w-4 h-4" /></button>
         </div>

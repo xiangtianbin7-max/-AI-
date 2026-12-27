@@ -406,7 +406,11 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     appStore.setCurrentUpload(uploadRecord);
     setMachineState('audition_ready');
 
-    if (result.isFallback) {
+    if (!result.isFallback && appStore.isWebGuest()) {
+      // 访客：不上传、不调用付费的声音分析，先给随机灵感；扫码登录后点生成即可
+      triggerAiKnobRandomize(finalSec, '自录声音', null, 'random');
+      triggerKnobHint('录好了。点「生成」，用手机微信扫码登录后就能成歌');
+    } else if (result.isFallback) {
       triggerAiKnobRandomize(finalSec, '兜底声音', null, 'random');
       triggerKnobHint('未检测到有效麦克风录音；本次仅作为演示灵感，不冒充真实声学分析');
     } else {
@@ -433,7 +437,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
         });
     }
 
-    if (auto && !result.isFallback) {
+    if (auto && !result.isFallback && !appStore.isWebGuest()) {
       triggerKnobHint(`已录到 ${MAX_RECORD_SEC} 秒上限，正在分析声音`);
     }
   };
@@ -509,7 +513,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     });
     if (!result.success) {
       setMachineState('audition_ready');
-      triggerKnobHint(result.error === 'INSUFFICIENT_CREDITS' ? '创作次数不足' : '当前已有创作任务，请稍后');
+      triggerKnobHint(result.error === 'LOGIN_REQUIRED' ? '扫码登录后就能生成，录好的声音还在' : result.error === 'INSUFFICIENT_CREDITS' ? '创作次数不足' : '当前已有创作任务，请稍后');
     }
   };
 
@@ -717,7 +721,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
             <span className="tracking-wider">AI MUSIC WORKSTATION</span>
           </div>
           <span className="text-[10px] text-[#C2C6CC] font-mono font-medium drop-shadow-xs">
-            {isTrialAvailable ? '首次免费' : `余量:${remainingCount}首`}
+            {appStore.isWebGuest() ? '扫码登录后创作' : isTrialAvailable ? '首次免费' : `余量:${remainingCount}首`}
           </span>
         </div>
 

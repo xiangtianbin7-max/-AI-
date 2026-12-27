@@ -38,7 +38,7 @@ import { WorkstationHardware } from './WorkstationHardware';
 import { AudioExportModal } from './AudioExportModal';
 import { ProOptionsPanel } from './ProOptionsPanel';
 import { WebLoginModal } from './WebLoginModal';
-import { isLinkedToPhone, logoutWeb } from '../services/webLogin';
+import { isLinkedToPhone, logoutWeb, NEED_LOGIN_EVENT } from '../services/webLogin';
 import { pageEnter, pageLeave, webVisit, track } from '../services/track';
 
 interface WebFrontendStudioProps {
@@ -64,10 +64,22 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
   const [showExport, setShowExport] = useState(false);
   const [codeFailed, setCodeFailed] = useState(false);
   const [showLogin, setShowLogin] = useState(false);
+  const [loginReason, setLoginReason] = useState('');
   const [linked, setLinked] = useState(() => isLinkedToPhone());
 
   // 行为采集：记一次来源，并按标签页记停留时长
   useEffect(() => { webVisit(); }, []);
+  // 访客点了生成 / 购买：打开扫码登录框
+  useEffect(() => {
+    const onNeed = (e: Event) => {
+      const reason = String((e as CustomEvent).detail?.reason || '');
+      setLoginReason(reason);
+      setShowLogin(true);
+      track('web_login', { step: `need_${reason || 'other'}` });
+    };
+    window.addEventListener(NEED_LOGIN_EVENT, onNeed);
+    return () => window.removeEventListener(NEED_LOGIN_EVENT, onNeed);
+  }, []);
   useEffect(() => {
     const page = `web_${activeNav}`;
     pageEnter(page);
@@ -78,7 +90,8 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
     setLinked(true);
     await appStore.syncWorksFromServer().catch(() => undefined);
     await appStore.refreshCredits().catch(() => null);
-    setActiveNav('gallery');
+    // 为了生成 / 购买才登录的：留在当前页，录好的声音还在，接着点生成或购买就行
+    if (!loginReason) setActiveNav('gallery');
   };
 
   useEffect(() => {
@@ -190,8 +203,8 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
 
         {/* Right Corner: Quota Status, WeChat QR & Admin Entrance */}
         <div className="flex items-center gap-3">
-          {/* Generation Quota Badge */}
-          <div
+          {/* Generation Quota Badge：只给扫码登录过的人看（访客没有次数，网页不送免费次数） */}
+          {linked && <div
             onClick={() => onOpenPayModal?.('credits_7_tier1')}
             className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#202428] border border-[#32383F] text-xs cursor-pointer hover:border-[#00FF88]/50 transition-colors"
             title="点击查看创作额度"
@@ -201,7 +214,7 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
             <span className="font-mono font-bold text-[#00FF66]">
               {`${remainingCount} 次`}
             </span>
-          </div>
+          </div>}
 
           {/* 扫码登录：和手机账号联通（作品、额度通用） */}
           {linked ? (
@@ -216,7 +229,7 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
             </div>
           ) : (
             <button
-              onClick={() => { setShowLogin(true); track('web_login', { step: 'open' }); }}
+              onClick={() => { setLoginReason(''); setShowLogin(true); track('web_login', { step: 'open' }); }}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#16181B] text-xs font-semibold hover:bg-[#E6E7E8] transition-colors cursor-pointer"
             >
               <Laptop className="w-3.5 h-3.5" />
@@ -558,7 +571,7 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
         </div>
       )}
       <AudioExportModal isOpen={showExport} work={currentWork} onClose={() => setShowExport(false)} />
-      <WebLoginModal open={showLogin} onClose={() => setShowLogin(false)} onLinked={handleLinked} />
+      <WebLoginModal open={showLogin} reason={loginReason} onClose={() => setShowLogin(false)} onLinked={handleLinked} />
     </div>
   );
 };

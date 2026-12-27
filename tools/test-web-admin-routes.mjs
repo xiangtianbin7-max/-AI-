@@ -39,16 +39,17 @@ try {
   assert.equal((await request('/api/v1/account/credit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"sku":"credits_7_tier1"}' })).status, 404);
   const session = (body) => request('/api/v1/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   assert.equal((await session({ deviceId: 'guess-existing-user' })).status, 401);
-  const first = await (await session({ channel: 'web' })).json();
-  const second = await (await session({ channel: 'web', deviceId: first.userId })).json();
-  assert.notEqual(first.userId, second.userId);
-  for (const value of [first, second]) {
-    assert.ok(value.token);
-    const account = await (await request('/api/v1/account', { headers: { Authorization: `Bearer ${value.token}` } })).json();
-    assert.equal(account.remaining, 0);
-  }
+  // 网页不再新建匿名账号：要创作 / 购买先扫码登录
+  const web = await session({ channel: 'web' });
+  assert.equal(web.status, 401);
+  assert.equal((await web.json()).errorCode, 'WEB_LOGIN_REQUIRED');
+  assert.equal((await session({ channel: 'web', deviceId: 'web_guess' })).status, 401);
+  // 付费的声音预分析：没有登录凭据直接拒绝
+  assert.equal((await request('/api/v1/audio/analyze', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"audioId":"x"}' })).status, 401);
+  // 扫码支付：商户没配置时如实 503，不假装能收钱
+  assert.equal((await request('/api/v1/wxpay/nativeorder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"sku":"credits_7_tier1"}' })).status, 503);
   assert.equal((await request('/api/v1/miniprogram/code')).status, 503);
-  console.log('PASS web/admin API: authenticated admin, blocked query tokens and internal credit, isolated web accounts with no trial, safe code failure');
+  console.log('PASS web/admin API: authenticated admin, blocked query tokens and internal credit, no anonymous web accounts, paid analysis needs login, QR pay honest when unconfigured, safe code failure');
 } finally {
   const stopped = once(child, 'exit');
   child.kill('SIGTERM');
