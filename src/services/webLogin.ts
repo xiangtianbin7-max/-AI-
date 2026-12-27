@@ -33,6 +33,23 @@ export async function pollWebLogin(t: WebLoginTicket): Promise<{ status: WebLogi
   return { status: res.ok ? 'pending' : 'error' };
 }
 
+/** 请网页打开扫码登录框（创作 / 购买前没登录时调用）。WebFrontendStudio 监听这个事件。 */
+export const NEED_LOGIN_EVENT = 'hum2:need-login';
+export function requestWebLogin(reason: string) {
+  try { window.dispatchEvent(new CustomEvent(NEED_LOGIN_EVENT, { detail: { reason } })); } catch { /* ignore */ }
+}
+
+/**
+ * 网页启动时调用：旧版网页给每个浏览器发过匿名令牌（没有次数、清缓存就丢）。
+ * 没扫码联通过的旧令牌直接丢掉，回到访客状态；本地开发不处理。
+ */
+export function dropAnonymousWebToken(): void {
+  if (import.meta.env.DEV) return;
+  try {
+    if (getSessionToken() && !localStorage.getItem(LINKED_KEY)) setSessionToken('');
+  } catch { /* ignore */ }
+}
+
 /** 这个浏览器是否已经通过扫码和手机账号联通 */
 export function isLinkedToPhone(): boolean {
   try { return Boolean(localStorage.getItem(LINKED_KEY)) && Boolean(getSessionToken()); } catch { return false; }

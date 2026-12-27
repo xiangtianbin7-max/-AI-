@@ -106,6 +106,7 @@ import { getAccount, reserveGeneration, creditPaid } from './server/account/ledg
 import {
   createJsapiOrder,
   createH5Order,
+  createNativeOrder,
   handleNotify,
   isConfigured as isWxpayConfigured,
   getConfig as getWxpayConfig,
@@ -796,17 +797,11 @@ app.post('/api/v1/session', cheapGuard('session'), async (req, res) => {
       userId = typeof bound === 'string' ? bound.trim() : String(bound?.userId || '').trim();
     }
 
-    // 网页正式环境：允许服务端生成匿名账号，但绝不接受客户端指定 userId。
-    // 这是一个“新匿名用户”入口，不是 deviceId 恢复入口，因此不存在猜到别人的 deviceId 就接管账号的问题。
-    // 清缓存/丢失 token 后会成为新的匿名账号；跨设备恢复留给后续微信扫码/账号绑定。
+    // 网页不再新建匿名账号（2026-12-27）：匿名账号没有次数、清缓存就丢，
+    // 还会被搜索引擎和链接安全扫描反复创建。网页要创作或购买，先用手机微信扫码登录，
+    // 和小程序是同一个账号（作品、次数、订单都一样）。
     if (!userId && ch === 'web') {
-      const anonKey = `web_${randomUUID()}`;
-      const fresh = await resolveUserId(anonKey);
-      if (!fresh.ok) return res.status(500).json({ error: fresh.error || '匿名账号创建失败' });
-      userId = fresh.userId;
-      // Anonymous web sessions do not prove a unique person. Do not grant a
-      // new free generation each time the browser token is discarded.
-      getAccount(userId, { trialGrant: 0 });
+      return res.status(401).json({ error: '请用手机微信扫码登录后再创作', errorCode: 'WEB_LOGIN_REQUIRED' });
     }
 
     // 开发/兼容期才允许 deviceId 匿名签票。required 生产模式默认必须来自真实微信 code。
@@ -906,6 +901,15 @@ app.post('/api/v1/audio/analyze', async (req, res) => {
       const did = String(deviceId || userId || '').trim();
       const resolved = await resolveUserId(did);
       ownerId = resolved.ok ? resolved.userId : String(userId || deviceId || 'anonymous');
+    }
+
+    // 声音预分析每次都真实调用一次付费模型：只给还有创作次数的人用，并限制每人每天次数。
+    // 没次数的账号（例如没登录过微信的访客）直接跳过，前端会退回「随机灵感」，不影响体验。
+    if (!(Number(getAccount(ownerId)?.remaining) > 0)) {
+      return res.status(402).json({ error: '还没有创作次数，先跳过声音预分析', errorCode: 'NO_CREDITS_FOR_ANALYZE' });
+    }
+    if (!takeAnalyzeQuota(ownerId)) {
+      return res.status(429).json({ error: '今天的声音预分析次数用完了，仍可直接生成', errorCode: 'ANALYZE_DAILY_LIMIT' });
     }
 
     let buffer;
@@ -1264,12 +1268,54 @@ app.post('/api/v1/wxpay/h5order', async (req, res) => {
   }
 });
 
+/** 网页扫码支付付成后，把主订单表里那一笔标成已付、已到账（额度已由 wxpay.js 入账，这里只记账，幂等）。 */
+async function mirrorWxpayPaid(outTradeNo) {
+  if (!String(outTradeNo).startsWith('wxn_')) return;
+  try {
+    const order = await getOrder(outTradeNo);
+    if (!order || order.credited) return;
+    await markPaid(outTradeNo, { amountFen: order.amountFen });
+    await markCredited(outTradeNo);
+  } catch (e) {
+    logError('[wxpay] 主订单表同步失败', e);
+  }
+}
+
+// 微信支付 · Native 扫码下单 —— 电脑网页显示二维码，手机微信扫一扫付款。
+// 只给扫码登录过的账号（绑定了微信）下单，额度和小程序同一个账号；没开通 Native 时返回 503，前端改为去小程序购买。
+app.post('/api/v1/wxpay/nativeorder', async (req, res) => {
+  try {
+    if (!isWxpayConfigured()) {
+      return res.status(503).json({ error: '微信支付尚未配置', errorCode: 'WXPAY_NOT_CONFIGURED' });
+    }
+    const ident = resolveRequestIdentity(req);
+    if (ident.via !== 'token' || !ident.userId) {
+      return res.status(401).json({ error: '请先用手机微信扫码登录', errorCode: 'WEB_LOGIN_REQUIRED' });
+    }
+    const user = await getUser(ident.userId);
+    if (!String(user?.identities?.openid || '').trim()) {
+      return res.status(401).json({ error: '请先用手机微信扫码登录，次数才能和小程序同步', errorCode: 'WEB_LOGIN_REQUIRED' });
+    }
+    const sku = String(req.body?.sku || '');
+    if (!sku) return res.status(400).json({ error: '缺少 sku', errorCode: 'BAD_REQUEST' });
+    const order = await createNativeOrder({ deviceId: ident.userId, sku });
+    // 同步记一笔到主订单表，后台「订单财务 / 营收」才看得到网页扫码支付
+    await createOrder({ outTradeNo: order.outTradeNo, userId: ident.userId, sku, amountFen: order.amountFen, credits: order.credits, channel: 'wx_native' })
+      .catch((e) => logError('[wxpay/nativeorder] 主订单表记录失败', e));
+    res.status(201).json(order);
+  } catch (e) {
+    logError('[wxpay/nativeorder]', e);
+    res.status(503).json({ error: '扫码支付暂时不可用，请到小程序里购买', errorCode: 'WXPAY_NATIVE_UNAVAILABLE' });
+  }
+});
+
 // 微信支付 · 主动查单（前端回跳后轮询兜底，防止回调丢失）
 app.get('/api/v1/wxpay/query/:outTradeNo', async (req, res) => {
   try {
     const owner = await userIdOf(req, res);
     if (!owner) return;
     const result = await settleOrderByQuery(String(req.params.outTradeNo || ''), owner);
+    if (result.ok && result.paid) await mirrorWxpayPaid(String(req.params.outTradeNo || ''));
     if (!result.ok) {
       const status = result.errorCode === 'FORBIDDEN' ? 403 : result.errorCode === 'ORDER_NOT_FOUND' ? 404 : 409;
       return res.status(status).json(result);
@@ -1287,6 +1333,7 @@ app.post('/api/v1/wxpay/notify', async (req, res) => {
   try {
     const raw = req.rawBody ? req.rawBody.toString('utf8') : '';
     const result = await handleNotify(req.headers, raw);
+    if (result.code === 'OK' && result.outTradeNo) await mirrorWxpayPaid(result.outTradeNo);
     if (result.code === 'OK') {
       res.status(200).json({ code: 'SUCCESS', message: result.reason });
     } else {
@@ -1757,6 +1804,19 @@ app.post('/api/v1/video/:jobId/:index', async (req, res) => {
  * 轻量接口的限流中间件（guardCheap 是判定函数，包一层变成 express 中间件）。
  * 作品接口免费但可被刷，不设闸会被拿来当免费网盘。
  */
+/** 声音预分析每人每天上限（内存计数，按北京时间日期重置；重启清零可以接受）。 */
+const analyzeQuota = new Map();
+function takeAnalyzeQuota(userId) {
+  const limit = Number(process.env.RISK_AUDIO_ANALYZE_PER_USER_DAY) || 30;
+  const day = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10);
+  const key = `${day}:${userId}`;
+  const n = analyzeQuota.get(key) || 0;
+  if (n >= limit) return false;
+  if (analyzeQuota.size > 20000) analyzeQuota.clear();
+  analyzeQuota.set(key, n + 1);
+  return true;
+}
+
 function cheapGuard(rule) {
   return (req, res, next) => {
     const g = guardCheap(clientIp(req), { rule });

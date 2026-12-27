@@ -372,6 +372,45 @@ export async function createH5Order({ deviceId, sku, clientIp }) {
   };
 }
 
+/**
+ * Native 扫码支付：电脑网页显示二维码，用户用手机微信扫一扫付款。
+ * 入账走同一个回调 handleNotify + 主动查单 settleOrderByQuery，和 JSAPI / H5 共用订单表。
+ * 商户平台需开通「Native 支付」产品；没开通时微信返回 NO_AUTH 等错误，由调用方降级到小程序购买。
+ * @returns {{ outTradeNo: string, credits: number, amountFen: number, codeUrl: string }}
+ */
+export async function createNativeOrder({ deviceId, sku }) {
+  const credits = PACK_CREDITS[sku];
+  const amountFen = PACK_AMOUNT_FEN[sku];
+  if (!credits) throw new Error('未知套餐 SKU');
+
+  const outTradeNo = `wxn_${Date.now()}_${randomBytes(6).toString('hex')}`;
+  const body = JSON.stringify({
+    appid: CFG.appid,
+    mchid: CFG.mchid,
+    description: `「哼两句成歌」创作额度 ${credits} 次`,
+    out_trade_no: outTradeNo,
+    notify_url: CFG.notifyUrl,
+    // 二维码 30 分钟内有效，过期后微信自动关单
+    time_expire: new Date(Date.now() + 30 * 60 * 1000).toISOString().slice(0, 19) + '+00:00',
+    amount: { total: amountFen, currency: 'CNY' },
+  });
+
+  const resp = await merchantRequest('POST', '/v3/pay/transactions/native', body);
+  if (!resp || !resp.code_url) throw new Error('微信没有返回支付二维码');
+  saveOrder({
+    outTradeNo,
+    deviceId,
+    sku,
+    credits,
+    amountFen,
+    status: 'created',
+    transactionId: '',
+    createdAt: new Date().toISOString(),
+    paidAt: null,
+  });
+  return { outTradeNo, credits, amountFen, codeUrl: resp.code_url };
+}
+
 // ---------------------------------------------------------------
 // 回调通知 —— 微信支付服务器 POST /api/wxpay/notify 时走这里
 // ---------------------------------------------------------------
@@ -450,7 +489,7 @@ export async function handleNotify(headers, rawBody) {
   order.paidAt = new Date().toISOString();
   saveOrder(order);
 
-  return { code: 'OK', reason: '入账成功', deviceId: order.deviceId, credits: order.credits };
+  return { code: 'OK', reason: '入账成功', deviceId: order.deviceId, credits: order.credits, outTradeNo: order.outTradeNo };
 }
 
 /** 主动查单（可选）：前端支付后轮询兜底，防止回调丢失 */

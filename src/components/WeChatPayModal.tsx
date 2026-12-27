@@ -1,4 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import QRCode from 'qrcode';
+import { queryWxpayOrder } from '../services/api';
+import type { RechargeResult } from '../services/store';
 import { motion, AnimatePresence } from 'motion/react';
 import { CheckCircle2, ShieldCheck, X, ChevronRight, Fingerprint, Loader2 } from 'lucide-react';
 import confetti from 'canvas-confetti';
@@ -8,8 +11,8 @@ interface WeChatPayModalProps {
   isOpen: boolean;
   pkg: OrderPackage | null;
   onClose: () => void;
-  /** 真实发起支付：小程序拉起 wx.requestPayment / 网页跳转微信收银台。返回结果由父组件决定 UI。 */
-  onConfirm: (pkg: OrderPackage) => Promise<'paid' | 'redirected' | 'failed'>;
+  /** 真实发起支付：小程序拉起 wx.requestPayment；网页返回扫码支付二维码，或要求先扫码登录 / 去小程序买。 */
+  onConfirm: (pkg: OrderPackage) => Promise<RechargeResult>;
   /** 支付成功（已到账）后关闭弹窗 */
   onPaid: () => void;
 }
@@ -21,15 +24,76 @@ export const WeChatPayModal: React.FC<WeChatPayModalProps> = ({
   onConfirm,
   onPaid,
 }) => {
-  const [payState, setPayState] = useState<'confirm' | 'paying' | 'redirecting' | 'success'>('confirm');
+  const [payState, setPayState] = useState<'confirm' | 'paying' | 'redirecting' | 'qr' | 'miniapp' | 'success'>('confirm');
   const [errorMsg, setErrorMsg] = useState('');
+  const [qrDataUrl, setQrDataUrl] = useState('');
+  const [qrExpired, setQrExpired] = useState(false);
+  const pollRef = useRef<number | null>(null);
+
+  const stopPolling = () => {
+    if (pollRef.current !== null) window.clearInterval(pollRef.current);
+    pollRef.current = null;
+  };
+  // 关掉弹窗 / 卸载时停止查单，并回到确认页
+  useEffect(() => {
+    if (!isOpen) {
+      stopPolling();
+      setPayState('confirm');
+      setQrDataUrl('');
+      setQrExpired(false);
+    }
+    return stopPolling;
+  }, [isOpen]);
 
   if (!isOpen || !pkg) return null;
+
+  const celebrate = () => {
+    setPayState('success');
+    try {
+      confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 }, colors: ['#07c160', '#10b981', '#34d399', '#f59e0b'] });
+    } catch {
+      // ignore
+    }
+    setTimeout(() => {
+      onPaid();
+      setPayState('confirm');
+    }, 1400);
+  };
+
+  /** 扫码支付：显示二维码，每 2.5 秒向服务端查一次单；30 分钟后二维码过期 */
+  const showQr = async (codeUrl: string, outTradeNo: string) => {
+    try {
+      setQrDataUrl(await QRCode.toDataURL(codeUrl, { width: 440, margin: 1, errorCorrectionLevel: 'M' }));
+    } catch {
+      setPayState('miniapp');
+      return;
+    }
+    setQrExpired(false);
+    setPayState('qr');
+    stopPolling();
+    const startedAt = Date.now();
+    pollRef.current = window.setInterval(async () => {
+      if (Date.now() - startedAt > 30 * 60 * 1000) {
+        stopPolling();
+        setQrExpired(true);
+        return;
+      }
+      try {
+        const r = await queryWxpayOrder(outTradeNo);
+        if (r.paid) {
+          stopPolling();
+          celebrate();
+        }
+      } catch {
+        // 网络抖动：下一轮再查
+      }
+    }, 2500);
+  };
 
   const handleStartPay = async () => {
     setErrorMsg('');
     setPayState('paying');
-    let result: 'paid' | 'redirected' | 'failed';
+    let result: RechargeResult;
     let failureMessage = '';
     try {
       result = await onConfirm(pkg);
@@ -37,22 +101,16 @@ export const WeChatPayModal: React.FC<WeChatPayModalProps> = ({
       result = 'failed';
       failureMessage = e instanceof Error ? e.message : '支付发起失败';
     }
-    if (result === 'paid') {
-      setPayState('success');
-      try {
-        confetti({
-          particleCount: 80,
-          spread: 70,
-          origin: { y: 0.6 },
-          colors: ['#07c160', '#10b981', '#34d399', '#f59e0b'],
-        });
-      } catch {
-        // ignore
-      }
-      setTimeout(() => {
-        onPaid();
-        setPayState('confirm');
-      }, 1400);
+    if (typeof result === 'object' && result.kind === 'qr') {
+      await showQr(result.codeUrl, result.outTradeNo);
+    } else if (result === 'need_login') {
+      // 网页先扫码登录：关掉付款框，登录框由页面打开
+      setPayState('confirm');
+      onClose();
+    } else if (result === 'use_miniapp') {
+      setPayState('miniapp');
+    } else if (result === 'paid') {
+      celebrate();
     } else if (result === 'redirected') {
       // 网页 H5 支付：正在跳转微信收银台，页面即将卸载，这里只展示过渡态
       setPayState('redirecting');
@@ -165,6 +223,32 @@ export const WeChatPayModal: React.FC<WeChatPayModalProps> = ({
                 <Loader2 className="w-12 h-12 text-[#1A1A1A] animate-spin" />
                 <p className="mt-4 text-sm font-medium text-[#2D3436]">正在与微信支付安全连接...</p>
                 <p className="mt-1 text-xs text-[#B2BEC3]">请稍候，正在验证订单幂等状态</p>
+              </div>
+            )}
+
+            {payState === 'qr' && (
+              <div className="flex flex-col items-center text-center">
+                <span className="text-xs text-[#636E72] font-medium">哼两句成歌 · {pkg.title} · ¥{amountYuan}</span>
+                <div className="relative mt-4 w-56 h-56 rounded-2xl border border-[#EEECE6] bg-white p-2">
+                  {qrDataUrl && <img src={qrDataUrl} alt="微信扫码支付二维码" className={`w-full h-full ${qrExpired ? 'opacity-20' : ''}`} />}
+                  {qrExpired && (
+                    <button onClick={() => { setPayState('confirm'); setQrDataUrl(''); }} className="absolute inset-0 m-auto h-10 w-32 rounded-full bg-[#1A1A1A] text-white text-sm cursor-pointer">二维码已过期，重新获取</button>
+                  )}
+                </div>
+                <p className="mt-4 text-sm font-medium text-[#2D3436]">打开手机微信，扫一扫付款</p>
+                <p className="mt-1 text-xs text-[#636E72]">付完这里会自动到账，次数和小程序是同一个账号</p>
+                <p className="mt-3 flex items-center gap-1.5 text-[11px] text-[#B2BEC3]"><Loader2 className="w-3 h-3 animate-spin" />正在等待付款</p>
+              </div>
+            )}
+
+            {payState === 'miniapp' && (
+              <div className="flex flex-col items-center text-center">
+                <p className="text-sm font-medium text-[#2D3436]">请到小程序里购买</p>
+                <div className="mt-4 w-48 h-48 rounded-2xl border border-[#EEECE6] bg-white p-2">
+                  <img src="/api/v1/miniprogram/code" alt="哼两句成歌小程序码" className="w-full h-full object-contain" />
+                </div>
+                <p className="mt-4 text-xs text-[#636E72] leading-relaxed">用手机微信扫码打开小程序，在「我的 · 创作额度」里购买。<br />网页和小程序是同一个账号，买完刷新这个页面就能看到次数。</p>
+                <p className="mt-2 text-[11px] text-[#B2BEC3]">扫不了码时，在微信里搜索「哼两句成歌」</p>
               </div>
             )}
 

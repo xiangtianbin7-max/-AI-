@@ -42,6 +42,17 @@ import {
   touchWork,
 } from './api';
 import { isMiniProgram, isIos, requestWxPayment } from './wxpay';
+import { isLinkedToPhone, requestWebLogin, dropAnonymousWebToken, logoutWeb } from './webLogin';
+import { createWxpayNativeOrder } from './api';
+
+/** 网页充值的结果：付成 / 跳去收银台 / 失败 / 要先扫码登录 / 去小程序买 / 显示扫码支付二维码 */
+export type RechargeResult =
+  | 'paid'
+  | 'redirected'
+  | 'failed'
+  | 'need_login'
+  | 'use_miniapp'
+  | { kind: 'qr'; codeUrl: string; outTradeNo: string };
 import { applyProOptions } from './proOptions';
 
 const STORAGE_KEYS = {
@@ -437,7 +448,15 @@ class AppStore {
     return this.runtime;
   }
 
+  /** 正式网页里还没用手机微信扫码登录的访客（小程序内、本地开发不算） */
+  isWebGuest(): boolean {
+    if (import.meta.env.DEV || isMiniProgram()) return false;
+    return !isLinkedToPhone();
+  }
+
   getRemainingGenerations(): { count: number; isTrialAvailable: boolean } {
+    // 网页访客没有次数（网页不送免费次数）；扫码登录后和小程序同一个账号
+    if (this.runtime.backendAvailable && this.isWebGuest()) return { count: 0, isTrialAvailable: false };
     // P0 · 权威余额在服务端：后端可达且已拉到余额时，以 serverAccount 为准（改 localStorage 无效）
     if (this.runtime.backendAvailable && this.serverAccount) {
       return {
@@ -458,8 +477,13 @@ class AppStore {
       this.serverAccount = acc;
       this.notify();
       return acc;
-    } catch {
+    } catch (e) {
       this.serverAccount = null;
+      // 网页登录过期（令牌 30 天）：退回访客，下次创作 / 购买时重新扫码，而不是一直报“未登录”
+      if (!import.meta.env.DEV && !isMiniProgram() && /HTTP 401/.test(String((e as Error)?.message || ''))) {
+        logoutWeb();
+        this.notify();
+      }
       return null;
     }
   }
@@ -480,6 +504,7 @@ class AppStore {
 
   /** 探测后端与三个 provider 的就绪状态 */
   async refreshBackendStatus(): Promise<boolean> {
+    dropAnonymousWebToken();
     const health = await probeBackend(2500);
     this.runtime = {
       ...this.runtime,
@@ -488,10 +513,10 @@ class AppStore {
     };
     this.notify();
     // P0 · 后端可达时拉取权威余额，覆盖本地展示
-    if (health.ok) void this.refreshCredits();
-    // S0 · 后端可达时换一张会话令牌：之后所有请求走 Authorization 头，
-    //      身份不再放在 URL 里任人修改（拿不到票也不影响，后端 optional 模式会降级）
-    if (health.ok) void ensureSession();
+    // 网页访客（没扫码登录）不拉余额、不建账号：要创作 / 购买时再弹扫码登录
+    if (health.ok && !this.isWebGuest()) {
+      void ensureSession().then(() => this.refreshCredits());
+    }
     return health.ok;
   }
 
@@ -506,6 +531,10 @@ class AppStore {
   ): { success: boolean; error?: string; taskId?: string } {
     // 网页端高级选项（曲风/乐器/嗓音等）开启时叠加到本次参数上；未开启原样不变
     knobs = applyProOptions(knobs);
+    if (this.runtime.backendAvailable && this.isWebGuest()) {
+      requestWebLogin('generate');
+      return { success: false, error: 'LOGIN_REQUIRED' };
+    }
     const { count, isTrialAvailable } = this.getRemainingGenerations();
     if (count <= 0) {
       return { success: false, error: 'INSUFFICIENT_CREDITS' };
@@ -1133,7 +1162,23 @@ class AppStore {
      * 支付未配置、取消、失败、网络异常都返回 failed，绝不模拟入账。
      * @returns 'paid' | 'redirected' | 'failed'
      */
-    async startRecharge(sku: string): Promise<'paid' | 'redirected' | 'failed'> {
+    async startRecharge(sku: string): Promise<RechargeResult> {
+      // 网页：先扫码登录（次数记在和小程序同一个微信账号上，清缓存也不会丢）
+      if (this.isWebGuest()) {
+        requestWebLogin('buy');
+        return 'need_login';
+      }
+      if (!isMiniProgram()) {
+        // 苹果手机网页不卖；电脑 / 安卓网页用微信扫码支付，商户没开通扫码支付时引导去小程序买
+        if (isIos()) return 'use_miniapp';
+        const r = await createWxpayNativeOrder({ sku });
+        if (r.ok === true) return { kind: 'qr', codeUrl: r.order.codeUrl, outTradeNo: r.order.outTradeNo };
+        if (r.status === 401) {
+          requestWebLogin('buy');
+          return 'need_login';
+        }
+        return 'use_miniapp';
+      }
       const { order } = this.createOrder(sku);
       const status = await fetchWxpayStatus();
 

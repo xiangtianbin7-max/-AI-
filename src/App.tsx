@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { PageRoute, OrderPackage, SongWork } from './types';
-import { appStore, ORDER_PACKAGES } from './services/store';
+import { appStore, ORDER_PACKAGES, type RechargeResult } from './services/store';
 import { haptics } from './services/haptics';
 import { Smartphone, Laptop, Shield } from 'lucide-react';
 import { WeChatSimulator } from './components/WeChatSimulator';
@@ -81,7 +81,7 @@ export default function App() {
     setIsPayModalOpen(true);
   };
 
-  const handleConfirmPayment = async (pkg: OrderPackage): Promise<'paid' | 'redirected' | 'failed'> => {
+  const handleConfirmPayment = async (pkg: OrderPackage): Promise<RechargeResult> => {
     return appStore.startRecharge(pkg.sku);
   };
 
