@@ -114,6 +114,9 @@ jobs:
       - name: Payment failure reasons and stable access token
         run: node tools/test-purchase-errors.mjs
 
+      - name: My songs homepage (privacy, own songs only, turn off)
+        run: node tools/test-homepage.mjs
+
       - name: Generation knob whitelist
         run: node tools/test-generation-knobs.mjs
 

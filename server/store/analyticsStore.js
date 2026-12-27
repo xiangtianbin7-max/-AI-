@@ -41,6 +41,7 @@ export const EVENTS = {
   profile_set: ['field'],
   survey_answer: ['q', 'a'],
   web_login: ['step'],
+  homepage: ['action', 'src'],
   pro_option: ['option', 'value'],
   // 以下只由服务端写（客户端上报同名事件会被拒绝，见 CLIENT_FORBIDDEN）
   generate_submit: ['jobId', 'bucket', 'platform', 'pro', 'ref'],

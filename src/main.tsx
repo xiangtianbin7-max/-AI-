@@ -1,6 +1,5 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App.tsx';
 import './index.css';
 
 // Guard against browser extension injection failures (MetaMask, Ethereum wallets, etc.)
@@ -34,8 +33,19 @@ if (typeof window !== 'undefined') {
   });
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+// 「我的歌曲主页」hum2.cn/u/<短码>：只加载这一页的代码（多数人在微信里打开，要快），不加载整个工作台。
+const root = createRoot(document.getElementById('root')!);
+const homepage = typeof window !== 'undefined' ? window.location.pathname.match(/^\/u\/([0-9A-Za-z]{10})\/?$/) : null;
+if (homepage) {
+  void import('./home/SongHome').then(({ SongHome }) => root.render(
+    <StrictMode>
+      <SongHome code={homepage[1]} />
+    </StrictMode>,
+  ));
+} else {
+  void import('./App.tsx').then(({ default: App }) => root.render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  ));
+}

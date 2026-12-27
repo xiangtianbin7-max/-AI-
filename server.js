@@ -14,6 +14,7 @@ import {
 } from './server/store/analyticsStore.js';
 // 海报上的「这首歌」小程序码：scene 只能放 32 字符，用短码映射到 jobId + A/B 面
 import { shareCodeFor, resolveShareCode, isShareCode, isJobId } from './server/store/shareCodeStore.js';
+import { getHomepage, getHomepageByCode, saveHomepage, isHomepageCode, MAX_PICKS } from './server/store/homepageStore.js';
 import * as reports from './server/analytics/reports.js';
 import { sanitizeKnobs, usesProKnobs } from './server/generation/knobs.js';
 // 网页扫码登录（手机作品同步到网页）：详见 server/security/webLogin.js
@@ -744,6 +745,97 @@ app.get('/api/v1/share/resolve/:code', cheapGuard('share_resolve'), async (req, 
   } catch (e) {
     logError('[share/resolve]', e);
     res.status(500).json({ error: '暂时打不开这首歌', errorCode: 'SHARE_RESOLVE_FAILED' });
+  }
+});
+
+// ── 我的歌曲主页：hum2.cn/u/<短码>，作者自己挑歌公开，朋友打开就能听 ─────────────
+// 默认关闭；只公开作者勾选、审核通过、确实属于作者的作品；不返回任何账号身份信息。
+// 用作品库（保留 60 天、标星不过期）而不是生成任务记录（7 天清理），旧歌也能一直播放。
+function homepageSongOfWork(work) {
+  if (!work || work.status !== 'ready') return null;
+  if ((work.moderationStatus || 'approved') !== 'approved') return null;
+  const full = (work.assets || []).find((a) => a.kind === 'full' && a.publicPath);
+  if (!full) return null;
+  const lyrics = String(work.lyrics || '');
+  return {
+    workId: work.id,
+    title: String(work.title || '未命名的歌').slice(0, 40),
+    styleName: String(work.style || ''),
+    durationSec: Math.round(Number(work.durationSec || 0)) || 0,
+    coverUrl: String(work.coverUrl || ''),
+    audioUrl: String(full.publicPath),
+    lyricsPreview: lyrics.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !(l.startsWith('[') && l.endsWith(']'))).slice(0, 4),
+    createdAt: work.createdAt || '',
+  };
+}
+
+app.get('/api/v1/homepage', async (req, res) => {
+  const owner = await userIdOf(req, res);
+  if (!owner) return;
+  const page = getHomepage(owner);
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true, enabled: Boolean(page?.enabled), code: page?.code || '', title: page?.title || '', picks: page?.picks || [], maxPicks: MAX_PICKS });
+});
+
+app.post('/api/v1/homepage', cheapGuard('works'), async (req, res) => {
+  try {
+    const owner = await userIdOf(req, res);
+    if (!owner) return;
+    const body = req.body || {};
+    let picks;
+    if (Array.isArray(body.picks)) {
+      // 只接受自己作品库里、能播放的歌
+      const mine = new Map((await listWorks(owner)).map((w) => [w.id, w]));
+      picks = body.picks.map(String).filter((id) => homepageSongOfWork(mine.get(id)));
+    }
+    if (body.enabled === true && Array.isArray(picks) && !picks.length) {
+      return res.status(400).json({ error: '先选至少一首歌', errorCode: 'NO_PICKS' });
+    }
+    if (body.title !== undefined && String(body.title).trim()) {
+      const safe = await checkText(String(body.title).slice(0, 40), { scene: 'homepage:title' });
+      if (safe.action === 'block') return res.status(400).json({ error: '标题可能包含不合适的内容，请换一个', errorCode: 'TITLE_BLOCKED' });
+    }
+    const page = saveHomepage(owner, { enabled: body.enabled, title: body.title, picks });
+    // 公开的歌刷新一次「最近访问」，作品库定期清理时不会被当成没人听的歌
+    if (page.enabled) for (const id of page.picks) void touchWork(owner, id).catch(() => {});
+    res.json({ ok: true, enabled: page.enabled, code: page.code, title: page.title, picks: page.picks, maxPicks: MAX_PICKS });
+  } catch (e) {
+    logError('[homepage/save]', e);
+    res.status(500).json({ error: '主页暂时保存不了，请稍后再试', errorCode: 'HOMEPAGE_SAVE_FAILED' });
+  }
+});
+
+app.get('/api/v1/u/:code', cheapGuard('share_resolve'), async (req, res) => {
+  try {
+    const code = String(req.params.code || '');
+    const page = isHomepageCode(code) ? getHomepageByCode(code) : null;
+    res.set('Cache-Control', 'no-store');
+    if (!page || !page.enabled) return res.status(404).json({ error: '这个主页没有公开，或已经关闭', errorCode: 'NOT_FOUND' });
+    const mine = new Map((await listWorks(page.userId)).map((w) => [w.id, w]));
+    const songs = page.picks.map((id) => homepageSongOfWork(mine.get(id))).filter(Boolean);
+    const user = await getUser(page.userId).catch(() => null);
+    res.json({ ok: true, code, title: page.title, nickname: String(user?.nickname || '').slice(0, 12), songs });
+  } catch (e) {
+    logError('[homepage/public]', e);
+    res.status(500).json({ error: '主页暂时打不开', errorCode: 'HOMEPAGE_FAILED' });
+  }
+});
+
+// 朋友在主页上点播放：记一次 share_view（作者在小程序里看到的「朋友听了几次」会涨，同 IP 30 分钟只记一次），
+// 并刷新这首歌的「最近访问」，有人听的歌不会被定期清理。
+app.post('/api/v1/u/:code/play', cheapGuard('share_resolve'), async (req, res) => {
+  try {
+    const page = getHomepageByCode(String(req.params.code || ''));
+    const workId = String(req.body?.workId || '');
+    if (!page || !page.enabled || !page.picks.includes(workId)) return res.status(404).json({ ok: false });
+    const work = (await listWorks(page.userId)).find((w) => w.id === workId);
+    if (work?.jobId) {
+      noteShareView({ headers: req.headers, socket: req.socket, query: { side: Number(work.songIndex) === 1 ? 1 : 0 } }, { jobId: work.jobId, userId: page.userId });
+    }
+    void touchWork(page.userId, workId).catch(() => {});
+    res.json({ ok: true });
+  } catch {
+    res.json({ ok: false });
   }
 });
 
