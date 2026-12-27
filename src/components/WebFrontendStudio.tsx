@@ -39,6 +39,7 @@ import { AudioExportModal } from './AudioExportModal';
 import { ProOptionsPanel } from './ProOptionsPanel';
 import { WebLoginModal } from './WebLoginModal';
 import { isLinkedToPhone, logoutWeb, NEED_LOGIN_EVENT } from '../services/webLogin';
+import { HomepagePanel } from './HomepagePanel';
 import { pageEnter, pageLeave, webVisit, track } from '../services/track';
 
 interface WebFrontendStudioProps {
@@ -395,6 +396,7 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
                 </button>
               </div>
             )}
+            {linked && <HomepagePanel works={works} />}
             {works.length === 0 && <p className="text-[13px] text-[#8C939E] py-10 text-center">还没有作品。去「音乐工作台」录一段，或在手机小程序里做一首。</p>}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {works.map((work) => (
