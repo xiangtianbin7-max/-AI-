@@ -170,6 +170,12 @@ section('六、轮询收摊策略');
   Q.claimPoll('job_term', 'w1');
   Q.endPoll('job_term', { terminal: true });
   eq('轮询-任务终态即收摊', Q.getRow('job_term', 'poll')?.phase, 'done');
+  Q.schedulePoll('job_term', { delayMs: 0 });
+  eq('轮询-收摊后普通排队不复活', Q.getRow('job_term', 'poll')?.phase, 'done');
+  Q.schedulePoll('job_term', { delayMs: 0, force: true });
+  eq('轮询-收摊后强制重排会重新开张（补拉 B 面）', Q.getRow('job_term', 'poll')?.phase, 'queued');
+  eq('轮询-强制重排次数清零', Q.getRow('job_term', 'poll')?.attempt, 0);
+  eq('轮询-强制重排后可被领取', Q.claimPoll('job_term', 'w1').ok, true);
 
   Q.schedulePoll('job_many', { delayMs: 0 });
   for (let i = 0; i < 5; i++) {

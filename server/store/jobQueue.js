@@ -170,7 +170,12 @@ export function schedulePoll(jobId, { delayMs = 0, force = false } = {}, opts = 
     db.prepare(
       `INSERT INTO job_queue (jobId, kind, phase, owner, leaseUntil, nextAt, attempt, createdAt, updatedAt, lastError)
        VALUES (?, 'poll', 'queued', NULL, 0, ?, 0, ?, ?, NULL)
-       ON CONFLICT(jobId, kind) DO UPDATE SET nextAt=excluded.nextAt, updatedAt=excluded.updatedAt, lastError=NULL`
+       ON CONFLICT(jobId, kind) DO UPDATE SET nextAt=excluded.nextAt, updatedAt=excluded.updatedAt, lastError=NULL,
+         -- 已收摊（done）的轮询被强制重排：重新开张、次数清零（如「已成功但 B 面没补齐」的任务需要接着问上游）
+         attempt=CASE WHEN phase='done' THEN 0 ELSE attempt END,
+         owner=CASE WHEN phase='done' THEN NULL ELSE owner END,
+         leaseUntil=CASE WHEN phase='done' THEN 0 ELSE leaseUntil END,
+         phase=CASE WHEN phase='done' THEN 'queued' ELSE phase END`
     ).run(jobId, nextAt, now, now);
   } else {
     db.prepare(
