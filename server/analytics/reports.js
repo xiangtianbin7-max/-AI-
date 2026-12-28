@@ -1099,6 +1099,8 @@ export async function webFunnel({ days = 30, toDay, now } = {}, sources) {
       homepageViews: w.homepageViews || 0,
       homepagePlays: w.homepagePlays || 0,
       homepageCta: w.homepageCta || 0,
+      showcasePlays: w.showcasePlays || 0,
+      showcaseListeners: w.showcaseListeners || 0,
     },
     note: '各步是各自去重的人数，不是同一批人逐步追踪。「在网页上生成」从 2026-12-28 起才区分网页和小程序，之前的网页生成不计入。',
   };

@@ -40,6 +40,7 @@ import { ProOptionsPanel } from './ProOptionsPanel';
 import { WebLoginModal } from './WebLoginModal';
 import { isLinkedToPhone, logoutWeb, NEED_LOGIN_EVENT } from '../services/webLogin';
 import { HomepagePanel } from './HomepagePanel';
+import { ShowcaseSection } from './ShowcaseSection';
 import { pageEnter, pageLeave, webVisit, track } from '../services/track';
 
 interface WebFrontendStudioProps {
@@ -254,8 +255,12 @@ export const WebFrontendStudio: React.FC<WebFrontendStudioProps> = ({
       {/* 2. MAIN WEB CONTENT AREA */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 flex flex-col gap-6">
         {/* SUB-VIEW 1: AI STUDIO WORKSTATION (Left: Hardware / Right: Mixer & Stems) */}
+        {/* 没登录的访客：先听几首哼出来的歌，再决定要不要试 */}
+        {activeNav === 'studio' && !linked && (
+          <ShowcaseSection onTry={() => document.getElementById('hum2-console')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} />
+        )}
         {activeNav === 'studio' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div id="hum2-console" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start scroll-mt-4">
             {/* Left Column (Cols 1-7): Physical Workstation Machine */}
             <div className="lg:col-span-7 flex flex-col gap-4">
               <div className="flex items-center justify-between">

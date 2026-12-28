@@ -14,6 +14,7 @@ import { WeChatShareModal } from './components/WeChatShareModal';
 import { MVMakerModal } from './components/MVMakerModal';
 import { AudioExportModal } from './components/AudioExportModal';
 import { WebFrontendStudio } from './components/WebFrontendStudio';
+import { ShowcaseSection } from './components/ShowcaseSection';
 
 import { HomePage } from './pages/HomePage';
 import { RecordReviewPage } from './pages/RecordReviewPage';
@@ -23,6 +24,7 @@ import { WorksPage } from './pages/WorksPage';
 import { CreditsPage } from './pages/CreditsPage';
 import { ShareExportPage } from './pages/ShareExportPage';
 import { PrivacyPage } from './pages/PrivacyPage';
+import { isLinkedToPhone } from './services/webLogin';
 
 export default function App() {
   const [currentRoute, setCurrentRoute] = useState<PageRoute>('home');
@@ -213,6 +215,12 @@ export default function App() {
       )}
 
       {/* 3. WECHAT MINI PROGRAM SIMULATOR (移动端真机视图) */}
+      {/* 宽屏电脑上：手机视图左边先放几首哼出来的歌（没登录的访客才显示；手机上不显示） */}
+      {displayMode === 'wechat' && !isLinkedToPhone() && (
+        <aside className="hidden xl:block fixed left-6 top-1/2 -translate-y-1/2 w-[320px] max-h-[90vh] overflow-y-auto z-20">
+          <ShowcaseSection layout="side" />
+        </aside>
+      )}
       {displayMode === 'wechat' && (
         <WeChatSimulator
           currentRoute={currentRoute}

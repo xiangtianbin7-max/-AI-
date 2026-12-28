@@ -123,6 +123,7 @@ const WebFunnel: React.FC<{ days: number }> = ({ days }) => {
       </Panel>
       <Panel title="网页端明细">
         <ul className="space-y-3 adm-body">
+          <li><div className="adm-meta">「先听再说」试听人数 / 次数</div><div className="adm-h3 mt-0.5">{x.showcaseListeners ?? 0} / {x.showcasePlays ?? 0}</div></li>
           <li><div className="adm-meta">网页上生成</div><div className="adm-h3 mt-0.5">{x.generations ?? 0} 首</div></li>
           <li><div className="adm-meta">网页扫码下单 / 到账</div><div className="adm-h3 mt-0.5">{x.nativeOrders ?? 0} / {x.nativePaid ?? 0} 笔</div></li>
           <li><div className="adm-meta">歌曲主页被打开 / 播放 / 点小程序码</div><div className="adm-h3 mt-0.5">{x.homepageViews ?? 0} / {x.homepagePlays ?? 0} / {x.homepageCta ?? 0}</div></li>
