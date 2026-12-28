@@ -126,6 +126,8 @@ Page({
 
   onUnload() {
     tracker.leave('detail');
+    if (this._sideTimer) clearTimeout(this._sideTimer);
+    this._sideTimer = null;
     if (this.audio) {
       this.audio.stop();
       this.audio.destroy();
@@ -223,6 +225,34 @@ Page({
     });
     this._applySong(songIndex, this._requestedVariant);
     this._matchWork();
+    this._sideTries = 0;
+    this._watchPendingSide();
+  },
+
+  // B 面比 A 面晚很多时，服务端会先把 A 给你听、B 好了再补上：这里每 8 秒看一次，最多约 6 分钟
+  _watchPendingSide() {
+    if (this._sideTimer) clearTimeout(this._sideTimer);
+    this._sideTimer = null;
+    const pending = (this.data.songs || []).some((s) => s && s.status && s.status !== 'success' && s.status !== 'failed');
+    if (!pending || this._sideTries >= 45) return;
+    this._sideTimer = setTimeout(async () => {
+      this._sideTimer = null;
+      this._sideTries += 1;
+      const r = await api.getTask(this.data.jobId, this.shareToken);
+      if (!this.audio) return; // 页面已关
+      if (r.ok && r.data && Array.isArray(r.data.songs)) {
+        const patch = {};
+        r.data.songs.forEach((s, i) => {
+          const cur = this.data.songs[i];
+          if (cur && s && s.status !== cur.status) patch['songs[' + i + ']'] = { ...s, title: cur.title || s.title };
+        });
+        if (Object.keys(patch).length) {
+          this._job = { ...(this._job || {}), songs: r.data.songs };
+          this.setData(patch);
+        }
+      }
+      this._watchPendingSide();
+    }, 8000);
   },
 
   _applySong(index, variant) {
@@ -282,8 +312,10 @@ Page({
   selectSide(e) {
     const index = Number(e.currentTarget.dataset.index) || 0;
     if (index === this.data.songIndex) { this.togglePlay(); return; }
-    if (!this.data.songs[index]) {
-      wx.showToast({ title: '所选 A/B 面尚未就绪', icon: 'none' });
+    const target = this.data.songs[index];
+    if (!target || (target.status && target.status !== 'success')) {
+      const failed = target && target.status === 'failed';
+      wx.showToast({ title: failed ? '这一面这次没做出来' : '这一面还在制作，好了会自动出现', icon: 'none' });
       return;
     }
     if (this.audio) this.audio.stop();

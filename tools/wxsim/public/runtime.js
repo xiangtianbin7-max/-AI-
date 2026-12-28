@@ -205,6 +205,8 @@
       const w = s.works.find((x) => x.id === song.workId);
       return w ? { ...song, title: w.title } : song;
     });
+    // 好友视角：A 面模拟「作者做过分享短视频」（竖版视频 + 听整首歌时照片轮播）；B 面没有视频
+    if (shareToken && songs[0]) songs[0] = { ...songs[0], mv: { videoUrl: '/simcover/none.mp4', variant: 'short', durationSec: 23, slides: ['/sim/simcover/a.svg', '/sim/simcover/b.svg'] } };
     return { ...base, status: 'success', stage: 'done', progress: 100, songs };
   }
 

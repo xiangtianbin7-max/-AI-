@@ -472,7 +472,7 @@ Page({
       playing: false,
       aiState: 'AI READY',
       headline: tooShort ? '太短了，再录一点' : '✓ 录好了 · ' + d + ' 秒',
-      subline: tooShort ? ('至少 ' + MIN_SEC + ' 秒 · 推荐 8–15 秒，可以点一下录音键再录') : '正在听你的声音，马上调好旋钮…',
+      subline: tooShort ? ('至少 ' + MIN_SEC + ' 秒 · 推荐 8–15 秒，可以点一下录音键再录') : READY_SUBLINE,
       tip: '',
     });
 
@@ -482,14 +482,11 @@ Page({
     }
   },
 
+  // 录完就在后台悄悄听（不挡「生成」）：先听完就把旋钮调好、把分析票据带给服务端省一次分析；
+  // 用户等不及先点了生成，就由服务端在生成页第一步自己听（见 submit 的 autoKnobs）。
   async _prepareAnalysis(filePath) {
     const seq = ++this._analysisSeq;
-    this.setData({
-      analyzing: true,
-      aiState: 'AI LISTENING',
-      subline: '正在听：嗓音、韵律和内容…',
-      tip: '',
-    });
+    this.setData({ analyzing: true, tip: '' });
 
     let buf;
     try {
@@ -499,7 +496,13 @@ Page({
       return;
     }
 
-    const up = await api.uploadAudio(buf, 'audio/mpeg');
+    // 上传结果共享给 submit：用户这时点了生成，就等这一次上传，不再传第二遍
+    this._uploadPath = filePath;
+    this._uploadP = api.uploadAudio(buf, 'audio/mpeg');
+    const up = await this._uploadP;
+    if (up && up.ok && up.data && up.data.audioId && this.data.tempFilePath === filePath && !this.data.audioId) {
+      this.setData({ audioId: up.data.audioId });
+    }
     if (seq !== this._analysisSeq) return;
     if (!up.ok || !up.data || !up.data.audioId) {
       this._useRandomInspiration('声音分析暂时不可用，先给你一组随机灵感');
@@ -536,8 +539,8 @@ Page({
       styleAngle: angle(styleIndex, MUSIC_STYLES.length),
       moodAngle: angle(moodIndex, MOOD_PRESETS.length),
       trackAngle: angle(trackIndex, TRACK_PRESETS.length),
-      subline: '旋钮已自动调好 · ' + READY_SUBLINE,
-      tip: a.recommendationReason || '',
+      subline: this.data.busy ? this.data.subline : '旋钮已按你的声音调好 · ' + READY_SUBLINE,
+      tip: this.data.busy ? '' : (a.recommendationReason || ''),
     });
   },
 
@@ -748,9 +751,11 @@ Page({
       wx.showToast({ title: '先按住录音键录一段声音', icon: 'none' });
       return;
     }
+    // 后台分析还没回来也不挡：作废这次分析（它回来后不再改旋钮），由服务端在生成页第一步自己听
+    const autoKnobs = Boolean(this.data.analyzing || !this.data.analysisTicket);
     if (this.data.analyzing) {
-      wx.showToast({ title: 'AI 还在听，马上好', icon: 'none' });
-      return;
+      this._analysisSeq += 1;
+      this.setData({ analyzing: false, aiState: 'AI READY' });
     }
 
     // 必须在点击回调里同步发起（微信要求），所以放在第一个 await 之前；购买后自动续生成（非点击）不弹
@@ -760,6 +765,13 @@ Page({
     this.setData({ busy: true, headline: '正在把声音送进录音棚…', subline: '请稍候，马上进入生成页', tip: '' });
 
     let audioId = this.data.audioId;
+    if (!audioId && this._uploadP && this._uploadPath === this.data.tempFilePath) {
+      const pending = await this._uploadP;
+      if (pending && pending.ok && pending.data && pending.data.audioId) {
+        audioId = pending.data.audioId;
+        this.setData({ audioId });
+      }
+    }
     if (!audioId) {
       let buf;
       try {
@@ -795,13 +807,15 @@ Page({
       mimeType: 'audio/mpeg',
       idemKey: this._idemKey,
       expectedUserId: owner,
-      analysisTicket: this.data.analysisTicket,
+      analysisTicket: autoKnobs ? '' : this.data.analysisTicket,
       knobs: {
         style: style.sunoTag || style.id,
         structureMood: mood.sunoMood,
         instruments: track.instruments,
         makeInstrumental: !!track.instrumental,
         chosen: Object.keys(this._chosen || {}),
+        // 没等到本地分析：没亲手拧过的旋钮交给服务端按这次分析补齐
+        ...(autoKnobs ? { autoKnobs: true } : {}),
       },
     }); } catch (e) { gen = { ok: false, status: 0 }; }
 

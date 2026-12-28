@@ -129,6 +129,15 @@ export async function startWorker(opts = {}) {
   }
   void tickExecute();
 
+  // 2026-12-29：已宣布成功、但有一面还没补齐的任务（旧版本会就此停止轮询）—— 启动时接着问上游
+  try {
+    for (const jobId of pipeline.listJobsNeedingPoll?.() || []) {
+      queue.schedulePoll(jobId, { delayMs: 0, force: true });
+    }
+  } catch (e) {
+    warn('worker_resume_side_failed', { workerId: WORKER_ID, message: String(e?.message || e) });
+  }
+
   function stop() {
     if (!running) return;
     running = false;

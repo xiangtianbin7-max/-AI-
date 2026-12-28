@@ -242,3 +242,30 @@ export async function renderShareVideo(input = {}) {
     await unlink(renderedFs).catch(() => {});
   }
 }
+
+/**
+ * 朋友打开分享页「听整首歌」时轮播的作者照片（干净的 9:16 照片，不带歌词字）。
+ * 存在完整版音频同目录：<base>.slides-<hash>-<i>.jpg；同一组照片只存一份。
+ * @param {string} audioPublicPath 这首歌完整版音频的公开路径（决定落在哪个用户/作品目录）
+ * @param {string[]} slides dataURL（jpeg/png），最多 9 张，每张 ≤1.5MB
+ * @returns {Promise<string[]>} 公开路径；任何一张不合法就整组放弃（返回 []）
+ */
+export async function saveShareSlides(audioPublicPath, slides = []) {
+  if (!audioPublicPath || !Array.isArray(slides) || !slides.length) return [];
+  const images = slides.slice(0, 9).map((d) => parseImageDataUrl(d));
+  if (images.some((img) => !img || img.buffer.length < 1024 || img.buffer.length > 1.5 * 1024 * 1024)) return [];
+  const audioFs = publicAudioToFs(audioPublicPath);
+  const dir = path.dirname(audioFs);
+  const base = path.basename(audioFs, path.extname(audioFs));
+  const hash = createHash('sha1');
+  for (const img of images) hash.update(img.buffer);
+  const key = hash.digest('hex').slice(0, 10);
+  await mkdir(dir, { recursive: true });
+  const out = [];
+  for (let i = 0; i < images.length; i++) {
+    const file = path.join(dir, `${base}.slides-${key}-${i}.${images[i].ext}`);
+    try { await access(file); } catch { await writeFile(file, images[i].buffer); }
+    out.push(fsToAudioPublic(file));
+  }
+  return out;
+}

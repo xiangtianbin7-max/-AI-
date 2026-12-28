@@ -271,7 +271,7 @@ function resolveShareCode(code) {
 
 
 /** 真实 9:16 分享视频：服务器 FFmpeg 合成，高光音频 + 多张同步画面，不扣创作次数。 */
-function renderShareVideo(jobId, index, videoFrames, lyricsComposited, variant = 'short') {
+function renderShareVideo(jobId, index, videoFrames, lyricsComposited, variant = 'short', slides = []) {
   const frames = Array.isArray(videoFrames) ? videoFrames : [];
   const legacyPoster = typeof videoFrames === 'string' ? videoFrames : '';
   return authRequest({
@@ -282,6 +282,8 @@ function renderShareVideo(jobId, index, videoFrames, lyricsComposited, variant =
       videoFrames: frames,
       lyricsComposited: Boolean(lyricsComposited),
       variant,
+      // 朋友页「听整首歌」轮播用的作者照片（干净竖版 JPG）
+      slides: Array.isArray(slides) ? slides.slice(0, 9) : [],
     },
     timeout: 180000,
   });

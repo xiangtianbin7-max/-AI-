@@ -360,7 +360,8 @@ page { background: #C7C5C0; }
 
 /* 录好后「生成」：墨色键 + 轻微上浮，告诉用户下一步（不再用绿光，橙色留给录音键） */
 .stack-action--cta { background: transparent; box-shadow: none; animation: none; }
-.stack-action--cta .stack-icon.raised-metal-key { color: #FFFFFF; background: radial-gradient(120% 90% at 50% 12%,#4A4844 0%,#2A2926 60%,#1B1B1B 100%); box-shadow: inset 0 2rpx 0 rgba(255,255,255,.25), 0 0 0 2rpx #1B1B1B, 0 6rpx 0 #000, 0 12rpx 20rpx -4rpx rgba(0,0,0,.4); animation: inkCue 1.3s ease-in-out infinite alternate; }
+/* 录好后「生成」键点亮成橘色（原设计的 ✦ 橘 #FFA028），不是黑色 */
+.stack-action--cta .stack-icon.raised-metal-key { color: #FFFFFF; background: radial-gradient(120% 90% at 50% 12%,#FFC266 0%,#FFA028 55%,#E07F0A 100%); box-shadow: inset 0 2rpx 0 rgba(255,255,255,.45), 0 0 0 2rpx #C26A00, 0 6rpx 0 #9A5200, 0 12rpx 20rpx -4rpx rgba(0,0,0,.35); animation: inkCue 1.3s ease-in-out infinite alternate; }
 .stack-action--cta .stack-icon--synth { color: #FFFFFF; text-shadow: none; }
 .stack-action--cta .stack-label { color: #1B1B1B; font-weight: 700; }
 @keyframes inkCue { from { transform: translateY(0); } to { transform: translateY(-3rpx); } }
@@ -407,8 +408,8 @@ page { background: #C7C5C0; }
 .stack-action--cta.stack-action--pressed .stack-icon.raised-metal-key {
   animation: none;
   transform: translateY(5rpx);
-  background: radial-gradient(120% 90% at 50% 12%,#3A3834 0%,#22211F 60%,#151515 100%);
-  box-shadow: inset 0 3rpx 6rpx rgba(0,0,0,.5), 0 0 0 2rpx #1B1B1B, 0 1rpx 0 #000;
+  background: radial-gradient(120% 90% at 50% 12%,#F2A23A 0%,#E08A12 60%,#B86800 100%);
+  box-shadow: inset 0 3rpx 6rpx rgba(0,0,0,.35), 0 0 0 2rpx #9A5200, 0 1rpx 0 #7A4200;
 }
 /* 旋钮：按一下整只旋钮轻轻压下（转动角度写在 style 上，所以压的是外圈） */
 .knob-well { transition: transform .07s ease-out; }

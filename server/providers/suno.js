@@ -64,6 +64,7 @@ export async function submitSong({
   vocalGender,
   sliders,
   makeInstrumental = false,
+  durationSec,
 } = {}) {
   const { base, headers } = cfg();
   const path = process.env.SUNO_SUBMIT_PATH || '/api/v1/music/generate';
@@ -87,12 +88,13 @@ export async function submitSong({
     }
   }
 
-  // V6_WILD 默认采用“差异优先但不失控”的 Profile D：
-  // creativity=3 拉开同请求两首 take；weirdness≈0.68 留出探索空间；
-  // style_weight≈0.52 避免标签过强把两首锁成近似编曲。
-  const envCreativity = Number(process.env.SUNO_AUG_CREATIVITY ?? 3);
-  const envWeird = Number(process.env.SUNO_WEIRDNESS ?? 0.68);
-  const envStyleWeight = Number(process.env.SUNO_STYLE_WEIGHT ?? 0.52);
+  // V6_WILD 默认「差异优先」（2026-12-29 实测后上调）：
+  //   上游对同一请求只扩写**一份**编曲描述、两首 take 共用 —— 能拉开 A/B 的只有这几个滑杆。
+  //   creativity=4（苏诺之音「多样性」拉满：同批两首风格差异最大）；weirdness≈0.72 多留探索；
+  //   style_weight≈0.4 让标签别把两首锁成同一套编曲。
+  const envCreativity = Number(process.env.SUNO_AUG_CREATIVITY ?? 4);
+  const envWeird = Number(process.env.SUNO_WEIRDNESS ?? 0.72);
+  const envStyleWeight = Number(process.env.SUNO_STYLE_WEIGHT ?? 0.4);
   meta.control_sliders = { ...(meta.control_sliders || {}) };
   if (!Number.isFinite(Number(meta.control_sliders.aug_creativity)) && Number.isFinite(envCreativity)) {
     meta.control_sliders.aug_creativity = Math.max(0, Math.min(4, envCreativity));
@@ -115,6 +117,9 @@ export async function submitSong({
     title: title || '未命名旋律',
     make_instrumental: Boolean(makeInstrumental),
   };
+  // 期望时长（秒，上游允许 10–360）：不传时上游常只出 1–2 分钟；实测传 180 → 两首都在 3:00 左右
+  const dur = Number(durationSec);
+  if (Number.isFinite(dur) && dur >= 10) payload.duration = Math.round(Math.min(360, dur));
   const neg = negativeTags ?? process.env.SUNO_NEGATIVE_TAGS;
   if (neg && String(neg).trim()) payload.negative_tags = String(neg).trim();
   if (Object.keys(meta).length > 1) payload.metadata = meta;

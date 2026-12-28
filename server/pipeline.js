@@ -14,6 +14,7 @@
 import { randomUUID } from 'node:crypto';
 import { analyzeAudio, guessGender } from './providers/audio.js';
 import { composeMinimalTags, vocalTagFromAnalysis } from './generation/styleTags.js';
+import { varyStyle, tempoTag, applyAnalysisDefaults } from './generation/styleVariety.js';
 import { expandLyrics, splitLyricsTitle } from './providers/lyrics.js';
 // 出歌模型不再直连某个厂商：统一走 provider 注册层，由 SONG_PROVIDER 决定用 SUNO 还是 Mureka。
 // 轮询必须回到**提交时用的那个厂商**，所以 submitSong 返回的 provider 会记在 job 上。
@@ -90,6 +91,42 @@ const jobs = new Map(); // jobId -> job
 
 /** 终态：这些状态不会再被任何循环推进（结算过额度就不再动） */
 const TERMINAL_STATUSES = ['success', 'failed', 'rejected'];
+
+// ---------------------------------------------------------------
+// A/B 两面的收尾（2026-12-29 修复「B 面没了」）
+//
+// 一次提交上游返回两首（A/B），通常前后脚完成。旧逻辑「有一首好了就宣布成功」并且宣布后不再轮询，
+// 于是晚几秒完成的 B 面永远停在 processing —— 用户付一次钱只拿到一首。
+// 现在：
+//   ① 两首都好了才宣布成功（结果页 2.0.2 只读一次，两面要一起出现）；
+//   ② B 比 A 晚超过 SIDE_GRACE_MS 才先放 A 给用户听，**之后继续轮询**，B 好了自动补进来；
+//   ③ 单首从提交起超过 SONG_WAIT_MAX_MS 仍没出，判这一首失败，任务不再无限挂着。
+// ---------------------------------------------------------------
+const SIDE_GRACE_MS = Number(process.env.SONG_SIDE_GRACE_MS || 120_000);
+const SONG_WAIT_MAX_MS = Number(process.env.SONG_WAIT_MAX_MS || 20 * 60_000);
+
+/** 还有没做完的歌吗？（上游没出结果，或出了但本地还没转存/裁高光） */
+export function hasPendingSongs(job) {
+  return (job?.songs || []).some((s) => s.status !== 'failed' && !(s.status === 'success' && isLocallyDone(s)));
+}
+
+/** 任务彻底收尾了吗？成功且两面都有结论 / 失败 / 被拦截 —— 只有这时才停止轮询 */
+export function isJobSettled(job) {
+  if (!job) return true;
+  if (job.status === 'failed' || job.status === 'rejected') return true;
+  return job.status === 'success' && !hasPendingSongs(job);
+}
+
+/** 已宣布成功、但还有一面没补齐的任务（重启后要接着轮询；只看 72 小时内的） */
+export function listJobsNeedingPoll(now = Date.now()) {
+  const out = [];
+  for (const job of jobs.values()) {
+    if (job.status !== 'success' || !job.sunoTaskIds?.length) continue;
+    if (now - Number(job.createdAt || 0) > 72 * 3600_000) continue;
+    if (hasPendingSongs(job)) out.push(job.jobId);
+  }
+  return out;
+}
 
 // ---------------------------------------------------------------
 // R2 · 任务持久化接入
@@ -833,7 +870,13 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
 
     // 2) 先定节奏（BPM），再由 BPM 推词数预算，最后才写歌词（R9）
     //    顺序不能反：歌词篇幅取决于语速，而语速取决于 BPM。
-    const rhythm = resolveRhythm(knobs.rhythm);
+    //    先补旋钮（小程序录完立刻生成时由这次分析补齐），再在同一大类里换个具体子风格（10 首别一个味道），
+    //    子风格自带相配的速度；用户亲手选的风格 / 网页端选的节奏一律尊重。
+    knobs = applyAnalysisDefaults(knobs, analysis);
+    const variety = varyStyle({ style: knobs.style, chosen: knobs.chosen, rhythm: knobs.rhythm });
+    if (variety.style) knobs = { ...knobs, style: variety.style };
+    job.styleVariety = variety;
+    const rhythm = variety.rhythm || resolveRhythm(knobs.rhythm);
     const tempo = resolveTempo({ bpm: parseBpm(rhythm), style: knobs.style });
     const targetSec = clampFullDuration(knobs.durationSec);
     job.targetDurationSec = targetSec;
@@ -924,7 +967,9 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
     job.lyricsStats = measureLyrics(lyricBody, brief);
 
     // 3) 组装 SUNO 提示词（复用上面已定的节奏，保证词曲同速）
-    const stylePrompt = buildStylePrompt(analysis, { ...knobs, rhythm });
+    //    ⚠️ 给上游的是**钳制后**的速度（与写词预算同一个 BPM）：以前把原始抽到的 'fast 140 BPM' 发出去，
+    //    歌词却按 88 BPM 慢歌的字数写，词曲错配 → 歌短、节奏怪。
+    const stylePrompt = buildStylePrompt(analysis, { ...knobs, rhythm: tempoTag(tempo.bpm, tempo.tier.id) });
     job.stylePrompt = stylePrompt;
 
     // 4) 提交出歌（代理商返回 2 个任务 / 2 首歌）
@@ -941,6 +986,8 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
       vocalGender: knobs.vocalGender || guessGender(analysis),
       sliders: knobs.sliders,
       makeInstrumental: Boolean(knobs.makeInstrumental),
+      // 期望时长：不传时上游常只给 1–2 分钟（2026-12 实测 65–119 秒）
+      durationSec: targetSec,
     });
     // 埋点：出歌是单次创作里最大的一笔上游开销（SUNO 当前按约 ¥0.40/请求（2首）、Mureka 按配置的单首价×N），
     //    用厂商返回的 costFen（实际花费分），按 job 归集，是算真实毛利的主依据。
@@ -1023,6 +1070,26 @@ export function peekJob(jobId) {
 }
 
 /**
+ * 作者做好分享短视频后记到这首歌上：朋友打开分享页时直接看竖版视频，
+ * 「听整首歌」时轮播作者的照片。只保留最新一次（作者重做会覆盖）。
+ */
+export function recordSongMv(jobId, index, mv) {
+  const job = jobs.get(jobId) || loadJobSync(jobId);
+  const song = job?.songs?.[index];
+  if (!song || !mv?.videoUrl) return false;
+  song.mv = {
+    videoUrl: String(mv.videoUrl),
+    variant: mv.variant === 'full' ? 'full' : 'short',
+    durationSec: Number(mv.durationSec) || 0,
+    slides: Array.isArray(mv.slides) ? mv.slides.slice(0, 9).map(String) : [],
+    updatedAt: Date.now(),
+  };
+  jobs.set(jobId, job);
+  persist(job);
+  return true;
+}
+
+/**
  * 前端轮询：只返回当前状态。
  *
  * ⚠️ S3 起**不再在请求里顺手查上游** —— 上游推进统一由 worker 承担：
@@ -1034,7 +1101,18 @@ export async function getJob(jobId) {
   if (!job) return null;
   // 幂等轻量 updatedAt 由 worker 负责；这里只保证前端拿到的是结构化好的状态
   job.moderationStatus = job.moderation?.status || 'approved';
-  if (job.status === 'success' || job.status === 'failed' || job.status === 'rejected' || !job.sunoTaskIds?.length) {
+  // 超过补拉时限（72 小时，上游链接早已失效）还没补齐的那一面：明确判失败，前端不再显示「还在制作」
+  if (job.status === 'success' && hasPendingSongs(job) && Date.now() - Number(job.createdAt || 0) > 72 * 3600_000) {
+    for (const s of job.songs || []) {
+      if (s.status !== 'success' && s.status !== 'failed') {
+        s.status = 'failed';
+        s.error = s.error || '超过补拉时限';
+      }
+    }
+    persist(job);
+  }
+  // 已成功但还有一面没补齐的，照样催一下 worker（B 面后到时用户刷新就能看到）
+  if (isJobSettled(job) || !job.sunoTaskIds?.length) {
     return job;
   }
   // 「有人在等」是最高优先级的信号：催 worker 立刻去问一次上游。
@@ -1084,13 +1162,54 @@ function isLocallyDone(s) {
   return Boolean(s?.short?.ok || s?.short?.audioUrl || s?.storeError);
 }
 
+/**
+ * 两面出歌后的收尾判定（纯逻辑、无网络，单测直接调）：超时判失败 / 两面齐了宣布成功 / B 晚太久先放 A / 全失败。
+ * @returns {string} 判定前的 job.status（调用方据此决定要不要记 generate_success 事件）
+ */
+export function applySideOutcome(job, now = Date.now()) {
+  const songs = job.songs || [];
+  // 单首超时：上游迟迟不出的那一首判失败（另一首照常给用户），任务不再无限挂着轮询。
+  // 放在本轮查询**之后**：哪怕超时了，也先给上游最后一次机会（重启后补拉 B 面就靠这一次）。
+  if (now - (Number(job.createdAt) || now) > SONG_WAIT_MAX_MS) {
+    for (const s of songs) {
+      // 只在本轮确实问到了上游（不是网络抖动）时才判超时，免得一次查询失败就丢掉一面
+      if (s.status !== 'success' && s.status !== 'failed' && now - Number(s.lastQueryAt || 0) < 60_000) {
+        s.status = 'failed';
+        s.error = s.error || '上游超时未出歌';
+      }
+    }
+  }
+  // 「好了」= 上游完成 + 本地转存/裁高光都做完；上游说做好了但本地还在加工的不算数 ——
+  // 标记成功会让用户拿到一首「没有短歌、没有稳定音频地址」的半成品。
+  const ready = songs.filter((s) => s.status === 'success' && isLocallyDone(s));
+  const pending = songs.filter((s) => s.status !== 'failed' && !(s.status === 'success' && isLocallyDone(s)));
+  if (ready.length && !job.firstReadyAt) job.firstReadyAt = now;
+  if (job.status !== 'success') job.progress = Math.min(97, 72 + ready.length * 12);
+  const statusBefore = job.status;
+  // 两面一起出；B 晚太久才先放 A（之后继续轮询，B 好了自动补上）
+  const releaseNow = ready.length > 0 && (pending.length === 0 || now - job.firstReadyAt >= SIDE_GRACE_MS);
+
+  if (job.status !== 'success' && releaseNow) {
+    job.status = 'success';
+    job.audioUrl = ready[0]?.audioUrl || '';
+    job.stage = 'done';
+    job.progress = 100;
+    if (pending.length) job.sidePendingAtRelease = pending.map((s) => s.index);
+  } else if (job.status !== 'success' && songs.length && songs.every((s) => s.status === 'failed')) {
+    job.status = 'failed';
+    job.error = songs.map((s) => s.error).filter(Boolean).join(' | ') || '生成失败';
+    job.stage = 'failed';
+  }
+  return statusBefore;
+}
+
 /** 同一进程内，同一任务同时在跑的推进只允许一个 —— 重活（下载+ffmpeg）不该做两遍 */
 const advancing = new Set();
 
 export async function advanceUpstream(jobId) {
   if (advancing.has(jobId)) {
     const cur = jobs.get(jobId) || (await loadJobFromDisk(jobId));
-    return { job: cur, advanced: false, terminal: cur ? TERMINAL_STATUSES.includes(cur.status) : true };
+    return { job: cur, advanced: false, terminal: cur ? isJobSettled(cur) : true };
   }
   advancing.add(jobId);
   try {
@@ -1106,7 +1225,8 @@ async function doAdvanceUpstream(jobId) {
   // 本进程接手：后续读改写都落在内存这份上，最后一次性回写
   jobs.set(jobId, job);
 
-  if (job.status === 'success' || job.status === 'failed' || job.status === 'rejected') {
+  // ⚠️ 「成功」不等于收尾：先放给用户听的 A 面之外，B 面可能还在上游做 —— 要接着问
+  if (isJobSettled(job)) {
     return { job, advanced: false, terminal: true };
   }
   if (!job.sunoTaskIds?.length) {
@@ -1122,6 +1242,7 @@ async function doAdvanceUpstream(jobId) {
       if (s.status === 'success' && isLocallyDone(s)) return;
       try {
         const q = await querySong(s.taskId, job.songProvider);
+        s.lastQueryAt = Date.now();
         s.status = q.status;
         s.rawStatus = q.rawStatus;
         // AI 歌名优先（用户可在分享时改）；只有我们没歌名时才采用 SUNO 回传的
@@ -1238,24 +1359,7 @@ async function doAdvanceUpstream(jobId) {
     })
   );
 
-  const songs = job.songs || [];
-  const succeeded = songs.filter((s) => s.status === 'success');
-  // 上游说做好了、但本地还没加工完的（正在下载/裁高光分享版）不算数 ——
-  // 标记成功会让用户拿到一首「没有短歌、没有稳定音频地址」的半成品。
-  const stillWorking = succeeded.filter((s) => !isLocallyDone(s));
-  job.progress = Math.min(97, 72 + succeeded.filter((s) => isLocallyDone(s)).length * 12);
-  const statusBefore = job.status;
-
-  if (succeeded.length && stillWorking.length === 0) {
-    job.status = 'success';
-    job.audioUrl = songs.find((s) => s.status === 'success')?.audioUrl || '';
-    job.stage = 'done';
-    job.progress = 100;
-  } else if (songs.length && songs.every((s) => s.status === 'failed')) {
-    job.status = 'failed';
-    job.error = songs.map((s) => s.error).filter(Boolean).join(' | ') || '生成失败';
-    job.stage = 'failed';
-  }
+  const statusBefore = applySideOutcome(job, Date.now());
   if (job.status !== statusBefore && (job.status === 'success' || job.status === 'failed')) {
     recordServerEvent(job.status === 'success' ? 'generate_success' : 'generate_fail', job.userId || '', {
       jobId: job.jobId,
@@ -1271,7 +1375,7 @@ async function doAdvanceUpstream(jobId) {
   // R2：一次轮询往往会推进「转存 + 裁高光分享版 + 输出检测」，落一次盘把这段进度固化下来
   persist(job);
 
-  const terminal = job.status === 'success' || job.status === 'failed' || job.status === 'rejected';
+  const terminal = isJobSettled(job);
   if (terminal) void removeJobPayload(jobId).catch(() => {}); // 终态：入参彻底无用
   return { job, advanced: true, terminal };
 }

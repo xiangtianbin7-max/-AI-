@@ -23,7 +23,7 @@
           <view class="ab__led {{songIndex === index ? 'ab__led--on' : ''}}"></view>
           <text class="mono ab__side">{{index === 0 ? 'A SIDE' : 'B SIDE'}}</text>
         </view>
-        <text class="ab__title">{{item.title || (index === 0 ? '第一首' : '第二首')}}</text>
+        <text class="ab__title">{{item.status === 'failed' ? '这次没做出来' : (item.status && item.status !== 'success' ? '还在制作…' : (item.title || (index === 0 ? '第一首' : '第二首')))}}</text>
       </view>
     </view>
 

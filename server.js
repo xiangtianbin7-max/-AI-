@@ -31,10 +31,10 @@ import { wechatAccessToken } from './server/safety/moderation.js';
 import { songReadyTemplateId, subscribeSongReady, notifySongReady } from './server/notify/songReady.js';
 import { unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { startPipeline, getJob, getTranscodeInfo, peekJob, getProviderInfo, getPersistenceInfo } from './server/pipeline.js';
+import { startPipeline, getJob, getTranscodeInfo, peekJob, getProviderInfo, getPersistenceInfo, recordSongMv } from './server/pipeline.js';
 import { isFfmpegUsable, toWav16k } from './server/utils/transcode.js';
 import { ensureFormat, mimeForFormat, publicAudioToFs } from './server/utils/derive.js';
-import { renderShareVideo } from './server/utils/shareVideo.js';
+import { renderShareVideo, saveShareSlides } from './server/utils/shareVideo.js';
 // 音频清理：WAV 是「点下载时按需生成」的无压缩产物（短歌一份 11.5MB），
 // 用完就该清。作品的 m4a/mp3 属于用户资产，本模块永不触碰。详见 server/utils/audioCleanup.js
 import { sweepAudio, statAudioDir } from './server/utils/audioCleanup.js';
@@ -1779,6 +1779,10 @@ function sharedJobView(job, shareToken) {
       styleName: s.styleName || '',
       lyrics: s.lyrics || '',
       shortAvailable: Boolean(s.short?.audioUrl),
+      // 作者做过分享短视频：朋友页优先展示竖版视频 + 「听整首歌」照片轮播
+      mv: s.mv?.videoUrl
+        ? { videoUrl: s.mv.videoUrl, variant: s.mv.variant || 'short', durationSec: Number(s.mv.durationSec) || 0, slides: Array.isArray(s.mv.slides) ? s.mv.slides : [] }
+        : null,
       short: s.short
         ? {
             durationSec: Number(s.short.durationSec || 0) || 0,
@@ -1977,6 +1981,14 @@ app.post('/api/v1/video/:jobId/:index', async (req, res) => {
     }
 
     recordServerEvent('mv_done', job.userId || '', { variant, cached: Boolean(result.cached) });
+    // 记到这首歌上：朋友打开分享页看到的就是这段竖版视频；「听整首歌」轮播作者照片（干净照片，不带字）。
+    // 记录失败不影响作者拿到视频。
+    try {
+      const slides = await saveShareSlides(song.audioUrl || audioPublicPath, Array.isArray(req.body?.slides) ? req.body.slides : []);
+      recordSongMv(job.jobId, idx, { videoUrl: result.publicPath, variant, durationSec: result.durationSec, slides });
+    } catch (e) {
+      logWarn('share_mv_record_failed', { jobId: job.jobId, message: String(e?.message || e) });
+    }
     return res.json({
       ok: true,
       videoUrl: result.publicPath,
