@@ -1,10 +1,10 @@
 /**
  * 「先听再说」：没登录的访客在工作台上方先听几首哼出来的歌，知道这是什么再决定要不要试。
- * 内容由服务器 /api/v1/showcase 提供（作者本人同意公开的歌）；有原声的，先听原声再听成歌。
+ * 内容由服务器 /api/v1/showcase 提供（作者本人同意公开的歌）。只放成歌，不放任何原声哼唱（隐私）。
  * 每首标「AI 生成」（合规要求）。
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { Play, Pause, Mic, ArrowDown } from 'lucide-react';
+import { Play, Pause, ArrowDown } from 'lucide-react';
 import { track } from '../services/track';
 
 interface ShowcaseItem {
@@ -13,8 +13,6 @@ interface ShowcaseItem {
   kind: 'full' | 'clip';
   songUrl: string;
   songSec: number;
-  humUrl?: string;
-  humSec?: number;
   lyricsPreview: string[];
 }
 
@@ -44,8 +42,8 @@ export const ShowcaseSection: React.FC<{ onTry?: () => void; layout?: 'grid' | '
 
   if (!items.length) return null;
 
-  const play = (it: ShowcaseItem, part: 'hum' | 'song') => {
-    const key = `${it.id}:${part}`;
+  const play = (it: ShowcaseItem) => {
+    const key = it.id;
     if (!audioRef.current) {
       const a = new Audio();
       a.preload = 'none';
@@ -59,11 +57,11 @@ export const ShowcaseSection: React.FC<{ onTry?: () => void; layout?: 'grid' | '
       setPlaying('');
       return;
     }
-    a.src = part === 'hum' ? String(it.humUrl) : it.songUrl;
+    a.src = it.songUrl;
     setProgress(0);
     void a.play().then(() => {
       setPlaying(key);
-      track('showcase', { action: 'play', id: it.id, part });
+      track('showcase', { action: 'play', id: it.id });
     }).catch(() => setPlaying(''));
   };
 
@@ -84,8 +82,7 @@ export const ShowcaseSection: React.FC<{ onTry?: () => void; layout?: 'grid' | '
 
       <div className={side ? 'mt-3 grid grid-cols-1 gap-2.5' : 'mt-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3'}>
         {items.map((it) => {
-          const songOn = playing === `${it.id}:song`;
-          const humOn = playing === `${it.id}:hum`;
+          const songOn = playing === it.id;
           return (
             <div key={it.id} className="rounded-xl bg-[#111315] border border-[#262A2E] p-3.5 flex flex-col">
               <div className="flex items-center gap-2">
@@ -96,18 +93,12 @@ export const ShowcaseSection: React.FC<{ onTry?: () => void; layout?: 'grid' | '
                 <p className="mt-1.5 text-[12px] leading-5 text-[#A4ACB8] line-clamp-2">{it.lyricsPreview.join(' / ')}</p>
               )}
               <div className="mt-auto pt-3 flex flex-col gap-2">
-                {it.humUrl && (
-                  <button onClick={() => play(it, 'hum')} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-[#2E3339] text-left text-[12px] text-[#C3C9D1] hover:bg-[#1E2226] cursor-pointer">
-                    {humOn ? <Pause className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
-                    <span>先听原声哼唱{it.humSec ? ` · ${fmt(it.humSec)}` : ''}</span>
-                  </button>
-                )}
-                <button onClick={() => play(it, 'song')} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#22272C] text-left text-[12px] text-white hover:bg-[#2A3036] cursor-pointer">
+                <button onClick={() => play(it)} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#22272C] text-left text-[12px] text-white hover:bg-[#2A3036] cursor-pointer">
                   {songOn ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                  <span>{it.humUrl ? '再听做成的歌' : '听这首歌'} · {it.kind === 'clip' ? `高光片段 ${fmt(it.songSec)}` : `完整版 ${fmt(it.songSec)}`}</span>
+                  <span>听这首歌 · {it.kind === 'clip' ? `高光片段 ${fmt(it.songSec)}` : `完整版 ${fmt(it.songSec)}`}</span>
                 </button>
                 <div className="h-0.5 rounded bg-[#22272B] overflow-hidden">
-                  <div className="h-full bg-[#00E57A]" style={{ width: songOn || humOn ? `${progress}%` : '0%' }} />
+                  <div className="h-full bg-[#00E57A]" style={{ width: songOn ? `${progress}%` : '0%' }} />
                 </div>
               </div>
             </div>

@@ -1,7 +1,7 @@
 // 网页「先听再说」示例歌：没登录的访客一进来就能听。
 //
 // 内容来自服务器上的 data/showcase/showcase.json（不进代码仓库），音频放在 public/audio/showcase/。
-// 只有作者本人同意公开的歌才放进来；原声（作者自己的哼唱）要作者听过确认后才写 humUrl。
+// 只有作者本人同意公开的歌才放进来。**只放成歌，任何人的原声哼唱都不公开**（隐私），所以没有原声字段。
 // 这里只做读取和清洗：字段白名单、地址必须在 /audio/showcase/ 下、条数和长度有上限。
 
 import { readFile } from 'node:fs/promises';
@@ -24,14 +24,12 @@ export function cleanShowcase(raw) {
     const id = str(it?.id, 40);
     const songUrl = String(it?.songUrl || '');
     if (!ID_RE.test(id) || !URL_RE.test(songUrl) || out.some((x) => x.id === id)) continue;
-    const humUrl = URL_RE.test(String(it?.humUrl || '')) ? String(it.humUrl) : '';
     out.push({
       id,
       title: str(it?.title, 24) || '未命名的歌',
       kind: it?.kind === 'clip' ? 'clip' : 'full',
       songUrl,
       songSec: sec(it?.songSec),
-      ...(humUrl ? { humUrl, humSec: sec(it?.humSec) } : {}),
       lyricsPreview: (Array.isArray(it?.lyricsPreview) ? it.lyricsPreview : []).map((l) => str(l, 40)).filter(Boolean).slice(0, 4),
     });
     if (out.length >= MAX_ITEMS) break;
