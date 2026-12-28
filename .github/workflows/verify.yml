@@ -117,6 +117,9 @@ jobs:
       - name: My songs homepage (privacy, own songs only, turn off)
         run: node tools/test-homepage.mjs
 
+      - name: Stale orders checked with WeChat, pay health, web funnel
+        run: node tools/test-order-reconcile.mjs
+
       - name: Generation knob whitelist
         run: node tools/test-generation-knobs.mjs
 

@@ -628,6 +628,29 @@ export function viralStats({ fromDay, toDay }, opts = {}) {
  * 付款卡在哪：点了购买的人数 / 失败按原因、错误码、系统分组 / 每天失败数。
  * 只来自客户端 pay_open、pay_fail 事件；真正付成的笔数由订单库给出（见 reports.quality）。
  */
+/**
+ * 网页端漏斗计数（各步各自去重的人数，不是同一批人逐步追踪；网页量小，看趋势足够）。
+ * 「在网页上生成」来自服务端 generate_submit.platform='web'，从 2026-12-28 版本起才有。
+ */
+export function webFunnelStats({ fromDay, toDay }, opts = {}) {
+  const d = db(opts);
+  const base = 'FROM events WHERE day>=? AND day<=?';
+  const one = (sql) => Number(d.prepare(sql).get(fromDay, toDay)?.n || 0);
+  const step = "json_extract(props,'$.step')";
+  const action = "json_extract(props,'$.action')";
+  return {
+    visitors: one(`SELECT COUNT(DISTINCT uid) n ${base} AND event='web_visit'`),
+    loginOpen: one(`SELECT COUNT(DISTINCT uid) n ${base} AND event='web_login' AND (${step} IN ('open','open_from_works','show_code') OR ${step} LIKE 'need_%')`),
+    loginOk: one(`SELECT COUNT(DISTINCT uid) n ${base} AND event='web_login' AND ${step}='confirmed'`),
+    generated: one(`SELECT COUNT(DISTINCT uid) n ${base} AND event='generate_submit' AND platform='web'`),
+    generations: one(`SELECT COUNT(*) n ${base} AND event='generate_submit' AND platform='web'`),
+    homepagePublishers: one(`SELECT COUNT(DISTINCT uid) n ${base} AND event='homepage' AND ${action}='publish'`),
+    homepageViews: one(`SELECT COUNT(*) n ${base} AND event='homepage' AND ${action}='view'`),
+    homepagePlays: one(`SELECT COUNT(*) n ${base} AND event='homepage' AND ${action}='play'`),
+    homepageCta: one(`SELECT COUNT(*) n ${base} AND event='homepage' AND ${action}='cta'`),
+  };
+}
+
 export function payFailStats({ fromDay, toDay }, opts = {}) {
   const d = db(opts);
   const opens = d

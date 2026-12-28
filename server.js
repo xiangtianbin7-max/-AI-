@@ -151,8 +151,15 @@ import {
   makeOutTradeNo,
   markCredited,
   markPaid,
-  sweepStaleOrders,
+  closeOrder,
 } from './server/store/orderStore.js';
+import {
+  reconcileStaleOrders,
+  virtualStatusOutcome,
+  isNoSuchWxOrder,
+  nativeTradeOutcome,
+  isNoSuchNativeOrder,
+} from './server/payments/orderReconcile.js';
 import {
   getAssetStats,
   getUsageByUser as getAssetUsageByUser,
@@ -1214,6 +1221,109 @@ app.post('/api/v1/virtualpay/order', async (req, res) => {
 
 // 支付面板返回后主动查单。回调延迟/丢失时，只在微信明确返回“已支付”后
 // 幂等入账，并主动通知平台已经发货，让用户无需退出或重新登录。
+
+/**
+ * 请求来自哪一端：小程序 wx.request 的 Referer 固定是 https://servicewechat.com/<appid>/…；
+ * 浏览器请求带 Origin / Sec-Fetch-* / 网页 Referer。只用于统计（网页漏斗），不用于任何权限判断。
+ */
+function clientOf(req) {
+  const ref = String(req.headers?.referer || '');
+  if (/servicewechat\.com/i.test(ref)) return 'mp';
+  if (req.headers?.origin || req.headers?.['sec-fetch-site'] || /^https?:\/\//i.test(ref)) return 'web';
+  return '';
+}
+
+/**
+ * 微信虚拟支付查单结果 → 入账。用户主动查单、定时核对超时订单共用这一段，校验完全一致：
+ * 订单号与金额必须和本地一致才入账；入账后补发「已发货」通知（失败不影响入账，回调或下次核对会再补）。
+ */
+async function settleFromVirtualRemote(order, remote, tag = 'virtualpay/query') {
+  if (String(remote?.order_id || '') !== order.outTradeNo || Number(remote?.order_fee) !== order.amountFen) {
+    return { ok: false, error: '微信订单信息与本地订单不一致', errorCode: 'ORDER_MISMATCH' };
+  }
+  const settled = await settleVirtualPurchase(order, {
+    amountFen: Number(remote.order_fee),
+    transactionId: String(remote.wxpay_order_id || remote.wx_order_id || ''),
+  });
+  if (!settled.ok) return { ok: false, error: settled.error || '额度入账失败', errorCode: 'CREDIT_FAILED' };
+  if (Number(remote.status) !== 4) {
+    try {
+      await notifyVirtualGoodsProvided({ outTradeNo: order.outTradeNo, wxOrderId: String(remote.wx_order_id || '') });
+    } catch (e) {
+      // 权益已安全入账；平台发货状态稍后可由回调重试/后台补偿，不让用户重复付款。
+      logWarn(`[${tag}] notify_provide_goods 暂时失败`, e?.message || String(e));
+    }
+  }
+  return { ok: true };
+}
+
+/**
+ * 定时核对用：问微信这笔超时订单到底付没付。付了就入账（返回 paid），没付给出关闭原因。
+ * 只读查询 + 与回调同一个幂等入账闸门，不会重复加次数。
+ */
+async function checkOrderWithWechat(order) {
+  if (order.channel === 'wx_virtual_goods') {
+    if (!isVirtualPayConfigured()) return { state: 'unpaid', reason: 'timeout' };
+    const user = await getUser(order.userId).catch(() => null);
+    const openid = String(user?.identities?.openid || '');
+    if (!openid) return { state: 'unpaid', reason: 'timeout' };
+    let result;
+    try {
+      result = await queryVirtualPayOrder({ openid, outTradeNo: order.outTradeNo });
+    } catch (e) {
+      if (isNoSuchWxOrder(e)) return { state: 'unpaid', reason: 'no_wx_order' };
+      return { state: 'unknown', error: String(e?.message || e) };
+    }
+    const remote = result?.order || {};
+    const verdict = virtualStatusOutcome(remote.status);
+    if (!verdict.paid) return verdict.reason ? { state: 'unpaid', reason: verdict.reason } : { state: 'unknown', error: `status ${remote.status}` };
+    const settled = await settleFromVirtualRemote(order, remote, 'order-reconcile');
+    if (!settled.ok) return { state: 'unknown', error: settled.error };
+    logWarn('[order-reconcile] 补入账：微信显示已付款但本地未到账', { outTradeNo: order.outTradeNo, userId: order.userId });
+    return { state: 'paid' };
+  }
+  if (order.channel === 'wx_native') {
+    if (!isWxpayConfigured()) return { state: 'unpaid', reason: 'timeout' };
+    let r;
+    try {
+      r = await settleOrderByQuery(order.outTradeNo, order.userId);
+    } catch (e) {
+      if (isNoSuchNativeOrder(e)) return { state: 'unpaid', reason: 'no_wx_order' };
+      return { state: 'unknown', error: String(e?.message || e) };
+    }
+    if (r.ok && r.paid) {
+      await mirrorWxpayPaid(order.outTradeNo);
+      logWarn('[order-reconcile] 补入账：网页扫码订单微信显示已付款', { outTradeNo: order.outTradeNo, userId: order.userId });
+      return { state: 'paid' };
+    }
+    if (!r.ok) return { state: 'unknown', error: r.error || r.errorCode };
+    const verdict = nativeTradeOutcome(r.tradeState);
+    return verdict.reason ? { state: 'unpaid', reason: verdict.reason } : { state: 'unknown', error: `trade_state ${r.tradeState}` };
+  }
+  return { state: 'unpaid', reason: 'timeout' };
+}
+
+let reconcileRunning = false;
+async function runOrderReconcile(tag = 'timer') {
+  if (reconcileRunning) return { ok: false, error: '上一轮核对还没结束，请稍后再试' };
+  reconcileRunning = true;
+  try {
+    const r = await reconcileStaleOrders({
+      pending: await listOrders({ status: 'pending' }),
+      check: checkOrderWithWechat,
+      close: (o, reason) => closeOrder(o.outTradeNo, reason),
+      ttlMin: Number(process.env.ORDER_PENDING_TTL_MIN || 30),
+    });
+    if (r.checked) console.log(`[order-reconcile] ${tag}：核对 ${r.checked} 笔，补入账 ${r.credited}，关闭 ${r.closed}，稍后再查 ${r.kept}`);
+    return r;
+  } catch (e) {
+    logWarn('[order-reconcile] 失败', e?.message || String(e));
+    return { ok: false, error: String(e?.message || e) };
+  } finally {
+    reconcileRunning = false;
+  }
+}
+
 app.get('/api/v1/virtualpay/query/:outTradeNo', async (req, res) => {
   try {
     if (!isVirtualPayConfigured()) {
@@ -1241,23 +1351,8 @@ app.get('/api/v1/virtualpay/query/:outTradeNo', async (req, res) => {
     if (![2, 3, 4].includes(status)) {
       return res.json({ ok: true, paid: false, credited: false, status, outTradeNo });
     }
-    if (String(remote.order_id || '') !== outTradeNo || Number(remote.order_fee) !== order.amountFen) {
-      return res.status(409).json({ error: '微信订单信息与本地订单不一致', errorCode: 'ORDER_MISMATCH' });
-    }
-    const settled = await settleVirtualPurchase(order, {
-      amountFen: Number(remote.order_fee),
-      transactionId: String(remote.wxpay_order_id || remote.wx_order_id || ''),
-    });
-    if (!settled.ok) return res.status(409).json({ error: settled.error || '额度入账失败', errorCode: 'CREDIT_FAILED' });
-
-    if (status !== 4) {
-      try {
-        await notifyVirtualGoodsProvided({ outTradeNo, wxOrderId: String(remote.wx_order_id || '') });
-      } catch (e) {
-        // 权益已安全入账；平台发货状态稍后可由回调重试/后台补偿，不让用户重复付款。
-        logWarn('[virtualpay/query] notify_provide_goods 暂时失败', e?.message || String(e));
-      }
-    }
+    const settled = await settleFromVirtualRemote(order, remote);
+    if (!settled.ok) return res.status(409).json({ error: settled.error, errorCode: settled.errorCode });
     return res.json({ ok: true, paid: true, credited: true, credits: order.credits, outTradeNo });
   } catch (e) {
     logError('[virtualpay/query]', e);
@@ -1600,7 +1695,7 @@ app.post('/api/v1/generate', async (req, res) => {
     }
     // ref：好友从分享页点「我也哼两句」来的，记下来源歌曲，作者那边才能看到「几位朋友也做了一首」
     const ref = isJobId(refJob) && String(refJob) !== jobId ? String(refJob) : '';
-    recordServerEvent('generate_submit', ownerId, { jobId, bucket: rsv.used, platform: ident.via === 'token' ? '' : 'device', pro: usesProKnobs(knobs), ref });
+    recordServerEvent('generate_submit', ownerId, { jobId, bucket: rsv.used, platform: ident.via === 'token' ? clientOf(req) : 'device', pro: usesProKnobs(knobs), ref });
 
     const job = startPipeline({
       audioBase64,
@@ -2272,9 +2367,10 @@ app.get('/api/v1/admin/orders/stat', async (req, res) => {
   res.json({ ...s, revenueYuan: Number((s.revenueFen / 100).toFixed(2)) });
 });
 
+// 后台按钮：先向微信核对，付了的补入账，没付的按原因关闭（和每 10 分钟的定时核对是同一段逻辑）
 app.post('/api/v1/admin/orders/sweep', async (req, res) => {
   if (!requireAdmin(req, res)) return;
-  res.json(await sweepStaleOrders({}));
+  res.json(await runOrderReconcile('admin'));
 });
 
 // ── 经营分析：总览 / 漏斗 / 渠道广告 / 首页体验 / 留存 / 习惯 / 用户 / 财务 ──
@@ -2305,6 +2401,7 @@ analyticsRoute('/api/v1/admin/analytics/habits', (req) => reports.habits({ days:
 analyticsRoute('/api/v1/admin/analytics/quality', (req) => reports.quality({ days: daysOf(req) }));
 analyticsRoute('/api/v1/admin/analytics/viral', (req) => reports.viral({ days: daysOf(req) }));
 analyticsRoute('/api/v1/admin/analytics/finance', (req) => reports.finance({ days: daysOf(req) }));
+analyticsRoute('/api/v1/admin/analytics/web', (req) => reports.webFunnel({ days: daysOf(req) }));
 analyticsRoute('/api/v1/admin/analytics/users', (req) => reports.userList({
   q: String(req.query.q || '').slice(0, 60),
   platform: String(req.query.platform || ''),
@@ -2496,6 +2593,16 @@ app.listen(PORT, () => {
       else logWarn(`[api-registry] 同步跳过：${r.error}`);
     })
     .catch((e) => logWarn('[api-registry] 同步失败：', e?.message || e));
+
+  // 超时未付订单：每 10 分钟向微信核对一次（付了补入账，没付按原因关闭）。ORDER_RECONCILE_MINUTES=0 关闭。
+  const RECONCILE_MIN = Number(process.env.ORDER_RECONCILE_MINUTES ?? 10);
+  if (RECONCILE_MIN > 0) {
+    const first = setTimeout(() => void runOrderReconcile('startup'), 60 * 1000);
+    first.unref?.();
+    const t = setInterval(() => void runOrderReconcile('timer'), RECONCILE_MIN * 60 * 1000);
+    t.unref?.();
+    console.log(`[order-reconcile] 已启用，每 ${RECONCILE_MIN} 分钟核对一次超时未付订单`);
+  }
 
   // 启动先跑一次（清历史残留），之后定时清。定时器 unref，不阻止进程退出。
   runSweep().then(() => {
