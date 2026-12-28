@@ -42,6 +42,7 @@ export const EVENTS = {
   survey_answer: ['q', 'a'],
   web_login: ['step'],
   homepage: ['action', 'src'],
+  showcase: ['action', 'id', 'part'],
   pro_option: ['option', 'value'],
   // 以下只由服务端写（客户端上报同名事件会被拒绝，见 CLIENT_FORBIDDEN）
   generate_submit: ['jobId', 'bucket', 'platform', 'pro', 'ref'],
@@ -648,6 +649,8 @@ export function webFunnelStats({ fromDay, toDay }, opts = {}) {
     homepageViews: one(`SELECT COUNT(*) n ${base} AND event='homepage' AND ${action}='view'`),
     homepagePlays: one(`SELECT COUNT(*) n ${base} AND event='homepage' AND ${action}='play'`),
     homepageCta: one(`SELECT COUNT(*) n ${base} AND event='homepage' AND ${action}='cta'`),
+    showcasePlays: one(`SELECT COUNT(*) n ${base} AND event='showcase' AND ${action}='play'`),
+    showcaseListeners: one(`SELECT COUNT(DISTINCT uid) n ${base} AND event='showcase' AND ${action}='play'`),
   };
 }
 

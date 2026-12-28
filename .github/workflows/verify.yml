@@ -120,6 +120,9 @@ jobs:
       - name: Stale orders checked with WeChat, pay health, web funnel
         run: node tools/test-order-reconcile.mjs
 
+      - name: Web listen-first showcase
+        run: node tools/test-showcase.mjs
+
       - name: Generation knob whitelist
         run: node tools/test-generation-knobs.mjs
 

@@ -15,6 +15,7 @@ import {
 // 海报上的「这首歌」小程序码：scene 只能放 32 字符，用短码映射到 jobId + A/B 面
 import { shareCodeFor, resolveShareCode, isShareCode, isJobId } from './server/store/shareCodeStore.js';
 import { getHomepage, getHomepageByCode, saveHomepage, isHomepageCode, MAX_PICKS } from './server/store/homepageStore.js';
+import { loadShowcase } from './server/store/showcaseStore.js';
 import * as reports from './server/analytics/reports.js';
 import { sanitizeKnobs, usesProKnobs } from './server/generation/knobs.js';
 // 网页扫码登录（手机作品同步到网页）：详见 server/security/webLogin.js
@@ -753,6 +754,12 @@ app.get('/api/v1/share/resolve/:code', cheapGuard('share_resolve'), async (req, 
     logError('[share/resolve]', e);
     res.status(500).json({ error: '暂时打不开这首歌', errorCode: 'SHARE_RESOLVE_FAILED' });
   }
+});
+
+// 网页「先听再说」示例歌：不用登录，访客一进来就能听（内容在服务器 data/showcase/showcase.json）
+app.get('/api/v1/showcase', cheapGuard('share_resolve'), async (req, res) => {
+  res.set('Cache-Control', 'public, max-age=60');
+  res.json({ ok: true, items: await loadShowcase() });
 });
 
 // ── 我的歌曲主页：hum2.cn/u/<短码>，作者自己挑歌公开，朋友打开就能听 ─────────────
