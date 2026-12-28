@@ -15,6 +15,7 @@ import { MVMakerModal } from './components/MVMakerModal';
 import { AudioExportModal } from './components/AudioExportModal';
 import { WebFrontendStudio } from './components/WebFrontendStudio';
 import { ShowcaseSection } from './components/ShowcaseSection';
+import { IcpFooter } from './components/IcpFooter';
 
 import { HomePage } from './pages/HomePage';
 import { RecordReviewPage } from './pages/RecordReviewPage';
@@ -286,6 +287,9 @@ export default function App() {
         onConfirm={handleConfirmPayment}
         onPaid={handlePaid}
       />
+
+      {/* 页脚：ICP 备案号（网站必须展示）+ 介绍页链接 */}
+      <IcpFooter />
 
       {/* WeChat Share Bottom Sheet Modal */}
       <WeChatShareModal

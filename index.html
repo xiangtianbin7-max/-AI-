@@ -3,8 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <title>哼两句成歌 - 声音录制与AI音乐工坊</title>
-    <meta name="description" content="随便录点什么，AI 还你一首完整的歌。复古实体音乐工作站。" />
+    <title>哼两句成歌 · 哼 10 秒，AI 帮你做成一首完整的歌</title>
+    <meta name="description" content="对着麦克风哼 10 秒左右的旋律，AI 写词、编曲、演唱，一次给你 A/B 两版完整歌曲。网页版 hum2.cn，也可以在微信里搜索「哼两句成歌」小程序。" />
+    <meta name="keywords" content="哼两句成歌,哼歌成曲,AI 写歌,AI 作曲,哼唱生成歌曲,AI 音乐" />
+    <link rel="canonical" href="https://hum2.cn/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="哼两句成歌" />
+    <meta property="og:title" content="哼两句成歌 · 哼 10 秒，AI 帮你做成一首完整的歌" />
+    <meta property="og:description" content="哼一段旋律，AI 写词、编曲、演唱，一次给你两个版本。" />
+    <meta property="og:url" content="https://hum2.cn/" />
     <script>
       // Shield against third-party extension injection errors (e.g., MetaMask in sandboxed iframe)
       window.addEventListener('unhandledrejection', function (e) {
@@ -39,7 +46,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=VT323&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
   </head>
   <body class="bg-[#181B1C] text-[#2D3436] antialiased">
-    <div id="root"></div>
+    <!-- 页面脚本加载前显示的内容（也是搜索引擎能读到的文字）；工作台加载后会被替换 -->
+    <div id="root"><div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;color:#8c939e;font:14px/1.7 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif"><h1 style="margin:0;font-size:18px;color:#e6e9ed">哼两句成歌</h1><p style="margin:0">哼 10 秒，AI 帮你写词、编曲、演唱，做成一首完整的歌。</p><p style="margin:0">正在打开工作台… · <a href="/about/" style="color:#c3c9d1">了解哼两句成歌</a></p></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

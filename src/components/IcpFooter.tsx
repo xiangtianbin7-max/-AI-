@@ -15,12 +15,14 @@ const BEIAN_URL = 'https://beian.miit.gov.cn';
 export const IcpFooter: FC = () => {
   if (!ICP_NO) return null;
   return (
-    <footer className="w-full py-4 text-center text-[11px] text-[#B2BEC3] leading-relaxed">
+    <footer className="w-full py-4 text-center text-[11px] text-[#8C939E] leading-relaxed">
+      <a href="/about/" className="hover:text-[#C3C9D1] transition-colors">关于哼两句成歌</a>
+      <span className="mx-2">·</span>
       <a
         href={BEIAN_URL}
         target="_blank"
         rel="noreferrer noopener"
-        className="hover:text-[#636E72] transition-colors"
+        className="hover:text-[#C3C9D1] transition-colors"
       >
         {ICP_NO}
       </a>
