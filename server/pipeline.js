@@ -1138,12 +1138,13 @@ async function doAdvanceUpstream(jobId) {
           const candidates = [q.audioUrl, ...(q.audioAlternates || [])].filter(Boolean);
           let saved = { ok: false };
           for (const u of candidates) {
-            // 传 userId + jobId → 对象 key 目录化为 users/<userId>/<jobId>/full.mp3，
-            // 这样才能按用户统计占用、按用户清理、按前缀迁桶。
+            // 传 userId + jobId → 对象 key 目录化为 users/<userId>/<jobId>/full.mp3（B 版 full-b.mp3），
+            // 这样才能按用户统计占用、按用户清理、按前缀迁桶。side 必传：A/B 两版各存一个文件，不能互相覆盖。
             saved = await storeAudio(u, `${jobId}_${s.index}`, {
               userId: job.userId,
               jobId,
               kind: 'full',
+              side: s.index,
             });
             if (saved.ok) {
               s.sourceUrl = u;
