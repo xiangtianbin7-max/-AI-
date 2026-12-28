@@ -44,6 +44,7 @@ export const FunnelPage: React.FC = () => {
       </div>
       {loading && <Spinner />}
       <ErrorBox error={error} onRetry={reload} />
+      <WebFunnel days={days} />
       {data && (
         <>
           <Notice>{data.note}</Notice>
@@ -104,6 +105,29 @@ export const FunnelPage: React.FC = () => {
           </Panel>
         </>
       )}
+    </div>
+  );
+};
+
+/** 网页端漏斗：网页登录的人在用户表里算小程序用户，上面的平台筛选看不到他们，所以单独按网页事件统计 */
+const WebFunnel: React.FC<{ days: number }> = ({ days }) => {
+  const { data, error, reload } = useApi(() => analytics.web(days), [days]);
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (!data) return null;
+  const steps: FunnelStep[] = data.steps || [];
+  const x = data.extra || {};
+  return (
+    <div className="grid grid-cols-1 xl:grid-cols-[1fr_20rem] gap-4">
+      <Panel title="网页端漏斗" desc={`${steps[0]?.users ?? 0} 人打开网页；${data.note}`}>
+        <FunnelBars steps={steps} />
+      </Panel>
+      <Panel title="网页端明细">
+        <ul className="space-y-3 adm-body">
+          <li><div className="adm-meta">网页上生成</div><div className="adm-h3 mt-0.5">{x.generations ?? 0} 首</div></li>
+          <li><div className="adm-meta">网页扫码下单 / 到账</div><div className="adm-h3 mt-0.5">{x.nativeOrders ?? 0} / {x.nativePaid ?? 0} 笔</div></li>
+          <li><div className="adm-meta">歌曲主页被打开 / 播放 / 点小程序码</div><div className="adm-h3 mt-0.5">{x.homepageViews ?? 0} / {x.homepagePlays ?? 0} / {x.homepageCta ?? 0}</div></li>
+        </ul>
+      </Panel>
     </div>
   );
 };

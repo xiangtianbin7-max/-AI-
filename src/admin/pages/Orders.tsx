@@ -10,12 +10,57 @@ import { Button, ErrorBox, Input, Kpi, Notice, Panel, RangeTabs, Select, Spinner
 import { ORDER_STATUS } from './Users';
 
 const SKU_LABEL: Record<string, string> = { credits_7_tier1: '7 次创作包', credits_31_tier2: '31 次创作包' };
-const PAY_CHANNEL: Record<string, string> = { wxpay: '微信支付', virtualpay: '虚拟支付', h5: '网页支付' };
+const PAY_CHANNEL: Record<string, string> = {
+  wx_virtual_goods: '小程序（虚拟支付）', wx_native: '网页扫码', wxpay: '微信支付', virtualpay: '虚拟支付', h5: '网页支付',
+};
 const COST_LABEL: Record<string, string> = {
   song_submit: '出歌', lyrics: '写词', lyrics_safety_rewrite: '写词（安全重写）', audio_understand: '哼唱理解', audio_preanalyze: '哼唱预分析', align: '歌词对齐',
 };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+
+/** 付款健康：区间内每笔下单最后去了哪，配上小程序上报的失败原因，一眼看出卡在哪一步 */
+const PayHealth: React.FC<{ h: any }> = ({ h }) => {
+  if (!h) return null;
+  const noWx = (h.closed || []).find((x: any) => x.key === 'no_wx_order');
+  return (
+    <Panel title="付款健康" desc={`区间内下单 ${h.created} 笔：到账 ${h.paid}，还在等 ${h.pending}，关闭 ${h.created - h.paid - h.pending}`}>
+      {noWx && noWx.orders > 0 && (
+        <Notice level="warning">{noWx.users} 人的 {noWx.orders} 笔订单没到微信：付款面板根本没打开。通常是登录状态过期或签名不对，看右侧小程序上报的错误码。</Notice>
+      )}
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 mt-3">
+        <div>
+          <div className="adm-meta mb-1.5">各支付方式</div>
+          <Table rows={h.byChannel || []} rowKey={(r: any) => r.channel} emptyText="区间内没有下单" columns={[
+            { key: 'channel', label: '方式', render: (r: any) => PAY_CHANNEL[r.channel] || r.channel },
+            { key: 'created', label: '下单', num: true },
+            { key: 'paid', label: '到账', num: true },
+            { key: 'users', label: '下单人数', num: true },
+            { key: 'payers', label: '付款人数', num: true },
+          ]} />
+        </div>
+        <div>
+          <div className="adm-meta mb-1.5">没付成的订单为什么关闭</div>
+          <Table rows={h.closed || []} rowKey={(r: any) => r.key} emptyText="区间内没有关闭的订单" columns={[
+            { key: 'label', label: '原因' },
+            { key: 'orders', label: '笔数', num: true },
+            { key: 'users', label: '人数', num: true },
+          ]} />
+        </div>
+        <div>
+          <div className="adm-meta mb-1.5">小程序上报的付款失败（2.0.1 起）</div>
+          <Table rows={h.clientFails || []} rowKey={(r: any) => r.key} emptyText="区间内没有失败上报" columns={[
+            { key: 'label', label: '原因' },
+            { key: 'n', label: '次数', num: true },
+            { key: 'codes', label: '错误码', render: (r: any) => <span className="font-mono">{r.codes}</span> },
+            { key: 'os', label: '系统' },
+          ]} />
+        </div>
+      </div>
+    </Panel>
+  );
+};
+
 export const OrdersPage: React.FC = () => {
   const [days, setDays] = useState(30);
   const fin = useApi(() => analytics.finance(days), [days]);
@@ -65,6 +110,8 @@ export const OrdersPage: React.FC = () => {
             </ChartFrame>
           </div>
 
+          <PayHealth h={fin.data.payHealth} />
+
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
             <Panel title="套餐构成">
               <Table rows={fin.data.bySku || []} rowKey={(r: any) => r.sku} emptyText="区间内没有已付订单" columns={[
@@ -95,12 +142,16 @@ export const OrdersPage: React.FC = () => {
 
       <Panel
         title={`订单明细 · ${list.data?.total ?? 0} 笔`}
-        desc="待支付超过 30 分钟可以一键关闭，避免堆积；不会影响已付款订单"
+        desc="待支付超过 30 分钟的订单，系统每 10 分钟自动向微信核对：付了的补发次数，没付的按原因关闭。也可以手动核对一次。"
         right={
           <Button tone="ghost" onClick={async () => {
-            if (!window.confirm('关闭所有超过 30 分钟仍未支付的订单？')) return;
-            try { const r = await adminSweepStaleOrders(); setMsg(`已关闭 ${String(r.closed ?? 0)} 笔`); list.reload(); fin.reload(); } catch (e) { setMsg((e as Error).message); }
-          }}><Eraser className="w-3.5 h-3.5" />关闭超时订单</Button>
+            if (!window.confirm('向微信核对所有超过 30 分钟仍未支付的订单？付了的会补发次数，没付的会关闭。')) return;
+            try {
+              const r = await adminSweepStaleOrders();
+              setMsg(r.ok === false ? String(r.error || '核对失败') : `核对 ${String(r.checked ?? 0)} 笔：补发 ${String(r.credited ?? 0)}，关闭 ${String(r.closed ?? 0)}，稍后再查 ${String(r.kept ?? 0)}`);
+              list.reload(); fin.reload();
+            } catch (e) { setMsg((e as Error).message); }
+          }}><Eraser className="w-3.5 h-3.5" />向微信核对超时订单</Button>
         }
         flush
       >
@@ -128,6 +179,7 @@ export const OrdersPage: React.FC = () => {
               { key: 'channel', label: '方式', render: (r) => PAY_CHANNEL[String(r.channel)] || String(r.channel || '—') },
               { key: 'createdAt', label: '下单', render: (r) => fmtTime(String(r.createdAt)) },
               { key: 'paidAt', label: '付款', render: (r) => fmtTime(String(r.paidAt || '')) },
+              { key: 'closeReason', label: '关闭原因', render: (r) => <span className="adm-meta">{String(r.closeReason || '')}</span> },
             ]} />
           </div>
         )}

@@ -349,6 +349,7 @@ export const analytics = {
   viral: (days: number) => get('/api/v1/admin/analytics/viral?' + qs({ days })) as Promise<Report>,
   habits: (days: number) => get(`/api/v1/admin/analytics/habits?${qs({ days })}`) as Promise<Report>,
   finance: (days: number) => get(`/api/v1/admin/analytics/finance?${qs({ days })}`) as Promise<Report>,
+  web: (days: number) => get(`/api/v1/admin/analytics/web?${qs({ days })}`) as Promise<Report>,
   users: (p: { q?: string; platform?: string; channel?: string; segment?: string; sort?: string; limit?: number; offset?: number }) =>
     get(`/api/v1/admin/analytics/users?${qs(p)}`) as Promise<{ ok: boolean; total: number; offset: number; limit: number; users: AnalyticsUser[]; platformLabels: Record<string, string>; segmentLabels: Record<string, string> }>,
   user: (id: string) => get(`/api/v1/admin/analytics/user/${encodeURIComponent(id)}`) as Promise<Report>,

@@ -9,6 +9,7 @@
 
 import * as A from '../store/analyticsStore.js';
 import { CHANNELS, channelLabel, isPaidChannel } from './channels.js';
+import { closeReasonKey, CLOSE_REASON_LABEL } from '../payments/orderReconcile.js';
 
 const DAY_MS = 86400000;
 const CN_OFFSET_MS = 8 * 3600 * 1000;
@@ -271,7 +272,7 @@ export async function overview({ days = 30, toDay, now } = {}, sources) {
     alerts.push({ level: 'serious', text: `${uncredited.length} 笔已付款订单额度未到账，合计 ¥${(uncredited.reduce((s, o) => s + o.amountFen, 0) / 100).toFixed(2)}，需要人工补发` });
   }
   const stalePending = ctx.orders.filter((o) => o.status === 'pending' && Date.now() - Date.parse(o.createdAt) > 30 * 60000);
-  if (stalePending.length) alerts.push({ level: 'warning', text: `${stalePending.length} 笔订单下单超过 30 分钟仍未支付，可在「订单财务」一键关闭` });
+  if (stalePending.length) alerts.push({ level: 'warning', text: `${stalePending.length} 笔订单超过 30 分钟仍未支付，暂时查不到微信结果；系统每 10 分钟自动重试，也可在「订单财务」手动核对` });
   if (platforms.web > platforms.mp * 3 && platforms.web > 100) {
     alerts.push({ level: 'info', text: `旧的网页匿名账号 ${platforms.web} 个（2026-12-27 前打开网页就会新建，多数是搜索引擎、链接安全扫描和只看一眼的访客，合计只做过 1 首歌，没有费用风险）。现在网页要扫码登录才能创作，不再新建；看真实人数请以小程序用户和活跃用户为准` });
   }
@@ -995,6 +996,44 @@ export async function finance({ days = 30, toDay, now } = {}, sources) {
   const costBreakdown = ctx.S.costStats({ from: cnDayStartIso(r.fromDay), to: cnDayStartIso(dayAdd(r.toDay, 1)) });
   const payIntents = ctx.S.analytics.userEventFirsts({ ...r, events: ['pay_open'] }).length;
 
+  // 付款健康：区间内每笔下单最后去了哪 —— 到账 / 还在等 / 按原因关闭；再配上小程序上报的失败原因
+  const createdIn = ctx.orders.filter((o) => inRange(cnDayOf(o.createdAt), r));
+  const closedBy = new Map();
+  for (const o of createdIn) {
+    if (o.status !== 'closed') continue;
+    const key = closeReasonKey(o.closeReason) || 'other';
+    const g = closedBy.get(key) || { key, label: CLOSE_REASON_LABEL[key] || key, orders: 0, users: new Set() };
+    g.orders++;
+    g.users.add(o.userId);
+    closedBy.set(key, g);
+  }
+  const chanOf = new Map();
+  for (const o of createdIn) {
+    const c = chanOf.get(o.channel) || { channel: o.channel, created: 0, paid: 0, users: new Set(), payers: new Set() };
+    c.created++;
+    c.users.add(o.userId);
+    if (isPaidOrder(o)) { c.paid++; c.payers.add(o.userId); }
+    chanOf.set(o.channel, c);
+  }
+  const pf = ctx.S.analytics.payFailStats ? ctx.S.analytics.payFailStats(r) : { rows: [] };
+  const clientBy = new Map();
+  for (const x of pf.rows) {
+    const k = x.reason || 'other';
+    const g = clientBy.get(k) || { key: k, label: PAY_REASON_LABEL[k] || k, n: 0, codes: new Set(), os: new Set() };
+    g.n += x.n;
+    if (x.code) g.codes.add(x.code);
+    if (x.os) g.os.add(x.os);
+    clientBy.set(k, g);
+  }
+  const payHealth = {
+    created: createdIn.length,
+    paid: createdIn.filter(isPaidOrder).length,
+    pending: createdIn.filter((o) => o.status === 'pending').length,
+    closed: [...closedBy.values()].map((g) => ({ key: g.key, label: g.label, orders: g.orders, users: g.users.size })).sort((a, b) => b.orders - a.orders),
+    byChannel: [...chanOf.values()].map((c) => ({ channel: c.channel, created: c.created, paid: c.paid, users: c.users.size, payers: c.payers.size })),
+    clientFails: [...clientBy.values()].map((g) => ({ key: g.key, label: g.label, n: g.n, codes: [...g.codes].slice(0, 6).join(' '), os: [...g.os].join(' ') })).sort((a, b) => b.n - a.n),
+  };
+
   return {
     ok: true,
     range: { fromDay: r.fromDay, toDay: r.toDay, days: r.days },
@@ -1017,6 +1056,51 @@ export async function finance({ days = 30, toDay, now } = {}, sources) {
     bySku: [...bySku.values()].sort((a, b) => b.revenueFen - a.revenueFen),
     byPayChannel: [...byChannel.values()],
     costBreakdown: costBreakdown.rows.map((x) => ({ provider: x.provider, action: x.action, fen: Number(x.totalFen) || 0, n: Number(x.n) || 0 })),
+    payHealth,
+  };
+}
+
+// ───────────────────────── 网页端漏斗 ─────────────────────────
+
+/**
+ * 网页端：打开网页 → 点扫码登录 → 登录成功 → 在网页上生成 → 在网页上付款 → 公开歌曲主页。
+ * 各步是各自去重的人数（网页量小，看趋势和卡点足够）；付款只认订单表的网页扫码订单（wx_native）。
+ */
+export async function webFunnel({ days = 30, toDay, now } = {}, sources) {
+  const r = makeRange({ days, toDay, now });
+  const S = sources || (await defaultSources());
+  const w = S.analytics.webFunnelStats ? S.analytics.webFunnelStats(r) : {};
+  let orders = [];
+  try { orders = (await S.orders()) || []; } catch { orders = []; }
+  const native = orders.filter((o) => o.channel === 'wx_native' && inRange(cnDayOf(o.createdAt), r));
+  const nativePaid = native.filter(isPaidOrder);
+  const steps = [
+    { key: 'visit', label: '打开网页', users: w.visitors || 0 },
+    { key: 'login_open', label: '点了扫码登录', users: w.loginOpen || 0 },
+    { key: 'login_ok', label: '扫码登录成功', users: w.loginOk || 0 },
+    { key: 'generate', label: '在网页上生成', users: w.generated || 0 },
+    { key: 'pay', label: '在网页上付款', users: new Set(nativePaid.map((o) => o.userId)).size },
+    { key: 'homepage', label: '公开歌曲主页', users: w.homepagePublishers || 0 },
+  ];
+  const first = steps[0].users;
+  steps.forEach((s, i) => {
+    s.ofFirst = rate(s.users, first);
+    s.ofPrev = i === 0 ? 1 : rate(s.users, steps[i - 1].users);
+  });
+  return {
+    ok: true,
+    range: { fromDay: r.fromDay, toDay: r.toDay, days: r.days },
+    steps,
+    extra: {
+      generations: w.generations || 0,
+      nativeOrders: native.length,
+      nativePaid: nativePaid.length,
+      nativeFen: nativePaid.reduce((s, o) => s + (Number(o.amountFen) || 0), 0),
+      homepageViews: w.homepageViews || 0,
+      homepagePlays: w.homepagePlays || 0,
+      homepageCta: w.homepageCta || 0,
+    },
+    note: '各步是各自去重的人数，不是同一批人逐步追踪。「在网页上生成」从 2026-12-28 起才区分网页和小程序，之前的网页生成不计入。',
   };
 }
 
