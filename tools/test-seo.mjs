@@ -42,4 +42,15 @@ const home = readFileSync(new URL('../src/home/SongHome.tsx', import.meta.url), 
 ok(icp.includes('苏ICP备2026073986号-3') && icp.includes('/about/'), '页脚有备案号和介绍页链接');
 ok(app.includes('<IcpFooter />') && home.includes('<IcpFooter />'), '工作台和歌曲主页都显示页脚');
 
+// 验证文件 / IndexNow
+const vf = S.verifyFiles();
+ok(vf.length >= 1 && vf.every((f) => S.VERIFY_NAME_RE.test(f.fileName)), '验证文件都在白名单里');
+ok(/^[0-9a-f]{32}$/.test(S.indexNowKey()), '有 IndexNow 密钥');
+for (const n of ['baidu_verify_codeva-AbC123.html', 'google1234567890abcdef.html', 'BingSiteAuth.xml']) ok(S.VERIFY_NAME_RE.test(n), `认 ${n}`);
+for (const n of ['index.html', '.env', 'apiclient_key.pem', '../x.txt', 'robots.txt']) ok(!S.VERIFY_NAME_RE.test(n), `不认 ${n}`);
+const pl = S.indexNowPayload();
+ok(pl.host === 'hum2.cn' && pl.keyLocation === `https://hum2.cn/${pl.key}.txt` && pl.urlList.includes('https://hum2.cn/about/'), 'IndexNow 请求体');
+ok(!pl.urlList.some((u) => u.includes('/u/')), 'IndexNow 不推用户主页');
+ok(vite.includes('verifyFiles()'), '构建带上验证文件');
+
 console.log(`PASS seo + intro page + ICP footer: ${passed} checks`);
