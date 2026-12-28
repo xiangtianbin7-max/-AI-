@@ -12,7 +12,7 @@
     <!-- 设备铭牌 -->
     <view class="machine-head">
       <view class="machine-badge">
-        <view class="status-dot {{recording ? 'status-dot--rec' : (analyzing ? 'status-dot--listen' : '')}}"></view>
+        <view class="status-dot {{recording ? 'status-dot--rec' : ''}}"></view>
         <text>AI MUSIC WORKSTATION</text>
       </view>
       <view class="machine-free">{{creditLabel}}</view>
@@ -33,7 +33,7 @@
           <view class="oled__dot {{recording ? 'oled__dot--on' : ''}}"></view>
           <text>{{recording ? '录音中' : (hasTake ? '声音已录好' : '等待录音')}}</text>
         </view>
-        <text class="oled__ai">● {{analyzing ? 'AI LISTENING' : aiState}}</text>
+        <text class="oled__ai">● {{aiState}}</text>
       </view>
 
       <!-- 三步引导：当前步骤点亮，完成的步骤打勾 -->
@@ -97,7 +97,7 @@
     <view class="hardware-panel">
     <view class="knob-caption"><text>AI 录完会自动调好 · 也可以点旋钮自己换</text></view>
     <view class="control-panel">
-      <view class="knob-cell metal-tile-bg {{analyzing ? 'knob-cell--ai' : ''}}" bindtap="rotateStyle" hover-class="bay--down" hover-start-time="0" hover-stay-time="70">
+      <view class="knob-cell metal-tile-bg " bindtap="rotateStyle" hover-class="bay--down" hover-start-time="0" hover-stay-time="70">
         <view class="knob-well">
           <view class="knob-dots">
             <view wx:for="{{12}}" wx:key="*this" class="knob-dot knob-dot--{{index}}"></view>
@@ -110,7 +110,7 @@
         <view class="knob-en">曲风 · {{styles[styleIndex].enName}}</view>
       </view>
 
-      <view class="knob-cell metal-tile-bg bay--l {{analyzing ? 'knob-cell--ai' : ''}}" bindtap="rotateMood" hover-class="bay--down" hover-start-time="0" hover-stay-time="70">
+      <view class="knob-cell metal-tile-bg bay--l " bindtap="rotateMood" hover-class="bay--down" hover-start-time="0" hover-stay-time="70">
         <view class="knob-well">
           <view class="knob-dots">
             <view wx:for="{{12}}" wx:key="*this" class="knob-dot knob-dot--{{index}}"></view>
@@ -123,7 +123,7 @@
         <view class="knob-en">情绪 · {{moods[moodIndex].enName}}</view>
       </view>
 
-      <view class="knob-cell metal-tile-bg bay--l {{analyzing ? 'knob-cell--ai' : ''}}" bindtap="rotateTrack" hover-class="bay--down" hover-start-time="0" hover-stay-time="70">
+      <view class="knob-cell metal-tile-bg bay--l " bindtap="rotateTrack" hover-class="bay--down" hover-start-time="0" hover-stay-time="70">
         <view class="knob-well">
           <view class="knob-dots">
             <view wx:for="{{12}}" wx:key="*this" class="knob-dot knob-dot--{{index}}"></view>
@@ -172,10 +172,10 @@
       </view>
 
       <view class="action-stack bay--l">
-        <view class="stack-action metal-tile-bg {{busy ? 'stack-action--muted' : ''}} {{hasTake && !busy && !analyzing ? 'stack-action--cta' : ''}} {{hasTake || busy ? '' : 'is-sleep'}}" bindtap="submit" hover-class="stack-action--pressed" hover-start-time="0" hover-stay-time="0">
+        <view class="stack-action metal-tile-bg {{busy ? 'stack-action--muted' : ''}} {{hasTake && !busy ? 'stack-action--cta' : ''}} {{hasTake || busy ? '' : 'is-sleep'}}" bindtap="submit" hover-class="stack-action--pressed" hover-start-time="0" hover-stay-time="0">
           <view class="stack-icon stack-icon--synth raised-metal-key">✦</view>
           <view>
-            <view class="stack-label">{{busy ? '提交中' : (analyzing ? 'AI 在听' : '生成')}}</view>
+            <view class="stack-label">{{busy ? '提交中' : '生成'}}</view>
             <view class="stack-en">SYNTH</view>
           </view>
         </view>

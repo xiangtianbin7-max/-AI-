@@ -87,6 +87,12 @@ jobs:
       - name: Job persistence
         run: node tools/test-persistence.mjs
 
+      - name: A/B sides both delivered
+        run: node tools/test-ab-sides.mjs
+
+      - name: Mini program instant generate and submission recovery
+        run: node tools/test-miniprogram-submission-recovery.cjs
+
       - name: Job queue concurrency
         run: node tools/test-jobqueue.mjs
 

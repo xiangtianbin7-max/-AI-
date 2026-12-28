@@ -14,12 +14,13 @@ const wx = {
 };
 let navigations = [], userId = 'owner-1', generationCalls = 0, queries = 0;
 let response = { ok: false, status: 0 };
+let lastGenerate = null;
 let recovery = { ok: true, data: { status: 'unknown' } };
 const app = { globalData: {} };
 const session = { getUserId: () => userId, getToken: () => 'test-token' };
 const api = {
   uploadAudio: async () => ({ ok: true, data: { audioId: 'audio-1' } }),
-  generate: async () => { generationCalls++; return response; },
+  generate: async (p) => { generationCalls++; lastGenerate = p; return response; },
   recoverGeneration: async () => { queries++; return recovery; },
   getAccount: async () => ({ ok: false }), ensureSession: async () => ({ ok: true }),
 };
@@ -34,7 +35,10 @@ function newPage() {
   let definition;
   const mods = { 'api.js': api, 'session.js': session, 'pendingSubmission.js': pendingSubmission,
     'pendingCreation.js': pendingCreation, 'format.js': { idemKey: () => 'same-key' },
-    'audio.js': {}, 'voiceConsent.js': {} };
+    'audio.js': {}, 'voiceConsent.js': {},
+    'track.js': { track() {}, enter() {}, leave() {} },
+    'shareRef.js': { current: () => null, consume() {}, remember() {}, isReply: () => false },
+    'purchase.js': {} };
   vm.runInNewContext(fs.readFileSync(path.join(root, 'miniprogram/pages/index/index.js'), 'utf8'), {
     Page: v => { definition = v; }, getApp: () => app, require: n => mods[n.split('/').pop()], wx, console, setTimeout, setInterval, clearInterval,
   });

@@ -31,7 +31,8 @@ const H = 960;
 const BLEND_SEC = 0.36;
 const POP_SEC = 0.14;
 const BRAND = '哼两句成歌';
-const AI_SEC = 2; // 「AI 生成」角标：视频开头 2 秒（起始画面标识）；海报常驻
+// 「AI 生成」角标：只在海报上常驻；视频画面不再画（2026-12-29 作者决定去掉视频开头 2 秒角标，
+//  页面播放器旁的「AI 生成」标识与文件元数据隐式标识保留）。
 const MINI_CODE_PATH = '/api/v1/miniprogram/code';
 const LYRIC_BOTTOM = 748; // 主歌词底边（画面 78%）
 const BAR_Y = 798;
@@ -561,7 +562,7 @@ Page({
       lyric: line ? line.text : '', next: next ? next.text : '',
       progress: D > 0 ? Math.min(1, t / D) : 0,
       popScale: this.data.tpl === 'pop' && since < 0.22 ? 1 + 0.16 * (1 - since / 0.22) : 1,
-      ai: t < AI_SEC,
+      ai: false,
     };
   },
 
@@ -791,13 +792,16 @@ Page({
         dataUrl: 'data:image/jpeg;base64,' + fs.readFileSync(frame.path, 'base64'),
         durationSec: frame.durationSec,
       }));
+      // 朋友打开分享页「听整首歌」时轮播的照片：干净的竖版照片（不带歌词字），失败不影响出视频
+      let slides = [];
+      try { slides = await this._buildSlides(); } catch (e) { slides = []; }
 
       // 服务端合成期间进度缓慢前进，避免看起来卡住（不会超过 95%）
       this._renderTimer = setInterval(() => {
         if (this.data.renderProgress < 95) this.setData({ renderProgress: this.data.renderProgress + 1 });
       }, 700);
       const r = await api.renderShareVideo(
-        this.jobId, this.data.songIndex, videoFrames, frames.some((frame) => frame.hasLyric), this.variant,
+        this.jobId, this.data.songIndex, videoFrames, frames.some((frame) => frame.hasLyric), this.variant, slides,
       );
       clearInterval(this._renderTimer);
       this._renderTimer = null;
@@ -1021,7 +1025,6 @@ Page({
       add(b, 'photo');
       if (seg > BLEND_SEC * 2) { add(b - BLEND_SEC, 'blend'); add(b - BLEND_SEC / 2, 'blend'); }
     }
-    add(AI_SEC, 'photo'); // AI 角标在这里消失
     for (const line of timeline) {
       add(line.start, 'lyric');
       add(line.end, 'lyricEnd');
@@ -1112,7 +1115,7 @@ Page({
       this._drawFrame(ctx, {
         img, blendImg, alpha,
         lyric: line ? line.text : '', next: next ? next.text : '',
-        progress: Math.min(1, b / duration), popScale: pop ? 1.16 : 1, ai: at < AI_SEC,
+        progress: Math.min(1, b / duration), popScale: pop ? 1.16 : 1, ai: false,
       });
       const path = await this._export(canvas);
       frames.push({ path, durationSec: b - a, hasLyric: Boolean(line) });
@@ -1122,6 +1125,30 @@ Page({
       });
     }
     return frames;
+  },
+
+  /** 作者照片 → 540×960 竖版 JPG（dataURL），给朋友页轮播用；最多 9 张 */
+  async _buildSlides() {
+    const urls = this._pictureUrls().slice(0, 9);
+    if (!urls.length) return [];
+    const canvas = await this._canvas();
+    const ctx = canvas.getContext('2d');
+    const dpr = 540 / W;
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.scale(dpr, dpr);
+    const fs = wx.getFileSystemManager();
+    const out = [];
+    for (const url of urls) {
+      const img = await this._loadImage(canvas, url);
+      ctx.fillStyle = '#0c0e10';
+      ctx.fillRect(0, 0, W, H);
+      this._drawPhoto(ctx, img);
+      const path = await this._export(canvas, 0.72);
+      out.push('data:image/jpeg;base64,' + fs.readFileSync(path, 'base64'));
+    }
+    return out;
   },
 
   _canvas() {
@@ -1290,8 +1317,7 @@ Page({
         y -= lh;
       }
     } else {
-      this._text(ctx, '··· 精彩旋律播放中 ···', 36, y, { size: 18, color: 'rgba(255,255,255,0.45)', baseline: 'bottom' });
-      y -= lh;
+      y -= lh; // 没有歌词的间奏：留空，不写占位字（标题位置保持不动）
     }
     ctx.font = '800 42px sans-serif';
     const titleLines = this._wrap(ctx, `《${this.data.title}》`, maxW + 20).slice(0, 2);
@@ -1420,8 +1446,6 @@ Page({
         y += heights[i] + 9;
       });
       ctx.restore();
-    } else {
-      this._text(ctx, '··· 高潮马上来 ···', W / 2, midY, { size: 18, color: 'rgba(255,255,255,0.45)', align: 'center', baseline: 'middle' });
     }
     const bw = 300;
     this._bar(ctx, (W - bw) / 2, BAR_Y, bw, 4, f.progress, 'rgba(255,255,255,0.22)', ['#facc15', '#fcd34d', '#ef4444'], 'rgba(250,204,21,0.8)');

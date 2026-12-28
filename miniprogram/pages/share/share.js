@@ -70,6 +70,11 @@ Page({
     fallbackCover: shareCover.FALLBACK,
     coverSeed: '',
     bgGrad: '',
+    // 作者做过分享短视频：好友先看竖版视频；点「听整首歌」放完整版，作者照片慢慢轮播
+    mvUrl: '',
+    slides: [],
+    slideIdx: 0,
+    listening: false,
     themeKeys: ['warm', 'dark', 'emerald'],
   },
 
@@ -94,11 +99,12 @@ Page({
     if (!this.data.recipient) this._loadCreator();
     this.audio = audioUtil.createInnerAudioContext({
       // 好友听完一整首：「我也哼两句」轻轻亮一下，不弹窗、不加字
-      onEnded: () => this.setData({ isPlayingPreview: false, heardAll: true }),
-      onStop: () => this.setData({ isPlayingPreview: false }),
-      onPlay: () => this.setData({ isPlayingPreview: true }),
-      onPause: () => this.setData({ isPlayingPreview: false }),
+      onEnded: () => { this._stopSlides(); this.setData({ isPlayingPreview: false, heardAll: true, listening: false }); },
+      onStop: () => { this._stopSlides(); this.setData({ isPlayingPreview: false }); },
+      onPlay: () => { this.setData({ isPlayingPreview: true }); this._startSlides(); },
+      onPause: () => { this._stopSlides(); this.setData({ isPlayingPreview: false }); },
       onError: () => {
+        this._stopSlides();
         this.setData({ isPlayingPreview: false });
         wx.showToast({ title: '播放失败，请打开媒体音量', icon: 'none' });
       },
@@ -127,6 +133,7 @@ Page({
 
   onUnload() {
     tracker.leave(this.data.recipient ? 'share_friend' : 'share');
+    this._stopSlides();
     if (this.audio) {
       this.audio.stop();
       this.audio.destroy();
@@ -213,6 +220,7 @@ Page({
       if (first) highlightLyric = first;
     }
     this._song = song;
+    const mv = this.data.recipient && song.mv && song.mv.videoUrl ? song.mv : null;
     const coverPhotoUrl = shareCover.resolve(this.jobId, index, song, !this.data.recipient);
     this.setData({
       title,
@@ -229,6 +237,10 @@ Page({
       shortSecText: hasShort ? (Number(song.short?.durationSec) > 0 ? fmtSec(Number(song.short.durationSec)) : '时长待获取') : '待生成',
       highlightLyric,
       shareReady: Boolean(this.shareToken),
+      mvUrl: mv ? api.assetUrl(mv.videoUrl) : '',
+      slides: mv && Array.isArray(mv.slides) ? mv.slides.map((p) => api.assetUrl(p)) : [],
+      slideIdx: 0,
+      listening: false,
     });
     this._setSrc('full');
     // 好友听的是谁的歌：7 天内自己做歌时带上，作者能看到「几位朋友也做了一首」
@@ -277,8 +289,33 @@ Page({
       this.setData({ isPlayingPreview: false });
     } else {
       if (!this.audio.src) this._setSrc(this.data.shareMode);
+      // 有作者视频时：先停视频，画面换成照片轮播
+      if (this.data.mvUrl) {
+        try { wx.createVideoContext('mvVideo', this).pause(); } catch (e) { /* noop */ }
+        this.setData({ listening: true });
+      }
       audioUtil.play(this.audio);
     }
+  },
+
+  // 好友点开视频：整首歌先停，回到视频画面
+  onMvPlay() {
+    if (this.audio && this.data.isPlayingPreview) this.audio.pause();
+    this._stopSlides();
+    if (this.data.listening) this.setData({ listening: false });
+  },
+
+  _startSlides() {
+    this._stopSlides();
+    if (!this.data.listening || this.data.slides.length < 2) return;
+    this._slideTimer = setInterval(() => {
+      this.setData({ slideIdx: (this.data.slideIdx + 1) % this.data.slides.length });
+    }, 5000);
+  },
+
+  _stopSlides() {
+    if (this._slideTimer) clearInterval(this._slideTimer);
+    this._slideTimer = null;
   },
 
   toggleMore() { this.setData({ moreOpen: !this.data.moreOpen }); },

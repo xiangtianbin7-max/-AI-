@@ -15,7 +15,17 @@
   <block wx:elif="{{recipient}}">
     <view class="friend-tag">朋友哼了两句，AI 写成了这首歌</view>
     <view class="alu player">
-      <view class="well cover-well" bindtap="togglePreview">
+      <!-- 作者做过分享短视频：竖版视频，点一下播放；「听整首歌」时换成作者照片慢慢轮播 -->
+      <view wx:if="{{mvUrl}}" class="well cover-well mv-well">
+        <video wx:if="{{!listening}}" id="mvVideo" class="mv" src="{{mvUrl}}" poster="{{slides[0] || ''}}" object-fit="contain" show-fullscreen-btn="{{false}}" show-center-play-btn="{{true}}" enable-progress-gesture="{{false}}" bindplay="onMvPlay"></video>
+        <block wx:else>
+          <image wx:for="{{slides}}" wx:key="*this" class="mv mv__slide {{index === slideIdx ? 'mv__slide--on' : ''}}" src="{{item}}" mode="aspectFill" />
+          <image wx:if="{{!slides.length && coverPhotoUrl && coverPhotoUrl !== fallbackCover}}" class="mv mv__slide mv__slide--on" src="{{coverPhotoUrl}}" mode="aspectFill" />
+          <view wx:if="{{!slides.length && (!coverPhotoUrl || coverPhotoUrl === fallbackCover)}}" class="mv" style="background: {{bgGrad}}"></view>
+        </block>
+        <view class="cover__ai">AI 生成</view>
+      </view>
+      <view wx:else class="well cover-well" bindtap="togglePreview">
         <image wx:if="{{coverPhotoUrl && coverPhotoUrl !== fallbackCover}}" class="cover" src="{{coverPhotoUrl}}" mode="aspectFill" />
         <view wx:else class="cover cover--gen" style="background: {{bgGrad}}"></view>
         <view class="cover__ai">AI 生成</view>

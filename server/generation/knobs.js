@@ -63,6 +63,8 @@ export function sanitizeKnobs(raw) {
   if (chosen) out.chosen = chosen;
   // 网页端专业面板开启时为 true（只用于统计高级选项使用率）
   if (raw.pro === true) out.pro = true;
+  // 小程序录完立刻生成（本地分析还没回来）：让服务端按自己的分析补齐没拧过的旋钮
+  if (raw.autoKnobs === true) out.autoKnobs = true;
   if (raw.sliders && typeof raw.sliders === 'object' && !Array.isArray(raw.sliders)) {
     const s = {};
     for (const [k, [lo, hi]] of Object.entries(SLIDER_RANGE)) {
