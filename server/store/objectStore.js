@@ -94,11 +94,16 @@ export function safeSeg(s) {
  * 音频对象 key。
  * 目录化是刚需：只有按 users/<userId>/ 前缀组织，才能「按用户统计占用 / 按用户批量清理 /
  * 迁移时按前缀切片」，否则几万个扁平文件根本没法运维。
+ *
+ * ⚠️ 每次生成有 A/B 两版，必须各存各的文件：side 0（A）→ full.mp3，side 1（B）→ full-b.mp3。
+ * 以前两版共用 full.mp3，后完成的一版会覆盖先完成的，用户听到的 A/B 其实是同一首。
+ * A 版保持 full.mp3 不变，已有作品的链接不受影响。
  */
-export function audioKey({ userId, jobId, kind = 'full', ext = 'mp3' } = {}) {
+export function audioKey({ userId, jobId, kind = 'full', ext = 'mp3', side = 0 } = {}) {
   const e = String(ext || 'mp3').replace(/[^a-z0-9]/gi, '').slice(0, 5) || 'mp3';
   const k = kind === 'short' ? 'short' : 'full';
-  return `users/${safeSeg(userId)}/${safeSeg(jobId)}/${k}.${e.toLowerCase()}`;
+  const s = Number(side) === 1 ? '-b' : '';
+  return `users/${safeSeg(userId)}/${safeSeg(jobId)}/${k}${s}.${e.toLowerCase()}`;
 }
 
 /** 判断 key 是否安全（不含路径穿越 / 不以分隔符开头） */

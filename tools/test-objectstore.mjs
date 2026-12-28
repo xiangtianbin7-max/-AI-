@@ -49,6 +49,11 @@ eq(M.audioKey({ userId: 'u1', jobId: 'j1', kind: 'short', ext: 'mp3' }), 'users/
 eq(M.audioKey({ userId: '../../etc', jobId: 'j1' }), 'users/____etc/j1/full.mp3', 'userId 中的 .. 被安全化');
 eq(M.audioKey({ userId: 'a/b', jobId: 'j' }), 'users/a_b/j/full.mp3', '斜杠被替换为下划线（不产生额外层级）');
 eq(M.audioKey({}), 'users/unknown/unknown/full.mp3', '缺失参数兜底为 unknown');
+eq(M.audioKey({ userId: 'u1', jobId: 'j1', side: 0 }), 'users/u1/j1/full.mp3', 'A 版仍是 full.mp3（老链接不变）');
+eq(M.audioKey({ userId: 'u1', jobId: 'j1', side: 1 }), 'users/u1/j1/full-b.mp3', 'B 版单独存 full-b.mp3，不覆盖 A 版');
+ok(M.audioKey({ userId: 'u1', jobId: 'j1', side: 0 }) !== M.audioKey({ userId: 'u1', jobId: 'j1', side: 1 }), '同一次生成的 A/B 两版文件名必须不同');
+eq(M.audioKey({ userId: 'u1', jobId: 'j1', side: '1' }), 'users/u1/j1/full-b.mp3', 'side 传字符串也认');
+eq(M.audioKey({ userId: 'u1', jobId: 'j1', side: 7 }), 'users/u1/j1/full.mp3', '不认识的 side 按 A 版');
 
 ok(!M.isSafeKey('../../etc/passwd'), 'isSafeKey 拒绝 ..');
 ok(!M.isSafeKey('/abs/path.mp3'), 'isSafeKey 拒绝绝对路径');

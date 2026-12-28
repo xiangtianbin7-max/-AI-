@@ -47,8 +47,8 @@ export function sniffAudio(buf) {
  * 没给（老调用点 / 单测）→ 退回扁平文件名，**存量作品链接不会失效**。
  */
 function resolveKey(fileBase, ext, opts) {
-  const { userId, jobId, kind } = opts || {};
-  if (userId && jobId) return audioKey({ userId, jobId, kind: kind || 'full', ext });
+  const { userId, jobId, kind, side } = opts || {};
+  if (userId && jobId) return audioKey({ userId, jobId, kind: kind || 'full', ext, side });
   return `${String(fileBase).replace(/[^A-Za-z0-9_\-]/g, '_').slice(0, 80)}.${ext}`;
 }
 
@@ -60,7 +60,7 @@ function resolveKey(fileBase, ext, opts) {
  *
  * @param {string} remoteUrl
  * @param {string} fileBase 回退用的文件基名
- * @param {{userId?:string, jobId?:string, kind?:'full'|'short'}} [opts]
+ * @param {{userId?:string, jobId?:string, kind?:'full'|'short', side?:0|1}} [opts]  side：A 版 0 / B 版 1，决定文件名，两版绝不能共用
  * @returns {Promise<{ok:boolean, key?:string, publicPath?:string, bytes?:number, mime?:string,
  *                    mp3Path?:string, mp3Bytes?:number, mp3Error?:string, error?:string}>}
  */
