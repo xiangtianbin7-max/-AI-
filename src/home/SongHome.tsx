@@ -15,6 +15,7 @@ import {
   type PublicHomepageSong,
 } from '../services/homepage';
 import { track } from '../services/track';
+import { IcpFooter } from '../components/IcpFooter';
 
 function fmtDur(sec: number): string {
   if (!sec) return '';
@@ -193,6 +194,7 @@ export const SongHome: React.FC<{ code: string }> = ({ code }) => {
         <p className="mt-6 text-center text-[11px] leading-5 text-[#6C7582]">
           本页歌曲由 AI 根据作者的哼唱和文字生成 · 哼两句成歌 hum2.cn
         </p>
+        <IcpFooter />
       </main>
 
       {reportFor && (

@@ -123,6 +123,9 @@ jobs:
       - name: Web listen-first showcase
         run: node tools/test-showcase.mjs
 
+      - name: Search files, intro page, ICP footer
+        run: node tools/test-seo.mjs
+
       - name: Generation knob whitelist
         run: node tools/test-generation-knobs.mjs
 
