@@ -76,7 +76,7 @@ const HUM_HOOK = `【哼唱记忆点】
  * @param {object} p
  * @param {string[]} [p.avoidTerms] 内容安全命中词 —— 重试时明确告诉模型「这些表述不可出现、也不可换说法暗示」
  */
-export async function expandLyrics({ analysis, style, mood, direction = '', durationSec = 180, bpm = null, avoidTerms = [], form = '', trustBpm = false }) {
+export async function expandLyrics({ analysis, style, mood, direction = '', durationSec = 180, bpm = null, avoidTerms = [], form = '', trustBpm = false, stats = null }) {
   const base = process.env.DEEPSEEK_BASE_URL;
   const key = process.env.DEEPSEEK_API_KEY;
   const model = process.env.DEEPSEEK_MODEL || 'deepseek-v4.1-flash';
@@ -111,7 +111,11 @@ export async function expandLyrics({ analysis, style, mood, direction = '', dura
   ];
   // 每次调用都限时：快写 / 快改默认 20 秒（正常 1–4 秒），卡住就当这一版失败，不拖住整单。
   const fastTimeout = envMs('LYRICS_FAST_TIMEOUT_MS', 20_000);
-  const ask = (msgs, thinking, timeoutMs = fastTimeout) => callLyricsModel({ base, key, model, messages: msgs, thinking, timeoutMs });
+  // stats.calls：这一单实际调了几次模型（并行两版、快改、思考兜底都算），用来如实记成本
+  const ask = (msgs, thinking, timeoutMs = fastTimeout) => {
+    if (stats) stats.calls = (stats.calls || 0) + 1;
+    return callLyricsModel({ base, key, model, messages: msgs, thinking, timeoutMs });
+  };
 
   // 快写为主（2026-12-29 实测，同一套真实提示词）：
   //   · 关掉思考每版 1–4 秒，约 9 成一次合格；不合格的多是末尾多一段，或字数差一点；

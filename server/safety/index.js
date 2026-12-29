@@ -16,6 +16,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { pruneNdjson } from '../utils/retention.js';
 import {
   aliyunTextCheck,
   lexiconSource,
@@ -321,4 +322,9 @@ export function readReports(limit = 50) {
   } catch {
     return [];
   }
+}
+
+/** 审计和举报只留最近若干天（审计默认 180 天，满足日志留存 6 个月；举报默认 3 年） */
+export function pruneSafetyLogs({ auditDays = 180, reportDays = 1095 } = {}) {
+  return { audit: pruneNdjson(AUDIT_FILE, auditDays), reports: pruneNdjson(REPORT_FILE, reportDays) };
 }

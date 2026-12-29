@@ -31,7 +31,7 @@ import { wechatAccessToken } from './server/safety/moderation.js';
 import { songReadyTemplateId, subscribeSongReady, notifySongReady } from './server/notify/songReady.js';
 import { unlink, readFile } from 'node:fs/promises';
 import { createZipWriter } from './server/zipWriter.js';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { startPipeline, getJob, getTranscodeInfo, peekJob, getProviderInfo, getPersistenceInfo, recordSongMv } from './server/pipeline.js';
 import { isFfmpegUsable, toWav16k } from './server/utils/transcode.js';
 import { ensureFormat, mimeForFormat, publicAudioToFs } from './server/utils/derive.js';
@@ -177,6 +177,7 @@ import { isOverDailyLimit, getDailyLimitFen, recordCost, TEXT_MODEL_COST_FEN } f
 import { analyzeAudio } from './server/providers/audio.js';
 // S1 · 结构化日志（替代散落的 console.error / console.warn）
 import { error as logError, warn as logWarn, info as logInfo } from './server/utils/logger.js';
+import { retentionDays } from './server/utils/retention.js';
 // 后台 API 注册表：可增删改查、可一键启停接口
 import {
   __clearGateCache as apiRegistryCacheClear,
@@ -268,6 +269,12 @@ app.use(versionAlias);
 // 接口开关闸门：后台停用的接口在这里被拦下（403 API_DISABLED）。
 // ⚠️ 必须挂在所有路由**之前**；注册表里没登记的接口不受影响，新加代码不会被误伤。
 app.use(apiGate());
+
+/** 接口出错时给前端的话：原文（可能含内部路径、上游地址）只写进日志 */
+function publicError(e, req) {
+  logError('route_failed', { path: req?.path || '', message: String(e?.message || e) });
+  return '服务器开小差了，请稍后重试';
+}
 
 /**
  * S0 · 请求身份：优先用令牌里的 userId，没有令牌才退回 deviceId（兼容现有 H5 前端）。
@@ -410,7 +417,7 @@ app.get('/api/v1/points', async (req, res) => {
     });
     res.json(await r.json());
   } catch (e) {
-    res.status(500).json({ error: String(e?.message || e) });
+    res.status(500).json({ error: publicError(e, req) });
   }
 });
 
@@ -435,7 +442,7 @@ app.post('/api/v1/safety/check', async (req, res) => {
         : '',
     });
   } catch (e) {
-    res.status(500).json({ error: String(e?.message || e) });
+    res.status(500).json({ error: publicError(e, req) });
   }
 });
 
@@ -449,12 +456,15 @@ app.post('/api/v1/report', (req, res) => {
       res.setHeader('Retry-After', String(g.retryAfterSec));
       return res.status(429).json({ error: g.message, errorCode: g.code, retryAfterSec: g.retryAfterSec });
     }
-    const { workId, jobId, reason, detail, userId, contact } = req.body || {};
+    const { workId, jobId, reason, detail, contact } = req.body || {};
+    // 举报人只认登录凭据里的 userId；请求体里的 userId 谁都能填，不采信（匿名举报也受理）
+    const ident = resolveRequestIdentity(req);
+    const userId = ident.via === 'token' ? ident.userId : '';
     const picked = REPORT_REASONS.includes(String(reason)) ? String(reason) : REPORT_REASONS[REPORT_REASONS.length - 1];
     const result = submitReport({ workId, jobId, reason: picked, detail, userId, contact });
     res.status(201).json({ ...result, reason: picked, reasons: REPORT_REASONS });
   } catch (e) {
-    res.status(500).json({ error: String(e?.message || e) });
+    res.status(500).json({ error: publicError(e, req) });
   }
 });
 
@@ -645,7 +655,7 @@ app.post('/api/v1/wx/login', async (req, res) => {
     res.json({ openid });
   } catch (e) {
     logError('[wx/login]', e);
-    res.status(502).json({ error: String(e?.message || e), errorCode: 'WX_LOGIN_FAILED' });
+    res.status(502).json({ error: publicError(e, req), errorCode: 'WX_LOGIN_FAILED' });
   }
 });
 
@@ -935,7 +945,7 @@ app.post('/api/v1/session', cheapGuard('session'), async (req, res) => {
     res.json({ ok: true, token, userId, expiresIn: describeSession().defaultTtlSec });
   } catch (e) {
     logError('[session]', e);
-    res.status(500).json({ error: String(e?.message || e) });
+    res.status(500).json({ error: publicError(e, req) });
   }
 });
 
@@ -960,7 +970,7 @@ app.post('/api/v1/upload', cheapGuard('session'), express.raw({ type: () => true
     res.status(201).json({ ok: true, audioId: s.audioId, bytes: s.bytes, mimeType });
   } catch (e) {
     logError('[upload]', e);
-    res.status(500).json({ error: String(e?.message || e) });
+    res.status(500).json({ error: publicError(e, req) });
   }
 });
 
@@ -1227,7 +1237,7 @@ app.post('/api/v1/virtualpay/order', async (req, res) => {
     res.status(201).json(signed);
   } catch (e) {
     logError('[virtualpay/order]', e);
-    res.status(502).json({ error: String(e?.message || e), errorCode: 'VIRTUAL_PAY_ORDER_FAILED' });
+    res.status(502).json({ error: publicError(e, req), errorCode: 'VIRTUAL_PAY_ORDER_FAILED' });
   }
 });
 
@@ -1368,7 +1378,7 @@ app.get('/api/v1/virtualpay/query/:outTradeNo', async (req, res) => {
     return res.json({ ok: true, paid: true, credited: true, credits: order.credits, outTradeNo });
   } catch (e) {
     logError('[virtualpay/query]', e);
-    return res.status(502).json({ error: String(e?.message || e), errorCode: 'VIRTUAL_PAY_QUERY_FAILED' });
+    return res.status(502).json({ error: publicError(e, req), errorCode: 'VIRTUAL_PAY_QUERY_FAILED' });
   }
 });
 
@@ -1438,7 +1448,7 @@ app.post('/api/v1/wxpay/order', async (req, res) => {
     res.status(201).json(order);
   } catch (e) {
     logError('[wxpay/order]', e);
-    res.status(502).json({ error: String(e?.message || e), errorCode: 'WXPAY_ORDER_FAILED' });
+    res.status(502).json({ error: publicError(e, req), errorCode: 'WXPAY_ORDER_FAILED' });
   }
 });
 
@@ -1463,7 +1473,7 @@ app.post('/api/v1/wxpay/h5order', async (req, res) => {
     res.status(201).json(order);
   } catch (e) {
     logError('[wxpay/h5order]', e);
-    res.status(502).json({ error: String(e?.message || e), errorCode: 'WXPAY_ORDER_FAILED' });
+    res.status(502).json({ error: publicError(e, req), errorCode: 'WXPAY_ORDER_FAILED' });
   }
 });
 
@@ -1522,7 +1532,7 @@ app.get('/api/v1/wxpay/query/:outTradeNo', async (req, res) => {
     res.json({ outTradeNo: req.params.outTradeNo, ...result });
   } catch (e) {
     logError('[wxpay/query]', e);
-    res.status(502).json({ error: String(e?.message || e), errorCode: 'WXPAY_QUERY_FAILED' });
+    res.status(502).json({ error: publicError(e, req), errorCode: 'WXPAY_QUERY_FAILED' });
   }
 });
 
@@ -1541,7 +1551,7 @@ app.post('/api/v1/wxpay/notify', async (req, res) => {
     }
   } catch (e) {
     logError('[wxpay/notify]', e);
-    res.status(500).json({ code: 'FAIL', message: String(e?.message || e) });
+    res.status(500).json({ code: 'FAIL', message: publicError(e, req) });
   }
 });
 
@@ -1740,7 +1750,7 @@ app.post('/api/v1/generate', async (req, res) => {
     // 失败就放弃占位：允许客户端重试（失败路径会退款，不会造成重复计费）
     if (idem) void abandonIdem(idem).catch(() => {});
     logError('[generate]', e);
-    res.status(500).json({ error: String(e?.message || e), retryable: true });
+    res.status(500).json({ error: publicError(e, req), retryable: true });
   }
 });
 
@@ -1855,7 +1865,7 @@ app.get('/api/v1/task/:id', async (req, res) => {
       reach: reachForJob(job),
     });
   } catch (e) {
-    res.status(500).json({ error: String(e?.message || e) });
+    res.status(500).json({ error: publicError(e, req) });
   }
 });
 
@@ -1927,7 +1937,7 @@ app.get('/api/v1/download/:jobId/:index', async (req, res) => {
     return res.sendFile(publicAudioToFs(derived.publicPath));
   } catch (e) {
     logError('[download]', e);
-    res.status(500).json({ error: String(e?.message || e) });
+    res.status(500).json({ error: publicError(e, req) });
   }
 });
 
@@ -1991,7 +2001,7 @@ app.get('/api/v1/works/archive.zip', async (req, res) => {
     }
   } catch (e) {
     logError('[archive]', e);
-    if (!res.headersSent) res.status(500).json({ error: String(e?.message || e) });
+    if (!res.headersSent) res.status(500).json({ error: publicError(e, req) });
     else res.destroy();
   } finally {
     archiveBusy.delete(owner);
@@ -2071,7 +2081,7 @@ app.post('/api/v1/video/:jobId/:index', async (req, res) => {
     });
   } catch (e) {
     logError('[share-video]', e);
-    return res.status(500).json({ error: String(e?.message || e), errorCode: 'VIDEO_RENDER_FAILED' });
+    return res.status(500).json({ error: publicError(e, req), errorCode: 'VIDEO_RENDER_FAILED' });
   }
 });
 
@@ -2192,7 +2202,7 @@ app.get('/api/v1/works', cheapGuard('works'), async (req, res) => {
     res.json({ ok: true, works, count: works.length, retentionDays: DEFAULT_RETENTION_DAYS });
   } catch (e) {
     logError('[works/list]', e);
-    res.status(500).json({ error: String(e?.message || e) });
+    res.status(500).json({ error: publicError(e, req) });
   }
 });
 
@@ -2227,7 +2237,7 @@ app.post('/api/v1/works', cheapGuard('works'), async (req, res) => {
     res.json(r);
   } catch (e) {
     logError('[works/save]', e);
-    res.status(500).json({ error: String(e?.message || e) });
+    res.status(500).json({ error: publicError(e, req) });
   }
 });
 
@@ -2240,7 +2250,7 @@ app.post('/api/v1/works/:id/star', cheapGuard('works'), async (req, res) => {
     res.json(r);
   } catch (e) {
     logError('[works/star]', e);
-    res.status(500).json({ error: String(e?.message || e) });
+    res.status(500).json({ error: publicError(e, req) });
   }
 });
 
@@ -2252,7 +2262,7 @@ app.post('/api/v1/works/:id/touch', cheapGuard('works'), async (req, res) => {
     const r = await touchWork(owner, req.params.id);
     res.json(r.ok ? { ok: true } : { ok: false });
   } catch (e) {
-    res.status(500).json({ error: String(e?.message || e) });
+    res.status(500).json({ error: publicError(e, req) });
   }
 });
 
@@ -2266,7 +2276,7 @@ app.post('/api/v1/works/:id/rename', cheapGuard('works'), async (req, res) => {
     res.json(r);
   } catch (e) {
     logError('[works/rename]', e);
-    res.status(500).json({ error: String(e?.message || e) });
+    res.status(500).json({ error: publicError(e, req) });
   }
 });
 
@@ -2316,7 +2326,7 @@ app.delete('/api/v1/works/:id', cheapGuard('works'), async (req, res) => {
     res.json({ ok: true, deletedAssets: keys.size });
   } catch (e) {
     logError('[works/delete]', e);
-    res.status(500).json({ error: String(e?.message || e) });
+    res.status(500).json({ error: publicError(e, req) });
   }
 });
 
@@ -2353,7 +2363,9 @@ function requireAdmin(req, res) {
   }
   // 管理令牌只接受请求头，禁止 query token，避免进入访问日志/浏览器历史。
   const got = String(req.get('X-Admin-Token') || '');
-  if (got !== ADMIN_TOKEN) {
+  // 常量时间比较：不让响应快慢泄露令牌前缀
+  const sameToken = timingSafeEqual(createHash('sha256').update(got).digest(), createHash('sha256').update(ADMIN_TOKEN).digest());
+  if (!sameToken) {
     res.status(401).json({ error: '管理令牌无效' });
     return false;
   }
@@ -2728,6 +2740,25 @@ const httpServer = app.listen(PORT, () => {
     }
   });
 
+  // 记录保留期：审计 180 天、举报 3 年、风控 90 天、统计明细 365 天（全时段统计要用的事件永久保留）
+  const runRetention = async () => {
+    try {
+      const { pruneSafetyLogs } = await import('./server/safety/index.js');
+      const { pruneRiskLog } = await import('./server/security/rateLimit.js');
+      const { pruneEvents } = await import('./server/store/analyticsStore.js');
+      const safety = pruneSafetyLogs({ auditDays: retentionDays('SAFETY_AUDIT_RETENTION_DAYS', 180), reportDays: retentionDays('REPORT_RETENTION_DAYS', 1095) });
+      const risk = pruneRiskLog(retentionDays('RISK_LOG_RETENTION_DAYS', 90));
+      const events = pruneEvents(retentionDays('ANALYTICS_RETENTION_DAYS', 365));
+      const removed = safety.audit.removed + safety.reports.removed + risk.removed + events.removed;
+      if (removed) console.log(`[retention] 清理过期记录 ${removed} 条（审计 ${safety.audit.removed}、举报 ${safety.reports.removed}、风控 ${risk.removed}、统计 ${events.removed}）`);
+    } catch (e) {
+      logWarn('[retention] 执行失败：', e?.message || e);
+    }
+  };
+  void runRetention();
+  const retentionTimer = setInterval(runRetention, 24 * 3600 * 1000);
+  retentionTimer.unref?.();
+
   // 上传了却没生成的录音：超过 UPLOAD_TTL_HOURS（默认 6 小时）就删。这是用户原声，不能一直留着。
   const UPLOAD_SWEEP_MIN = Number(process.env.UPLOAD_SWEEP_MINUTES ?? 60);
   if (UPLOAD_SWEEP_MIN > 0) {
@@ -2743,6 +2774,12 @@ const httpServer = app.listen(PORT, () => {
 
 // 优雅停机：pm2 reload 先发 SIGTERM，8 秒后还没退就强杀。
 // 这里停 worker（手里的任务放回队列）、不再接新连接、关掉空闲连接，最多等 5 秒就退出。
+process.on('unhandledRejection', (e) => logError('unhandled_rejection', { message: String(e?.message || e), stack: e?.stack }));
+process.on('uncaughtException', (e) => {
+  logError('uncaught_exception', { message: String(e?.message || e), stack: e?.stack });
+  process.exit(1);
+});
+
 let shuttingDown = false;
 function shutdown(signal) {
   if (shuttingDown) return;

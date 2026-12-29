@@ -139,6 +139,7 @@ export async function submitSong({
   for (let i = 1; i < fanout; i++) {
     try {
       const r2 = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: timeoutSignal('SUNO_SUBMIT_TIMEOUT_MS', 60_000) });
+      if (!r2.ok) continue; // 追加的这一单没成：不记 taskId，成本也不会多算
       const t2 = await r2.text();
       const d2 = safeJson(t2);
       const id2 = d2?.id ?? d2?.data?.id ?? d2?.task_id;
@@ -278,7 +279,6 @@ export function describe() {
   return {
     name: 'mureka',
     vendor: '昆仑万维（境内主体，可申请算法备案材料）',
-    base: process.env.MUREKA_BASE_URL || 'https://api.mureka.cn',
     model: normalizeModelId(process.env.MUREKA_MODEL || 'mureka-7.6'),
     pricePerSongCNY: 0.25,
     supportsAlignedLyrics: false,
