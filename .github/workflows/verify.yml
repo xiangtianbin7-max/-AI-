@@ -171,6 +171,9 @@ jobs:
       - name: One price table and one mood/track list shared by web and mini program
         run: node tools/test-packs-and-presets.mjs
 
+      - name: Song files can go through the CDN with signed links
+        run: node tools/test-media-cdn.mjs
+
       - name: Admin routes still answer after moving to their own file
         run: node tools/test-admin-routes-split.mjs
 
