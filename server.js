@@ -398,11 +398,14 @@ app.get('/api/v1/health', async (req, res) => {
 
 // 查代理商积分余额（免费接口，用来估成本 / 确认 key 有效）
 app.get('/api/v1/points', async (req, res) => {
+  // 只给后台看：这是我们在中转站的余额，公开会泄露成本、也会被拿来刷上游
+  if (!requireAdmin(req, res)) return;
   try {
     const base = (process.env.SUNO_AGENT_BASE_URL || '').replace(/\/+$/, '');
     const key = process.env.SUNO_AGENT_API_KEY;
     if (!base || !key) return res.status(400).json({ error: 'SUNO 代理商未配置' });
     const r = await fetch(`${base}/api/v1/points/balance`, {
+      signal: AbortSignal.timeout(15_000),
       headers: { Authorization: `Bearer ${key}` },
     });
     res.json(await r.json());
@@ -2678,11 +2681,9 @@ if (WORKER_MODE !== 'external') {
     })
     .catch((e) => logError('[worker] 启动失败（流水线不会推进，请检查 queue 权限）：', e?.message || e));
 
-  process.on('SIGINT', () => { try { workerHandle?.stop(); } catch { /* ignore */ } });
-  process.on('SIGTERM', () => { try { workerHandle?.stop(); } catch { /* ignore */ } });
 }
 
-app.listen(PORT, () => {
+const httpServer = app.listen(PORT, () => {
   console.log(`[哼两句成歌] 后端已启动: http://127.0.0.1:${PORT}`);
   if (WORKER_MODE === 'external') {
     console.log('[worker] API 以 external 模式运行：流水线由独立 worker 进程负责（node server/worker.js）');
@@ -2726,4 +2727,32 @@ app.listen(PORT, () => {
       console.log('[audio-sweep] 已禁用（AUDIO_SWEEP_INTERVAL_HOURS=0）');
     }
   });
+
+  // 上传了却没生成的录音：超过 UPLOAD_TTL_HOURS（默认 6 小时）就删。这是用户原声，不能一直留着。
+  const UPLOAD_SWEEP_MIN = Number(process.env.UPLOAD_SWEEP_MINUTES ?? 60);
+  if (UPLOAD_SWEEP_MIN > 0) {
+    const runUploadSweep = () => sweepUploads()
+      .then((r) => { if (r.removed) console.log(`[upload-sweep] 删除 ${r.removed} 个过期上传录音，回收 ${(r.bytes / 1048576).toFixed(2)} MB`); })
+      .catch((e) => logWarn('[upload-sweep] 执行失败：', e?.message || e));
+    void runUploadSweep();
+    const t = setInterval(runUploadSweep, UPLOAD_SWEEP_MIN * 60 * 1000);
+    t.unref?.();
+    console.log(`[upload-sweep] 已启用，每 ${UPLOAD_SWEEP_MIN} 分钟清理一次未使用的上传录音`);
+  }
 });
+
+// 优雅停机：pm2 reload 先发 SIGTERM，8 秒后还没退就强杀。
+// 这里停 worker（手里的任务放回队列）、不再接新连接、关掉空闲连接，最多等 5 秒就退出。
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[shutdown] 收到 ${signal}，开始优雅停机`);
+  try { workerHandle?.stop(); } catch { /* ignore */ }
+  const force = setTimeout(() => process.exit(0), Number(process.env.SHUTDOWN_GRACE_MS || 5000));
+  force.unref?.();
+  httpServer.close(() => process.exit(0));
+  httpServer.closeIdleConnections?.();
+}
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));

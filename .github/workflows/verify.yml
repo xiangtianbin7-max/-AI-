@@ -162,6 +162,9 @@ jobs:
       - name: Style recipes, knob scales, rap detection and A/B spread
         run: node tools/test-recipes.mjs
 
+      - name: Upstream timeouts, friendly failures, upload cleanup, admin-only balance, graceful shutdown
+        run: node tools/test-upstream-safety.mjs
+
       - name: Production configuration gate
         run: node tools/test-production-config.mjs
 

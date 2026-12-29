@@ -19,6 +19,7 @@
 //     confidence: 0.82
 //   }
 
+import { timeoutSignal } from '../utils/upstream.js';
 import { SCENES } from '../generation/sceneProfiles.js';
 import { analyzeWavFeatures, syllableRate } from '../generation/voiceFeatures.js';
 
@@ -98,6 +99,7 @@ async function callQwen({ base, key, model, format, data, stream }) {
   };
 
   const res = await fetch(`${base}/chat/completions`, {
+    signal: timeoutSignal('QWEN_TIMEOUT_MS', 45_000),
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
     body: JSON.stringify(body),

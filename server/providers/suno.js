@@ -16,6 +16,7 @@
 //         data.result.proxy_url        ← 本站临时签名代理地址（优先用）
 //
 // 鉴权：Authorization: Bearer <API_KEY>
+import { timeoutSignal } from '../utils/upstream.js';
 import { abSpreadSliders } from '../generation/abSpread.js';
 
 /** 拼接 base 与 path，自动去掉重复的路径段（base 带/不带 /api/v1 都能用） */
@@ -93,7 +94,7 @@ export async function submitSong({
   if (Object.keys(meta).length > 1) payload.metadata = meta;
 
   const url = joinUrl(base, path);
-  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(payload) });
+  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(payload), signal: timeoutSignal('SUNO_SUBMIT_TIMEOUT_MS', 60_000) });
   const raw = await res.text();
   if (!res.ok) throw new Error(`SUNO 提交失败 ${res.status} @${url}: ${raw.slice(0, 400)}`);
 
@@ -116,7 +117,7 @@ export async function querySong(taskId) {
   const tpl = process.env.SUNO_QUERY_PATH || '/api/v1/music/task?id={id}';
   const url = joinUrl(base, tpl.replace('{id}', encodeURIComponent(taskId)));
 
-  const res = await fetch(url, { method: 'GET', headers });
+  const res = await fetch(url, { method: 'GET', headers, signal: timeoutSignal('SUNO_QUERY_TIMEOUT_MS', 20_000) });
   const raw = await res.text();
   if (!res.ok) throw new Error(`SUNO 查询失败 ${res.status} @${url}: ${raw.slice(0, 400)}`);
 
@@ -191,6 +192,7 @@ export async function submitAlignedLyrics({ lyrics, sunoId } = {}) {
   const res = await fetch(url, {
     method: 'POST',
     headers,
+    signal: timeoutSignal('SUNO_QUERY_TIMEOUT_MS', 20_000),
     body: JSON.stringify({ lyrics: text, suno_id: id }),
   });
   const raw = await res.text();
@@ -265,7 +267,7 @@ export async function fetchAlignedLyrics({ lyrics, sunoId, timeoutMs = 45000, in
       const { base, headers } = cfg();
       const tpl = process.env.SUNO_QUERY_PATH || '/api/v1/music/task?id={id}';
       const url = joinUrl(base, tpl.replace('{id}', encodeURIComponent(submitted.taskId)));
-      const res = await fetch(url, { method: 'GET', headers });
+      const res = await fetch(url, { method: 'GET', headers, signal: timeoutSignal('SUNO_QUERY_TIMEOUT_MS', 20_000) });
       const raw = await res.text();
       if (!res.ok) continue;
 
