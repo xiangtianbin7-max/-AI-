@@ -863,6 +863,7 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
         ok: true,
       });
       job.analysisSource = 'pipeline';
+      job.timings = { ...(job.timings || {}), analyzeMs: Date.now() - tAnalyze };
     }
     job.analysis = analysis;
 
@@ -927,6 +928,7 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
       durationSec: targetSec,
       bpm: tempo.bpm,
     });
+    job.timings = { ...(job.timings || {}), lyricsMs: Date.now() - tLyrics };
     // 埋点：写词模型（DeepSeek）每次真实调用记一笔
     recordCost({
       provider: 'deepseek',
@@ -1040,6 +1042,7 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
     job.songProvider = songProvider;
     job.songProviderFallback = Boolean(usedFallback);
     job.sunoTaskIds = taskIds;
+    job.timings = { ...(job.timings || {}), submittedAt: Date.now() };
     // 每首歌带上下发给 SUNO 的同一个 AI 歌名（用户可分享时再改）；SUNO 若回传自命名则以其为准
     job.songs = taskIds.map((id, i) => ({ index: i, taskId: id, status: 'pending', title: job.aiTitle || '' }));
     job.updatedAt = Date.now();
@@ -1285,24 +1288,31 @@ async function doAdvanceUpstream(jobId) {
 
         if (q.status === 'success' && q.audioUrl) {
           s.remoteUrl = q.audioUrl;
+          if (!s.upstreamDoneAt) s.upstreamDoneAt = Date.now();
+          // 歌词时间戳只要「歌词 + custom_id」，不依赖本地文件 —— 和下载/转码/上传同时跑，
+          // 省掉以前排在转存之后的那段等待（2026-12-29：上游 45 秒出歌，本地加工曾再要约 30 秒）。
+          const fullSec = s.duration || job.targetDurationSec;
+          const anchorPromise = resolveChorusAnchor({
+            lyrics: job.lyrics,
+            customId: s.customId,
+            durationSec: fullSec,
+            provider: job.songProvider,
+            jobId: job.jobId,
+            userId: job.userId,
+          }).catch((e) => ({ ok: false, chorusStarts: [], chorusSpans: [], chorusLineSpans: [], note: `时间戳异常（${String(e?.message || e)}），走比例落点` }));
           // ⚠️ 转存：代理商链接有时效，立刻拉到本地，给前端一个长期可用的地址。
-          // 主地址下载失败时，依次尝试备选地址（mp3Url ↔ proxy_url）。
+          // 所有地址（mp3Url / proxy_url …）同时下载、谁先完整到手用谁（2026-12-29 实测：
+          // 主地址只有 43–83 KB/s，一首要 35–70 秒；proxy_url 560–690 KB/s，4–5 秒，内容逐字节相同）。
           const candidates = [q.audioUrl, ...(q.audioAlternates || [])].filter(Boolean);
-          let saved = { ok: false };
-          for (const u of candidates) {
-            // 传 userId + jobId → 对象 key 目录化为 users/<userId>/<jobId>/full.mp3（B 版 full-b.mp3），
-            // 这样才能按用户统计占用、按用户清理、按前缀迁桶。side 必传：A/B 两版各存一个文件，不能互相覆盖。
-            saved = await storeAudio(u, `${jobId}_${s.index}`, {
-              userId: job.userId,
-              jobId,
-              kind: 'full',
-              side: s.index,
-            });
-            if (saved.ok) {
-              s.sourceUrl = u;
-              break;
-            }
-          }
+          // 传 userId + jobId → 对象 key 目录化为 users/<userId>/<jobId>/full.mp3（B 版 full-b.mp3），
+          // 这样才能按用户统计占用、按用户清理、按前缀迁桶。side 必传：A/B 两版各存一个文件，不能互相覆盖。
+          const saved = await storeAudio(candidates, `${jobId}_${s.index}`, {
+            userId: job.userId,
+            jobId,
+            kind: 'full',
+            side: s.index,
+          });
+          if (saved.ok && saved.sourceUrl) s.sourceUrl = saved.sourceUrl;
           if (saved.ok) {
             s.audioUrl = saved.publicPath;
             s.mime = saved.mime;
@@ -1332,21 +1342,14 @@ async function doAdvanceUpstream(jobId) {
             //   ① R10 —— 花 ¥0.01 拿歌词时间戳，把落点从「猜 30%」改成「精确落在副歌」；
             //   ② 本地 ffmpeg 按同步歌词/副歌边界裁 15–28s 高光（完整性优先可略长），**裁剪本身不产生任何额外消费**。
             // 时间戳拿不到（未配置/超时/解析失败）就回退比例落点，不影响出歌主流程。
-            const fullSec = s.duration || job.targetDurationSec;
-            const anchorInfo = await resolveChorusAnchor({
-              lyrics: job.lyrics,
-              customId: s.customId,
-              durationSec: fullSec,
-              provider: job.songProvider,
-              jobId: job.jobId,
-              userId: job.userId,
-            });
+            const anchorInfo = await anchorPromise;
             s.chorusAnchor = { ok: anchorInfo.ok, note: anchorInfo.note, starts: anchorInfo.chorusStarts };
             if (anchorInfo.lyricLineSpans?.length) s.lyricLineSpans = anchorInfo.lyricLineSpans;
             s.short = await buildShortVariant(saved.publicPath, fullSec, anchorInfo);
             // 本地产物齐了：此处是唯一的「这首歌已经可用」标记点，
             // 终态判定与下次轮询的跳过都以此为准（详见 isLocallyDone 注释）
             s.localDone = true;
+            s.localDoneAt = Date.now();
             // 短歌也是资产，一并登记（它占的空间和完整版是两份，不记就会低估容量）
             if (s.short?.ok && s.short.publicPath) {
               try {

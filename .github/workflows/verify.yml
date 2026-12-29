@@ -156,6 +156,9 @@ jobs:
       - name: Web library ZIP download
         run: node tools/test-zip-writer.mjs
 
+      - name: Faster lyrics and audio analysis
+        run: node tools/test-lyrics-fast-path.mjs
+
       - name: Production configuration gate
         run: node tools/test-production-config.mjs
 
