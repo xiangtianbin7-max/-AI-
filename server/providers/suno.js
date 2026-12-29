@@ -16,6 +16,7 @@
 //         data.result.proxy_url        ← 本站临时签名代理地址（优先用）
 //
 // 鉴权：Authorization: Bearer <API_KEY>
+import { abSpreadSliders } from '../generation/abSpread.js';
 
 /** 拼接 base 与 path，自动去掉重复的路径段（base 带/不带 /api/v1 都能用） */
 export function joinUrl(base, path) {
@@ -72,42 +73,9 @@ export async function submitSong({
 
   const meta = { create_mode: 'custom' };
   if (vocalGender === 'm' || vocalGender === 'f') meta.vocal_gender = vocalGender;
-  if (sliders && typeof sliders === 'object') {
-    const cs = {};
-    const allowed = ['style_weight', 'weirdness_constraint', 'audio_weight', 'aug_creativity'];
-    for (const k of allowed) {
-      const v = Number(sliders[k]);
-      if (!Number.isFinite(v)) continue;
-      cs[k] = k === 'aug_creativity'
-        ? Math.max(0, Math.min(4, v))
-        : Math.max(0, Math.min(1, v));
-    }
-    if (Object.keys(cs).length) {
-      meta.control_sliders = cs;
-      meta.can_control_sliders = Object.keys(cs);
-    }
-  }
-
-  // V6_WILD 默认「差异优先」（2026-12-29 实测后上调）：
-  //   上游对同一请求只扩写**一份**编曲描述、两首 take 共用 —— 能拉开 A/B 的只有这几个滑杆。
-  //   creativity=4（苏诺之音「多样性」拉满：同批两首风格差异最大）；weirdness≈0.72 多留探索；
-  //   style_weight≈0.4 让标签别把两首锁成同一套编曲。
-  const envCreativity = Number(process.env.SUNO_AUG_CREATIVITY ?? 4);
-  const envWeird = Number(process.env.SUNO_WEIRDNESS ?? 0.72);
-  const envStyleWeight = Number(process.env.SUNO_STYLE_WEIGHT ?? 0.4);
-  meta.control_sliders = { ...(meta.control_sliders || {}) };
-  if (!Number.isFinite(Number(meta.control_sliders.aug_creativity)) && Number.isFinite(envCreativity)) {
-    meta.control_sliders.aug_creativity = Math.max(0, Math.min(4, envCreativity));
-  }
-  if (!Number.isFinite(Number(meta.control_sliders.weirdness_constraint)) && Number.isFinite(envWeird)) {
-    meta.control_sliders.weirdness_constraint = Math.max(0, Math.min(1, envWeird));
-  }
-  if (!Number.isFinite(Number(meta.control_sliders.style_weight)) && Number.isFinite(envStyleWeight)) {
-    meta.control_sliders.style_weight = Math.max(0, Math.min(1, envStyleWeight));
-  }
-  if (Object.keys(meta.control_sliders).length) {
-    meta.can_control_sliders = Object.keys(meta.control_sliders);
-  }
+  // A/B 两面差异：滑杆统一由 generation/abSpread.js 决定（用户亲手调的 > 环境变量 > 默认）
+  meta.control_sliders = abSpreadSliders(sliders && typeof sliders === 'object' ? sliders : {});
+  meta.can_control_sliders = Object.keys(meta.control_sliders);
 
   const payload = {
     // —— SUNO 自定义模式：歌词 + 风格标签 ——

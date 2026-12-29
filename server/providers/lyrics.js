@@ -13,6 +13,36 @@ import { buildLyricBrief, measureLyrics, mmss } from '../utils/lengthModel.js';
 const ROLE = `你是中文流行歌曲作词人。用户会给你一些零碎的词句种子（可能来自哼唱/方言/英文），以及这首歌的风格与情绪方向。
 请把它们扩写成一首**完整长度歌曲**的歌词。`;
 
+// 歌词写法跟着配方走（2026-12-29）：说唱、舞曲、儿歌、诗意各有各的词形 —— 词的样子决定了唱法。
+// 以前所有风格共用一套「中文流行」写法（主歌铺垫、副歌层层推高），出来都是华语抒情味。
+const FORM_ROLE = {
+  rap: `你是中文说唱作词人（不是流行歌作词人）。用户会给你一些零碎的词句种子和这首歌的风格。
+请写一首**完整长度的说唱歌曲**：主歌是说唱段，[Hook] 是可以跟着喊的记忆点。`,
+  chant: `你是舞曲 / 派对歌曲作词人。用户会给你一些零碎的词句种子和这首歌的风格。
+请写一首**完整长度、能跟着跳的舞曲**歌词：短句、口号、重复，给鼓点和合成器留出空间。`,
+  kids: `你是儿歌作词人。用户会给你一些零碎的词句种子和这首歌的风格。
+请写一首**完整长度的儿歌**：小朋友能听懂、能跟着唱。`,
+  poetic: `你是擅长意象与留白的中文作词人。用户会给你一些零碎的词句种子和这首歌的风格。
+请写一首**完整长度、有诗意**的歌词。`,
+};
+
+const FORM_SHAPE = {
+  rap: `【写作要求 · 说唱】
+- 主歌（[Verse]）8 行，每行 10–16 字，口语化、一行一个画面或态度，**句尾押韵要密**（可以换韵，但每两行至少押一次）；
+- [Hook] 4 行，短、狠、好记，可以重复关键词，像现场能齐喊的口号；
+- [Bridge] 2–4 行，换个节奏（放慢或更碎），可以加 (yeah) (uh) 这类即兴喊词；
+- 不要抒情化的长句，不要「风花雪月」堆砌，态度比修辞重要。`,
+  chant: `【写作要求 · 舞曲】
+- [Verse] 4 行，每行 5–9 字，短促有劲；
+- [Chorus] 4 行，核心一句**重复出现**（口号 / 拟声：hey、oh、la la 都可以），让人一听就能跟着喊；
+- [Drop] 只写 1–2 行极短的喊词（如「跳起来」「oh-oh-oh」），其余时间留给鼓点和合成器；
+- 不要叙事长句、不要伤感铺垫，整首保持能量。`,
+  kids: `【写作要求 · 儿歌】
+- 每行 4–7 字，多用叠词和拟声词（咿呀、啦啦、哒哒、汪汪），简单可爱；
+- 副歌重复多，主歌讲一件小事；
+- 不出现成人化的情绪和难懂的词。`,
+};
+
 const RULES = `【输出格式】
 1. 第一行**只**写歌名，格式严格为：TITLE: 歌名（歌名 2–8 个汉字，要有画面感、不要用书名号、不要标点、不要英文引号）；
 2. 从第二行起只输出歌词正文，不要任何解释、不要 Markdown 代码块、不要重复歌名；
@@ -45,16 +75,20 @@ const HUM_HOOK = `【哼唱记忆点】
  * @param {object} p
  * @param {string[]} [p.avoidTerms] 内容安全命中词 —— 重试时明确告诉模型「这些表述不可出现、也不可换说法暗示」
  */
-export async function expandLyrics({ analysis, style, mood, direction = '', durationSec = 180, bpm = null, avoidTerms = [] }) {
+export async function expandLyrics({ analysis, style, mood, direction = '', durationSec = 180, bpm = null, avoidTerms = [], form = '', trustBpm = false }) {
   const base = process.env.DEEPSEEK_BASE_URL;
   const key = process.env.DEEPSEEK_API_KEY;
   const model = process.env.DEEPSEEK_MODEL || 'deepseek-v4.1-flash';
   if (!base || !key) throw new Error('DeepSeek 未配置：请在 .env 设置 DEEPSEEK_BASE_URL / DEEPSEEK_API_KEY');
 
-  const brief = buildLyricBrief({ bpm, style, durationSec });
+  const brief = buildLyricBrief({ bpm, style, durationSec, form, trustBpm });
 
   const seed = analysis?.asrText?.trim();
-  const system = [ROLE, RULES, brief.text, SHAPE, seed ? SEED_HOOK : HUM_HOOK].join('\n\n');
+  const role = FORM_ROLE[form] || ROLE;
+  const shape = FORM_SHAPE[form] || SHAPE;
+  const sectionNames = [...new Set(brief.structure)].map((x) => `[${x}]`).join(' / ');
+  const rules = RULES.replace('[Verse] / [Chorus] / [Bridge] / [Outro]', sectionNames);
+  const system = [role, rules, brief.text, shape, seed ? SEED_HOOK : HUM_HOOK].join('\n\n');
   const userPrompt = [
     `种子词句：${seed ? `"${seed}"` : '（没有人声词句，请依据下面的氛围自由发挥，写一段无具体语义、以意象和语气词为主的歌词）'}`,
     `声音特征：${analysis?.voiceDesc || '无'}`,
@@ -101,7 +135,7 @@ export async function expandLyrics({ analysis, style, mood, direction = '', dura
     if (checkLyricsShape(fixed, brief).ok) return fixed;
   }
 
-  const thinkTimeout = Number(process.env.LYRICS_THINK_TIMEOUT_MS || 25_000);
+  const thinkTimeout = Number(process.env.LYRICS_THINK_TIMEOUT_MS || 18_000);
   try {
     const slow = repairLyricsShape(await ask(messages, true, thinkTimeout), brief);
     if (slow) return slow;
@@ -133,9 +167,9 @@ async function callLyricsModel({ base, key, model, messages, thinking, timeoutMs
   }
 }
 
-/** 字数容差：下限放宽 10%、上限放宽 5%（超字数更伤：SUNO 唱不完会砍段落） */
+/** 字数容差：下限放宽 15%、上限放宽 5%（超字数更伤：SUNO 唱不完会砍段落；略短只是歌短十几秒） */
 function budgetRange(brief) {
-  return { lo: Math.floor(brief.min * 0.9), hi: Math.ceil(brief.max * 1.05) };
+  return { lo: Math.floor(brief.min * 0.85), hi: Math.ceil(brief.max * 1.05) };
 }
 
 /** 按 [段落] 标签切块（第一个标签之前的内容归入首块） */
@@ -168,7 +202,7 @@ export function repairLyricsShape(raw, brief) {
 /**
  * 篇幅与结构是否合格（R9）。不合格时给出一句可直接发回模型的修改要求。
  *   · 字数：落在预算内（含容差）；
- *   · 结构：段落数与要求相同，且有主歌、有副歌（顺序小差异不影响时长，不卡）。
+ *   · 结构：段落数与要求相同，且要求里的每种段落都有（说唱是 [Hook]、舞曲有 [Drop]；顺序小差异不影响时长，不卡）。
  * @returns {{ok:boolean, fix?:string, chars?:number}}
  */
 export function checkLyricsShape(raw, brief) {
@@ -178,7 +212,7 @@ export function checkLyricsShape(raw, brief) {
   const want = (brief.structure || []).map((s) => String(s).toLowerCase());
   const got = m.sections.map((s) => String(s).toLowerCase());
   const charsOk = m.chars >= lo && m.chars <= hi;
-  const structureOk = !want.length || (got.length === want.length && got.includes('verse') && got.includes('chorus'));
+  const structureOk = !want.length || (got.length === want.length && [...new Set(want)].every((name) => got.includes(name)));
   if (charsOk && structureOk && lyrics.trim()) return { ok: true, chars: m.chars };
   const problems = [];
   if (!charsOk) {

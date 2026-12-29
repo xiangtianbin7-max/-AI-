@@ -159,6 +159,9 @@ jobs:
       - name: Faster lyrics and audio analysis
         run: node tools/test-lyrics-fast-path.mjs
 
+      - name: Style recipes, knob scales, rap detection and A/B spread
+        run: node tools/test-recipes.mjs
+
       - name: Production configuration gate
         run: node tools/test-production-config.mjs
 

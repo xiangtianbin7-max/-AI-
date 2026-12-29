@@ -20,6 +20,7 @@
 //   }
 
 import { SCENES } from '../generation/sceneProfiles.js';
+import { analyzeWavFeatures, syllableRate } from '../generation/voiceFeatures.js';
 
 const SYSTEM_PROMPT = `你是一个声音分析专家。用户会上传 5–30 秒的声音（通常 8–15 秒最合适），可能是人哼唱、说话、方言，也可能是海浪、风声等环境声。
 请仔细听，并严格只输出一个 JSON 对象（不要任何多余文字、不要 markdown 代码块），字段如下：
@@ -31,9 +32,11 @@ const SYSTEM_PROMPT = `你是一个声音分析专家。用户会上传 5–30 �
   "asrText": "把能听懂的人声词句原样转写出来（普通话/方言/英文都要尽量识别）；没有清晰词句则填空字符串",
   "scene": "这段声音主要是什么，只能选 1 个：shout（大声吼叫/呐喊/嘶吼）| singing（哼唱/唱歌）| recitation（诗朗诵/有韵律的念白）| speech（日常说话/聊天）| baby（婴幼儿咿呀学语/很小的孩子说话）| laughter（笑声/欢闹/聚会）| sea（海浪/水声/雨声）| nature（风声/鸟叫/虫鸣/森林）| animal（猫狗等动物叫声）| city（车流/街头/人群嘈杂）| rhythm（拍手/敲击/乐器节奏）| whisper（轻声细语/哄睡）| other",
   "energy": "0 到 1 的数字：声音的响度与激烈程度。轻声细语约 0.1，平常说话约 0.4，激动大喊约 0.9",
+  "delivery": "人声是怎么发出来的，只能选 1 个：rap（说唱/快嘴/有节奏地念词押韵）| sing（有旋律地唱）| hum（哼调子、啦啦啦）| recite（朗诵/念诗）| speak（日常说话）| chant（喊口号/齐声喊）| beatbox（嘴打节拍）| none（没有人声）",
+  "groove": "节奏律动有多强，只能选 1 个：none（没有稳定节拍）| light（有一点节奏感）| strong（节拍清晰有力）| dance（明显是舞曲 / 迪斯科 / 跟着鼓点蹦的那种）",
   "recommendedStyle": "只能从 rock | guofeng | rap | folk | pop | jazz | musicbox | edm 中选 1 个",
-  "recommendedMood": "只能从 healing | passionate | romantic | nostalgic | joyful 中选 1 个",
-  "recommendedTrack": "只能从 band | guitar | piano | instrumental 中选 1 个",
+  "recommendedMood": "只能从 healing | passionate | romantic | nostalgic | joyful | sad | epic | dark 中选 1 个",
+  "recommendedTrack": "只能从 band | guitar | piano | orchestral | electronic | chinese | toy | instrumental 中选 1 个（electronic = 合成器 + 808 鼓机，适合舞曲和说唱；instrumental 只在录音里没有人声时选）",
   "recommendationReason": "不超过 36 个汉字，解释为什么这样搭配；要基于实际听到的声音，不要编造",
   "confidence": "0 到 1 的数字；无法判断时给较低值"
 }
@@ -41,6 +44,7 @@ const SYSTEM_PROMPT = `你是一个声音分析专家。用户会上传 5–30 �
 推荐原则：
 - 这是“第一次不用设置、AI 先替用户决定”的默认推荐，不是专业音乐定论；
 - 优先保留原始声音气质，同时给成歌留下明显的音乐发展空间；
+- 说唱要认出来：语速快、一字一拍、押韵、跟着节拍念 → delivery=rap；跟着强烈鼓点唱 / 喊 → groove=dance 或 strong；
 - scene 要如实判断：大声吼叫就是 shout，小宝宝咿咿呀呀就是 baby，有抑扬顿挫的朗读就是 recitation，海浪就是 sea；
 - 不要所有素材都推荐同一种风格。`;
 
@@ -61,7 +65,7 @@ export async function analyzeAudio({ base64, format = 'wav' }) {
   for (let i = 0; i < candidates.length; i++) {
     try {
       const text = await callQwen({ base, key, model, format, data: candidates[i], stream: false });
-      return parseAnalysis(text);
+      return enrichAnalysis(parseAnalysis(text), { base64, format });
     } catch (e) {
       lastErr = e;
       const msg = String(e?.message || e);
@@ -140,14 +144,40 @@ async function readSseText(res) {
 }
 
 const SCENE_SET = new Set(SCENES);
+const DELIVERY_SET = new Set(['rap', 'sing', 'hum', 'recite', 'speak', 'chant', 'beatbox', 'none']);
+const GROOVE_SET = new Set(['none', 'light', 'strong', 'dance']);
+
+/**
+ * 把录音本身的客观数据并进分析结果，并用它校正「说唱 / 律动」两项判断（2026-12-29）：
+ *   - 每秒字数 ≥ 4.5 且节拍可信 → 说唱（模型偶尔把快嘴念词当成说话）；
+ *   - 节拍很清楚（把握 ≥ 0.55）且能量 ≥ 0.6 → 律动至少是 strong；
+ *   - 模型没给律动时，按节拍把握补一个。
+ * 只认 16k PCM WAV；算不出来就保留模型原判断。
+ */
+export function enrichAnalysis(analysis, { base64 = '', format = 'wav', wav = null } = {}) {
+  const out = { ...analysis };
+  let features = null;
+  try {
+    const buf = wav || (format === 'wav' && base64 ? Buffer.from(base64, 'base64') : null);
+    features = buf ? analyzeWavFeatures(buf) : null;
+  } catch { features = null; }
+  if (!features) return out;
+  features.syllableRate = syllableRate(out.asrText, features.voicedSec);
+  out.features = features;
+  const beatSure = features.bpmConfidence >= 0.35;
+  if (out.delivery !== 'rap' && features.syllableRate >= 4.5 && beatSure && out.audioType !== 'nature') out.delivery = 'rap';
+  if (features.bpmConfidence >= 0.55 && out.energy >= 0.6 && (out.groove === 'none' || out.groove === 'light' || !out.groove)) out.groove = 'strong';
+  if (!out.groove) out.groove = features.bpmConfidence >= 0.55 ? 'strong' : beatSure ? 'light' : 'none';
+  return out;
+}
 
 function parseAnalysis(text) {
   const cleaned = String(text).replace(/```json|```/g, '').trim();
   try {
     const obj = JSON.parse(cleaned);
     const allowedStyle = new Set(['rock', 'guofeng', 'rap', 'folk', 'pop', 'jazz', 'musicbox', 'edm']);
-    const allowedMood = new Set(['healing', 'passionate', 'romantic', 'nostalgic', 'joyful']);
-    const allowedTrack = new Set(['band', 'guitar', 'piano', 'instrumental']);
+    const allowedMood = new Set(['healing', 'passionate', 'romantic', 'nostalgic', 'joyful', 'sad', 'epic', 'dark']);
+    const allowedTrack = new Set(['band', 'guitar', 'piano', 'orchestral', 'electronic', 'chinese', 'toy', 'instrumental']);
     const confidence = Number(obj.confidence);
     return {
       audioType: obj.audioType || 'unknown',
@@ -157,6 +187,8 @@ function parseAnalysis(text) {
       asrText: obj.asrText || '',
       scene: SCENE_SET.has(String(obj.scene || '')) ? String(obj.scene) : 'other',
       energy: Number.isFinite(Number(obj.energy)) ? Math.max(0, Math.min(1, Number(obj.energy))) : 0.5,
+      delivery: DELIVERY_SET.has(String(obj.delivery || '')) ? String(obj.delivery) : '',
+      groove: GROOVE_SET.has(String(obj.groove || '')) ? String(obj.groove) : '',
       recommendedStyle: allowedStyle.has(String(obj.recommendedStyle || '')) ? String(obj.recommendedStyle) : '',
       recommendedMood: allowedMood.has(String(obj.recommendedMood || '')) ? String(obj.recommendedMood) : '',
       recommendedTrack: allowedTrack.has(String(obj.recommendedTrack || '')) ? String(obj.recommendedTrack) : '',
