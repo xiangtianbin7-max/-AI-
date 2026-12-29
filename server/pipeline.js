@@ -820,19 +820,24 @@ function recordCheck(job, check) {
   if (check.action === 'review') job.moderation.status = 'pending';
 }
 
+/** 今日上游成本到上限：这一单判失败（退额度），明天自动恢复 */
+function markCostLimited(job) {
+  job.status = 'failed';
+  job.stage = 'cost_limited';
+  job.errorCode = 'DAILY_COST_LIMIT_EXCEEDED';
+  job.error = `今日上游成本已达上限（¥${(getDailyLimitFen() / 100).toFixed(2)}），暂停生成，明日 0 点后自动恢复`;
+  job.progress = 100;
+  job.updatedAt = Date.now();
+  persist(job);
+}
+
 async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnalysis = null }) {
   try {
     // S1 · 日成本熔断（在「花钱」之前）：上游只重试查询、绝不重试提交，
     //    这里把"今日已花的上游钱"先盘一遍 —— 达上限就拒生成。
     //    只挡花钱动作（声音理解/写词/出歌/时间戳），不影响查询/退款/下载。
     if (isOverDailyLimit()) {
-      job.status = 'failed';
-      job.stage = 'cost_limited';
-      job.errorCode = 'DAILY_COST_LIMIT_EXCEEDED';
-      job.error = `今日上游成本已达上限（¥${(getDailyLimitFen() / 100).toFixed(2)}），暂停生成，明日 0 点后自动恢复`;
-      job.progress = 100;
-      job.updatedAt = Date.now();
-      persist(job);
+      markCostLimited(job);
       return;
     }
 
@@ -964,7 +969,9 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
     job.updatedAt = Date.now();
     // 歌词篇幅必须跟着目标时长走：想要 3 分钟的歌，就得给够段落（多段主歌/副歌）
     const tLyrics = Date.now();
+    const lyricStats = { calls: 0 };
     let lyrics = await expandLyrics({
+      stats: lyricStats,
       analysis,
       style: lyricStyle,
       mood: lyricMood,
@@ -975,11 +982,11 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
       trustBpm: Boolean(recipe),
     });
     job.timings = { ...(job.timings || {}), lyricsMs: Date.now() - tLyrics };
-    // 埋点：写词模型（DeepSeek）每次真实调用记一笔
+    // 埋点：写词模型（DeepSeek）按这一单的实际调用次数记（并行两版 + 快改 + 思考兜底）
     recordCost({
       provider: 'deepseek',
       action: 'lyrics',
-      amountFen: TEXT_MODEL_COST_FEN,
+      amountFen: TEXT_MODEL_COST_FEN * Math.max(1, lyricStats.calls),
       jobId: job.jobId,
       userId: job.userId,
       latencyMs: Date.now() - tLyrics,
@@ -994,8 +1001,10 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
     if (lyricsCheck.action === 'block') {
       const avoidTerms = lyricsCheck.hits || [];
       job.safety = { ...(job.safety || {}), retried: true, firstHits: avoidTerms, firstTraceId: lyricsCheck.traceId };
+      const retryStats = { calls: 0 };
       try {
         const retryLyrics = await expandLyrics({
+          stats: retryStats,
           analysis,
           style: lyricStyle,
           mood: lyricMood,
@@ -1015,7 +1024,7 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
           recordCost({
             provider: 'deepseek',
             action: 'lyrics_retry',
-            amountFen: TEXT_MODEL_COST_FEN,
+            amountFen: TEXT_MODEL_COST_FEN * Math.max(1, retryStats.calls),
             jobId: job.jobId,
             userId: job.userId,
             ok: true,
@@ -1060,6 +1069,12 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
     if (negativeTags) job.negativeTags = negativeTags;
 
     // 4) 提交出歌（代理商返回 2 个任务 / 2 首歌）
+    //    出歌是最贵的一步。前面听录音、写词要几十秒，这期间别的单可能已经把今天的钱花到上限，再查一次。
+    if (isOverDailyLimit()) {
+      markCostLimited(job);
+      void removeJobPayload(job.jobId).catch(() => {});
+      return;
+    }
     job.stage = 'submit';
     job.progress = 60;
     job.updatedAt = Date.now();
@@ -1210,19 +1225,6 @@ export async function getJob(jobId) {
   try {
     queue.schedulePoll(jobId, { delayMs: 0, force: true });
   } catch { /* 催一下失败无所谓，worker 的定时轮询仍在推进 */ }
-  // TEMP DEBUG —— 定位 e2e 偶发 "status=success 但没有短歌"
-  if (job.status === 'success') {
-    const withShort = (job.songs || []).filter((s) => s.short?.audioUrl).length;
-    if (withShort === 0) {
-      logWarn('debug_success_without_short', {
-        jobId,
-        inMap: jobs.has(jobId),
-        authoritative: LOCAL_AUTHORITATIVE,
-        inMemory: (job.songs || []).map((s) => ({ t: s.taskId, st: s.status, short: Boolean(s.short?.audioUrl) })),
-        onDisk: (loadJobSync(jobId)?.songs || []).map((s) => ({ t: s.taskId, st: s.status, short: Boolean(s.short?.audioUrl) })),
-      });
-    }
-  }
   return job;
 }
 

@@ -269,6 +269,17 @@ export function recordServerEvent(event, userId, props = {}, opts = {}) {
   }
 }
 
+/**
+ * 删掉 days 天前的明细事件。分享成就（share_view / generate_submit）和首次访问漏斗
+ * （page_view / record_start / share_open）要看全时段，这些永远保留。
+ */
+export const KEEP_FOREVER_EVENTS = ['generate_submit', 'generate_success', 'generate_fail', 'share_view', 'mv_done', 'page_view', 'record_start', 'share_open'];
+export function pruneEvents(days, opts = {}, now = Date.now()) {
+  const keep = KEEP_FOREVER_EVENTS.map(() => '?').join(',');
+  const r = db(opts).prepare(`DELETE FROM events WHERE ts < ? AND event NOT IN (${keep})`).run(now - days * 24 * 3600 * 1000, ...KEEP_FOREVER_EVENTS);
+  return { removed: Number(r.changes || 0) };
+}
+
 /** 同一设备拿到登录令牌后，把它之前的匿名事件与首次触达归因挂到 userId 上 */
 export function linkAnon(anonId, userId, opts = {}) {
   const a = cleanToken(anonId, 80);

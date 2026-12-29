@@ -165,6 +165,9 @@ jobs:
       - name: Upstream timeouts, friendly failures, upload cleanup, admin-only balance, graceful shutdown
         run: node tools/test-upstream-safety.mjs
 
+      - name: Persistent rate limits, real lyric costs, record retention, safe error replies
+        run: node tools/test-hardening.mjs
+
       - name: Production configuration gate
         run: node tools/test-production-config.mjs
 

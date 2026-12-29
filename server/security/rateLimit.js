@@ -12,11 +12,13 @@
 //     只是「异常高」的兜底天花板，正常用户碰不到。
 //   - 阈值全部走环境变量，方便上线后按真实流量调；默认值偏宽松，宁松勿误杀。
 //
-// 存储：内存滑动窗口。单实例够用；多实例部署时把 `buckets` 换成 Redis ZSET 即可，
-//      对外接口不变。
+// 存储：生产（NODE_ENV=production）默认存 SQLite（data/sqlite/risk.db），部署重启不清零；
+//      其他环境默认内存。RISK_STORE=memory|sqlite 可强制指定。对外接口不变。
 
 import { appendFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
+import { getDb } from '../store/db.js';
+import { pruneNdjson } from '../utils/retention.js';
 
 const num = (v, d) => {
   const n = Number(v);
@@ -53,11 +55,51 @@ const buckets = new Map();
 /** ip -> Map<deviceId, firstSeenTs>（当日设备去重，用于聚合型风险） */
 const ipDevices = new Map();
 
+/** SQLite 存储（懒加载；打不开就退回内存并只告警一次，限流本身不能因此失效） */
+let sql = null;
+let sqlTried = false;
+function store() {
+  const mode = String(process.env.RISK_STORE || (process.env.NODE_ENV === 'production' ? 'sqlite' : 'memory')).toLowerCase();
+  if (mode !== 'sqlite') return null;
+  if (sqlTried) return sql;
+  sqlTried = true;
+  try {
+    const d = getDb('risk', {
+      migrate: (db) => {
+        db.exec('CREATE TABLE IF NOT EXISTS hits (k TEXT NOT NULL, ts INTEGER NOT NULL)');
+        db.exec('CREATE INDEX IF NOT EXISTS hits_k_ts ON hits(k, ts)');
+        db.exec('CREATE INDEX IF NOT EXISTS hits_ts ON hits(ts)');
+        db.exec('CREATE TABLE IF NOT EXISTS ip_devices (ip TEXT NOT NULL, dev TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (ip, dev))');
+      },
+    });
+    sql = {
+      count: d.prepare('SELECT COUNT(*) n FROM hits WHERE k=? AND ts>?'),
+      first: d.prepare('SELECT MIN(ts) t FROM hits WHERE k=? AND ts>?'),
+      insert: d.prepare('INSERT INTO hits(k, ts) VALUES (?, ?)'),
+      dropHits: d.prepare('DELETE FROM hits WHERE ts<=?'),
+      addDev: d.prepare('INSERT OR IGNORE INTO ip_devices(ip, dev, ts) VALUES (?, ?, ?)'),
+      countDev: d.prepare('SELECT COUNT(*) n FROM ip_devices WHERE ip=? AND ts>?'),
+      dropDev: d.prepare('DELETE FROM ip_devices WHERE ts<=?'),
+      clear: () => { d.exec('DELETE FROM hits'); d.exec('DELETE FROM ip_devices'); },
+    };
+  } catch (e) {
+    console.warn('[risk] SQLite 不可用，限流退回内存：', e?.message || e);
+    sql = null;
+  }
+  return sql;
+}
+
 /** 钝刀切干净：定期清掉过期的 key，避免长时间运行内存单调增长 */
 let lastSweep = 0;
 function sweep(now) {
   if (now - lastSweep < 5 * MIN) return;
   lastSweep = now;
+  const db = store();
+  if (db) {
+    db.dropHits.run(now - DAY);
+    db.dropDev.run(now - DAY);
+    return;
+  }
   for (const [k, arr] of buckets) {
     const keep = arr.filter((t) => now - t < DAY);
     if (keep.length) buckets.set(k, keep);
@@ -71,6 +113,8 @@ function sweep(now) {
 
 /** 只读：当前窗口内已发生的次数（不消费） */
 export function peek(key, windowMs, now = Date.now()) {
+  const db = store();
+  if (db) return Number(db.count.get(key, now - windowMs).n);
   const arr = buckets.get(key);
   if (!arr) return 0;
   return arr.filter((t) => now - t < windowMs).length;
@@ -78,6 +122,11 @@ export function peek(key, windowMs, now = Date.now()) {
 
 /** 消费一次（写入时间戳） */
 export function hit(key, now = Date.now()) {
+  const db = store();
+  if (db) {
+    db.insert.run(key, now);
+    return Number(db.count.get(key, now - DAY).n);
+  }
   const arr = buckets.get(key) || [];
   arr.push(now);
   buckets.set(key, arr);
@@ -86,6 +135,11 @@ export function hit(key, now = Date.now()) {
 
 /** 窗口内最早一次命中的剩余等待时间（秒），用于 Retry-After */
 function retryAfterSec(key, windowMs, now = Date.now()) {
+  const db = store();
+  if (db) {
+    const t = db.first.get(key, now - windowMs).t;
+    return t == null ? 0 : Math.max(1, Math.ceil((windowMs - (now - Number(t))) / 1000));
+  }
   const arr = buckets.get(key) || [];
   const inWin = arr.filter((t) => now - t < windowMs).sort((a, b) => a - b);
   if (!inWin.length) return 0;
@@ -120,6 +174,11 @@ async function logRisk(entry) {
 /** 记录「该 IP 下今天出现过哪些设备」，返回去重数 */
 function trackDevice(ip, dev, now = Date.now()) {
   if (!ip || ip === 'unknown') return 0;
+  const db = store();
+  if (db) {
+    db.addDev.run(ip, dev, now);
+    return Number(db.countDev.get(ip, now - DAY).n);
+  }
   let m = ipDevices.get(ip);
   if (!m) {
     m = new Map();
@@ -220,7 +279,7 @@ export function getRiskInfo() {
   return {
     enabled: true,
     config: { ...RISK_CONFIG },
-    storage: 'memory:sliding-window',
+    storage: store() ? 'sqlite:sliding-window' : 'memory:sliding-window',
     note: '反滥用层；业务级每日免费额度需服务端额度账本（下一阶段）',
     log: path.join(LOG_DIR, LOG_FILE),
   };
@@ -249,6 +308,12 @@ export function _resetForTest() {
   buckets.clear();
   ipDevices.clear();
   lastSweep = 0;
+  store()?.clear();
+}
+
+/** 风控留痕只留最近 days 天 */
+export function pruneRiskLog(days) {
+  return pruneNdjson(path.resolve(process.cwd(), LOG_DIR, LOG_FILE), days);
 }
 
 /** 测试用：临时改阈值（验证不同规则时不重启进程） */

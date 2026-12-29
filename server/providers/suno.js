@@ -323,7 +323,6 @@ export function describe() {
   return {
     name: 'suno',
     vendor: '境内代理商（open.suno.cn）',
-    base: process.env.SUNO_AGENT_BASE_URL || '',
     model: process.env.SUNO_MODEL || 'chirp-hawk-wild',
     pricePerRequestCNY: 0.40,
     pricePerSongCNY: 0.20,
