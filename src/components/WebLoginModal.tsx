@@ -77,13 +77,13 @@ export const WebLoginModal: React.FC<Props> = ({ open, onClose, onLinked, reason
 
   return (
     <div className="fixed inset-0 z-[80] bg-black/60 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="web-login-title" onClick={onClose}>
-      <div className="w-full max-w-sm rounded-2xl bg-[#181B1E] border border-[#2E3339] p-6 text-[#ECEFF1]" onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-sm rounded-2xl v3-slab p-6 text-[#1B1B1B]" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between">
           <div>
             <h3 id="web-login-title" className="text-[15px] font-semibold">{reason === 'generate' ? '扫码登录后就能生成' : reason === 'buy' ? '扫码登录后再购买' : '和手机账号联通'}</h3>
-            <p className="text-[12px] text-[#8C939E] mt-1">{reason === 'buy' ? '次数记在你的微信账号上，网页和小程序通用，清缓存也不会丢' : reason === 'generate' ? '用手机微信扫一扫，和小程序是同一个账号：次数、作品都通用' : '联通后，手机上做的歌在这里也能听、能下载，额度也通用'}</p>
+            <p className="text-[12px] text-[#6F6D68] mt-1">{reason === 'buy' ? '次数记在你的微信账号上，网页和小程序通用，清缓存也不会丢' : reason === 'generate' ? '用手机微信扫一扫，和小程序是同一个账号：次数、作品都通用' : '联通后，手机上做的歌在这里也能听、能下载，额度也通用'}</p>
           </div>
-          <button onClick={onClose} className="p-1 rounded-md text-[#8C939E] hover:text-white cursor-pointer" aria-label="关闭"><X className="w-4 h-4" /></button>
+          <button onClick={onClose} className="p-1 rounded-md text-[#6F6D68] hover:text-[#1B1B1B] cursor-pointer" aria-label="关闭"><X className="w-4 h-4" /></button>
         </div>
 
         <div className="mt-5 mx-auto w-52 h-52 rounded-xl bg-white grid place-items-center overflow-hidden relative">
@@ -102,9 +102,9 @@ export const WebLoginModal: React.FC<Props> = ({ open, onClose, onLinked, reason
 
         <div className="mt-4 text-center" aria-live="polite">
           <p className="text-[14px] font-medium">{c.title}</p>
-          {c.body && <p className="text-[12px] text-[#8C939E] mt-1">{c.body}</p>}
+          {c.body && <p className="text-[12px] text-[#6F6D68] mt-1">{c.body}</p>}
         </div>
-        <p className="mt-5 pt-4 border-t border-[#2A2F35] text-[11px] leading-relaxed text-[#6C7582]">
+        <p className="mt-5 pt-4 border-t border-black/10 text-[11px] leading-relaxed text-[#6F6D68]">
           只用于登录这个网页，不会获取你的微信好友、手机号等信息。在公共电脑上用完请点「退出」。
         </p>
       </div>

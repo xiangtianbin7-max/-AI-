@@ -29,7 +29,8 @@ import {
 } from './server/security/webLogin.js';
 import { wechatAccessToken } from './server/safety/moderation.js';
 import { songReadyTemplateId, subscribeSongReady, notifySongReady } from './server/notify/songReady.js';
-import { unlink } from 'node:fs/promises';
+import { unlink, readFile } from 'node:fs/promises';
+import { createZipWriter } from './server/zipWriter.js';
 import { randomUUID } from 'node:crypto';
 import { startPipeline, getJob, getTranscodeInfo, peekJob, getProviderInfo, getPersistenceInfo, recordSongMv } from './server/pipeline.js';
 import { isFfmpegUsable, toWav16k } from './server/utils/transcode.js';
@@ -1924,6 +1925,73 @@ app.get('/api/v1/download/:jobId/:index', async (req, res) => {
   } catch (e) {
     logError('[download]', e);
     res.status(500).json({ error: String(e?.message || e) });
+  }
+});
+
+// 网页「打包下载」：把自己的作品（完整版 MP3 + 歌词）打成一个 ZIP。
+//   GET /api/v1/works/archive.zip            全部可播放的作品
+//   GET /api/v1/works/archive.zip?ids=a,b    只打包这几首
+// 只认登录令牌（Authorization 头，网页用 fetch 拿 blob，令牌不进 URL）；只打包本人的歌；
+// 同一账号同时只允许一个打包；单包上限 ARCHIVE_MAX_SONGS 首。
+const ARCHIVE_MAX_SONGS = Number(process.env.ARCHIVE_MAX_SONGS || 60);
+const archiveBusy = new Set();
+
+app.get('/api/v1/works/archive.zip', async (req, res) => {
+  const ident = resolveRequestIdentity(req);
+  if (ident.via !== 'token') return res.status(401).json({ error: '请先扫码登录', errorCode: 'UNAUTHORIZED' });
+  const owner = ident.userId;
+  if (archiveBusy.has(owner)) return res.status(429).json({ error: '上一个打包还没完成，请稍候', errorCode: 'ARCHIVE_BUSY' });
+  archiveBusy.add(owner);
+  try {
+    const wanted = new Set(String(req.query.ids || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 200));
+    const works = (await listWorks(owner)).filter((w) => w.status === 'ready' && w.jobId && (!wanted.size || wanted.has(w.id)));
+    const picks = [];
+    for (const w of works) {
+      const job = peekJob(w.jobId);
+      if (!job || job.userId !== owner) continue;
+      const idx = Number(w.songIndex) === 1 ? 1 : 0;
+      const song = (job.songs || [])[idx];
+      if (!song?.audioUrl) continue;
+      picks.push({ w, job, song, idx });
+      if (picks.length >= ARCHIVE_MAX_SONGS) break;
+    }
+    if (!picks.length) return res.status(404).json({ error: '没有可下载的歌（音频可能已过保存期）', errorCode: 'ARCHIVE_EMPTY' });
+
+    const day = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Disposition', contentDisposition(`hum2song-${day}.zip`, `哼两句成歌-我的作品-${day}.zip`));
+    const zip = createZipWriter(res);
+    let aborted = false;
+    req.on('close', () => { if (!res.writableFinished) aborted = true; });
+    for (const { w, job, song, idx } of picks) {
+      if (aborted) break;
+      const date = String(w.createdAt || job.createdAt || '').slice(0, 10).replace(/-/g, '') || 'song';
+      const title = String(w.title || song.title || job.aiTitle || '未命名').replace(/[\\/:*?"<>|\r\n]/g, '_').slice(0, 40);
+      const base = `${date}-${title}-${idx === 1 ? 'B' : 'A'}面`;
+      const mtime = new Date(w.createdAt || job.createdAt || Date.now());
+      try {
+        const derived = await ensureFormat(song.audioUrl, 'mp3');
+        if (derived.ok) await zip.add(`${base}.mp3`, await readFile(publicAudioToFs(derived.publicPath)), mtime);
+      } catch (e) {
+        if (res.destroyed) break;
+        logWarn('[archive] 跳过一首：', w.id, e?.message || e);
+      }
+      const lyrics = String(song.lyrics || job.lyrics || (Array.isArray(w.lyrics) ? w.lyrics.join('\n') : w.lyrics || '')).trim();
+      if (lyrics && !res.destroyed) await zip.add(`${base}-歌词.txt`, Buffer.from(`${w.title || title}\n\n${lyrics}\n`, 'utf8'), mtime);
+    }
+    if (!aborted && !res.destroyed) {
+      await zip.finish();
+      res.end();
+    } else {
+      res.destroy();
+    }
+  } catch (e) {
+    logError('[archive]', e);
+    if (!res.headersSent) res.status(500).json({ error: String(e?.message || e) });
+    else res.destroy();
+  } finally {
+    archiveBusy.delete(owner);
   }
 });
 

@@ -21,20 +21,20 @@ export const ProOptionsPanel: React.FC = () => {
   };
 
   return (
-    <section className="rounded-2xl bg-[#181B1E] border border-[#2E3339] p-5" aria-labelledby="pro-title">
+    <section className="rounded-[20px] v3-slab p-5 v3-ink" aria-labelledby="pro-title">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h4 id="pro-title" className="text-[14px] font-semibold text-white">高级创作选项 <span className="ml-1 text-[11px] font-normal text-[#8C939E]">网页专属</span></h4>
-          <p className="text-[12px] text-[#8C939E] mt-1">{p.enabled ? `本次按你的选择生成：${summarizePro(p)}` : '关闭时由 AI 随机搭配，和手机端一样'}</p>
+          <h4 id="pro-title" className="text-[14px] font-semibold v3-ink">高级创作选项 <span className="ml-1 text-[11px] font-normal v3-ink3">网页专属</span></h4>
+          <p className="text-[12px] v3-ink3 mt-1">{p.enabled ? `本次按你的选择生成：${summarizePro(p)}` : '关闭时 AI 听你录的声音来定风格'}</p>
         </div>
         <button
           role="switch"
           aria-checked={p.enabled}
           aria-label="使用高级创作选项"
           onClick={() => set({ enabled: !p.enabled }, 'enabled', !p.enabled)}
-          className={`relative shrink-0 w-10 h-6 rounded-full transition-colors cursor-pointer ${p.enabled ? 'bg-white' : 'bg-[#33383E]'}`}
+          className={`relative shrink-0 w-10 h-6 rounded-full transition-colors cursor-pointer ${p.enabled ? 'bg-[#FF6A2E]' : 'v3-well'}`}
         >
-          <span className={`absolute top-0.5 w-5 h-5 rounded-full transition-all ${p.enabled ? 'left-[18px] bg-[#16181B]' : 'left-0.5 bg-[#8C939E]'}`} />
+          <span className={`absolute top-0.5 w-5 h-5 rounded-full transition-all ${p.enabled ? 'left-[18px] bg-white shadow' : 'left-0.5 bg-[#F4F3F0] shadow'}`} />
         </button>
       </div>
 
@@ -83,9 +83,9 @@ export const ProOptionsPanel: React.FC = () => {
           </Group>
           <Slider label="风格贴合度" left="更自由" right="更贴曲风" value={p.styleWeight} onChange={(v) => proOptions.set({ styleWeight: v })} onCommit={(v) => track('pro_option', { option: 'style_weight', value: String(v) })} />
           <Slider label="贴合你的哼唱" left="更多改编" right="更像原调" value={p.audioWeight} onChange={(v) => proOptions.set({ audioWeight: v })} onCommit={(v) => track('pro_option', { option: 'audio_weight', value: String(v) })} />
-          <div className="flex items-center justify-between pt-3 border-t border-[#2A2F35]">
-            <p className="text-[11px] text-[#6C7582]">每次生成仍按 1 次额度计算；AI 会尽量按选择来，但不保证每项都完全体现。</p>
-            <button onClick={() => { proOptions.reset(); track('pro_option', { option: 'reset', value: '1' }); }} className="shrink-0 ml-3 flex items-center gap-1 text-[12px] text-[#A4ACB8] hover:text-white cursor-pointer">
+          <div className="flex items-center justify-between pt-3 border-t border-black/10">
+            <p className="text-[11px] v3-ink3">每次生成仍按 1 次额度计算；AI 会尽量按选择来，但不保证每项都完全体现。</p>
+            <button onClick={() => { proOptions.reset(); track('pro_option', { option: 'reset', value: '1' }); }} className="shrink-0 ml-3 flex items-center gap-1 text-[12px] v3-ink2 hover:text-[#1B1B1B] cursor-pointer">
               <RotateCcw className="w-3.5 h-3.5" />恢复默认
             </button>
           </div>
@@ -98,8 +98,8 @@ export const ProOptionsPanel: React.FC = () => {
 const Group: React.FC<{ label: string; note?: string; children: React.ReactNode }> = ({ label, note, children }) => (
   <div>
     <div className="flex items-baseline gap-2 mb-1.5">
-      <span className="text-[12px] font-medium text-[#D2D8E0]">{label}</span>
-      {note && <span className="text-[11px] text-[#6C7582]">{note}</span>}
+      <span className="text-[12px] font-medium v3-ink">{label}</span>
+      {note && <span className="text-[11px] v3-ink3">{note}</span>}
     </div>
     {children}
   </div>
@@ -113,7 +113,7 @@ const Chip: React.FC<{ on: boolean; disabled?: boolean; onClick: () => void; chi
     aria-pressed={on}
     onClick={onClick}
     className={`h-7 px-2.5 rounded-md text-[12px] border transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
-      on ? 'bg-white text-[#16181B] border-white' : 'bg-transparent text-[#C3C9D1] border-[#353B42] hover:border-[#5A626B]'
+      on ? 'v3-key v3-key--down font-semibold border-transparent' : 'v3-key border-transparent text-[#3C3A37]'
     }`}
   >
     {children}
@@ -129,8 +129,8 @@ const Chips: React.FC<{ list: Choice[]; value?: string; multi?: string[]; onPick
 // 拖动时只改值，松手才记一次埋点，避免拖一下记十条
 const Slider: React.FC<{ label: string; left: string; right: string; value: number; onChange: (v: number) => void; onCommit: (v: number) => void }> = ({ label, left, right, value, onChange, onCommit }) => (
   <label className="block">
-    <span className="text-[12px] font-medium text-[#D2D8E0]">{label}</span>
-    <input type="range" min={0} max={100} step={10} value={value} onChange={(e) => onChange(Number(e.target.value))} onPointerUp={(e) => onCommit(Number((e.target as HTMLInputElement).value))} onKeyUp={(e) => onCommit(Number((e.target as HTMLInputElement).value))} className="w-full mt-1.5 accent-white cursor-pointer" />
-    <span className="flex justify-between text-[11px] text-[#6C7582]"><span>{left}</span><span>{right}</span></span>
+    <span className="text-[12px] font-medium v3-ink">{label}</span>
+    <input type="range" min={0} max={100} step={10} value={value} onChange={(e) => onChange(Number(e.target.value))} onPointerUp={(e) => onCommit(Number((e.target as HTMLInputElement).value))} onKeyUp={(e) => onCommit(Number((e.target as HTMLInputElement).value))} className="w-full mt-1.5 accent-[#3C3A37] cursor-pointer" />
+    <span className="flex justify-between text-[11px] v3-ink3"><span>{left}</span><span>{right}</span></span>
   </label>
 );

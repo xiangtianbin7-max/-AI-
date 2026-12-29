@@ -125,7 +125,7 @@ export const TRACK_PRESETS: TrackPreset[] = [
 ];
 
 export const IDLE_DIALOGUES = [
-  '想到“这句必须做成歌”，按住红键试一试',
+  '想到“这句必须做成歌”，按住录音键试一试',
   '旅行到了海边 “把这里的声音留下来”',
   '哼两句调子、说句情话，AI 自动谱曲',
   '录下窗外雨声、猫咪呼噜，还你一首专属歌',

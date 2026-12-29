@@ -66,15 +66,15 @@ export const ShowcaseSection: React.FC<{ onTry?: () => void; layout?: 'grid' | '
   };
 
   return (
-    <section className={side ? 'p-4 rounded-2xl bg-[#181B1E] border border-[#2E3339]' : 'mb-6 p-5 rounded-2xl bg-[#181B1E] border border-[#2E3339]'}>
+    <section className={side ? 'p-4 rounded-[20px] v3-slab v3-ink' : 'mb-6 p-5 rounded-[20px] v3-slab v3-ink'}>
       <div className="flex items-end justify-between gap-4 flex-wrap">
         <div>
-          <h2 className="text-base font-bold text-white">先听听：哼两句，AI 做成的歌</h2>
-          <p className="mt-1 text-xs text-[#8C939E]">{side ? '下面是我们自己哼的几段做出来的歌。右边就能试：按住录音哼 10 秒。' : '下面是我们自己哼的几段做出来的歌。你也可以对着麦克风哼 10 秒，做一首自己的。'}</p>
+          <h2 className="text-base font-bold v3-ink">先听听：哼两句，AI 做成的歌</h2>
+          <p className="mt-1 text-xs v3-ink3">{side ? '下面是我们自己哼的几段做出来的歌。右边就能试：按住录音哼 10 秒。' : '下面是我们自己哼的几段做出来的歌。你也可以对着麦克风哼 10 秒，做一首自己的。'}</p>
         </div>
         {onTry && <button
           onClick={() => { track('showcase', { action: 'try' }); onTry(); }}
-          className="shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-[#16181B] text-xs font-semibold cursor-pointer"
+          className="shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-xl v3-key text-xs font-semibold"
         >
           自己哼一段试试<ArrowDown className="w-3.5 h-3.5" />
         </button>}
@@ -84,21 +84,21 @@ export const ShowcaseSection: React.FC<{ onTry?: () => void; layout?: 'grid' | '
         {items.map((it) => {
           const songOn = playing === it.id;
           return (
-            <div key={it.id} className="rounded-xl bg-[#111315] border border-[#262A2E] p-3.5 flex flex-col">
+            <div key={it.id} className="rounded-xl v3-well p-3.5 flex flex-col">
               <div className="flex items-center gap-2">
-                <p className="font-semibold text-sm text-white truncate">{it.title}</p>
-                <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] text-[#C9D1D9] border border-[#3A4148]">AI 生成</span>
+                <p className="font-semibold text-sm v3-ink truncate">{it.title}</p>
+                <span className="shrink-0 px-1.5 py-0.5 rounded text-[10px] v3-ink2 border border-black/25">AI 生成</span>
               </div>
               {it.lyricsPreview.length > 0 && (
-                <p className="mt-1.5 text-[12px] leading-5 text-[#A4ACB8] line-clamp-2">{it.lyricsPreview.join(' / ')}</p>
+                <p className="mt-1.5 text-[12px] leading-5 text-[#3C3A37] line-clamp-2">{it.lyricsPreview.join(' / ')}</p>
               )}
               <div className="mt-auto pt-3 flex flex-col gap-2">
-                <button onClick={() => play(it)} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-[#22272C] text-left text-[12px] text-white hover:bg-[#2A3036] cursor-pointer">
+                <button onClick={() => play(it)} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg v3-key text-left text-[12px]">
                   {songOn ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                   <span>听这首歌 · {it.kind === 'clip' ? `高光片段 ${fmt(it.songSec)}` : `完整版 ${fmt(it.songSec)}`}</span>
                 </button>
-                <div className="h-0.5 rounded bg-[#22272B] overflow-hidden">
-                  <div className="h-full bg-[#00E57A]" style={{ width: songOn ? `${progress}%` : '0%' }} />
+                <div className="h-0.5 rounded bg-black/10 overflow-hidden">
+                  <div className="h-full bg-[#2FBF71]" style={{ width: songOn ? `${progress}%` : '0%' }} />
                 </div>
               </div>
             </div>

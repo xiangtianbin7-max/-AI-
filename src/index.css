@@ -395,3 +395,85 @@ body {
   background: #B2BEC3;
 }
 
+
+/* ───────── 第三版材质（2026-12-29，与小程序 2.0.3 一致，取自 miniprogram/styles/alu.wxss，rpx÷2=px） ─────────
+ * 浅色阳极氧化铝机身 + 凹槽 + 凸键 + 黑屏。屏幕字一律浅色；绿色只给声波、计时和进度。
+ * 橙色每屏只给最重要的一个操作。写在 @layer 之外，压过 Tailwind 工具类。 */
+.v3-page { color: #1B1B1B; background: linear-gradient(180deg, #D6D4CF 0%, #C7C5C0 100%); }
+.v3-chassis { color: #1B1B1B; background: transparent; }
+.v3-slab {
+  border-radius: 20px;
+  background:
+    repeating-linear-gradient(0deg, rgba(255,255,255,.05) 0 1px, rgba(0,0,0,.022) 1px 2px, rgba(255,255,255,0) 2px 4px),
+    linear-gradient(104deg, rgba(255,255,255,0) 18%, rgba(255,255,255,.42) 44%, rgba(255,255,255,0) 70%),
+    linear-gradient(180deg, #F0EFEC 0%, #E1E0DC 52%, #D6D5D0 100%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(0,0,0,.14), 0 1px 1px rgba(0,0,0,.10), 0 0 0 1px rgba(0,0,0,.07), 0 12px 24px -10px rgba(0,0,0,.42);
+}
+.v3-well { background: #CBC9C4; box-shadow: inset 0 2px 5px rgba(0,0,0,.32), inset 0 -1px 0 rgba(255,255,255,.75); }
+.v3-groove { height: 2px; background: linear-gradient(180deg, rgba(0,0,0,.16) 0 1px, rgba(255,255,255,.8) 1px 2px); }
+.v3-key {
+  border: 0; color: #1B1B1B; cursor: pointer;
+  background: radial-gradient(120% 90% at 50% 12%, #FFFFFF 0%, #EFEEEB 42%, #D8D7D2 100%);
+  box-shadow: inset 0 1px 0 #FFF, inset 0 -2px 3px rgba(0,0,0,.10), 0 0 0 1px #A8A69F, 0 3px 0 #ABA9A3, 0 6px 10px -2px rgba(0,0,0,.32);
+  transition: transform .06s ease-out, box-shadow .06s ease-out;
+}
+.v3-key:active, .v3-key--down {
+  transform: translateY(2px);
+  background: linear-gradient(180deg, #D3D2CD, #DFDEDA);
+  box-shadow: inset 0 3px 7px rgba(0,0,0,.28), 0 0 0 1px #A8A69F, 0 1px 0 rgba(255,255,255,.8);
+}
+.v3-key:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+.v3-cta {
+  border: 0; color: #1B1B1B; cursor: pointer;
+  background: radial-gradient(120% 100% at 50% 0%, #FF8C5C 0%, #FF6A2E 45%, #E9531B 100%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.45), inset 0 -2px 3px rgba(0,0,0,.18), 0 0 0 1px #C8471A, 0 3px 0 #B9441A, 0 7px 12px -3px rgba(180,60,20,.45);
+  transition: transform .06s ease-out, box-shadow .06s ease-out;
+}
+.v3-cta:active { transform: translateY(2px); box-shadow: inset 0 2px 4px rgba(0,0,0,.2), 0 0 0 1px #C8471A, 0 1px 0 #B9441A; }
+.v3-cta:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+/* 录好后「生成」点亮成橘色（同小程序 #FFA028） */
+.v3-amber {
+  color: #FFFFFF;
+  background: radial-gradient(120% 90% at 50% 12%, #FFC266 0%, #FFA028 55%, #E07F0A 100%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 0 0 1px #C26A00, 0 3px 0 #9A5200, 0 6px 10px -2px rgba(160,80,0,.4);
+}
+/* 黑屏：中性黑底 + 点阵 + 玻璃反光 */
+.v3-lcd { position: relative; overflow: hidden; color: #F1F3F2; background: radial-gradient(120% 90% at 50% 0%, #1B1E1D 0%, #101211 58%, #090A0A 100%); box-shadow: inset 0 0 0 1px #000, inset 0 4px 14px rgba(0,0,0,.85); }
+.v3-lcd-dots { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle, rgba(0,0,0,0) 1px, rgba(0,0,0,.26) 1.4px), linear-gradient(160deg, rgba(255,255,255,.08), rgba(255,255,255,0) 38%); background-size: 3px 3px, 100% 100%; }
+.v3-lw { color: #F1F3F2; text-shadow: 0 0 6px rgba(255,255,255,.2); }
+.v3-lws { color: #A3AAA6; }
+.v3-lwd { color: #6F7672; }
+.v3-lg { color: #62FFA6; text-shadow: 0 0 2px rgba(98,255,166,.85), 0 0 10px rgba(98,255,166,.35); }
+.v3-lcd-line { border-color: rgba(255,255,255,.09) !important; }
+.v3-ink { color: #1B1B1B; }
+.v3-ink2 { color: #4F4D49; }
+.v3-ink3 { color: #6F6D68; }
+/* 机身上的板块：每块板之间一道暗线 + 一道高光（光从左上来） */
+.v3-bay { position: relative; background: linear-gradient(180deg, rgba(255,255,255,.26) 0%, rgba(255,255,255,0) 55%, rgba(0,0,0,.035) 100%); transition: background .07s ease-out, box-shadow .07s ease-out; }
+.v3-bay:active, .v3-bay--down { background: linear-gradient(180deg, rgba(0,0,0,.06) 0%, rgba(0,0,0,.025) 100%); box-shadow: inset 0 3px 6px -2px rgba(0,0,0,.22); }
+.v3-bay--l { border-left: 1px solid rgba(0,0,0,.18); }
+.v3-bay--l::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,.85); pointer-events: none; }
+.v3-bay--t { border-top: 1px solid rgba(0,0,0,.18); }
+.v3-bay--t::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: rgba(255,255,255,.85); pointer-events: none; }
+.v3-knob {
+  border: 4px solid transparent;
+  background:
+    repeating-radial-gradient(circle, rgba(0,0,0,.04) 0 1px, rgba(255,255,255,.05) 1px 2px) padding-box,
+    conic-gradient(from 15deg, #FBFBF9, #C4C2BC 12%, #F3F2EF 25%, #BCBAB4 38%, #FBFBF9 50%, #C4C2BC 62%, #F3F2EF 75%, #BCBAB4 88%, #FBFBF9) padding-box,
+    repeating-conic-gradient(#B7B5AF 0deg 3deg, #F4F3F0 3deg 6deg) border-box;
+  box-shadow: 0 1px 0 #8F8D87, 0 5px 9px -2px rgba(0,0,0,.42), inset 0 1px 1px #FFFFFF, inset 0 -1px 2px rgba(0,0,0,.22);
+}
+.v3-knob-mark { width: 2px; height: 10px; border-radius: 1px; background: #1B1B1B; box-shadow: 1px 0 0 rgba(255,255,255,.7); }
+.v3-dial-dot { background: #6E6C67; }
+/* 录音键：橙色圆盘嵌在方形按键座里 */
+.v3-rec-seat { border-radius: 18px; background: radial-gradient(120% 90% at 50% 12%, #FFFFFF 0%, #EFEEEB 42%, #D8D7D2 100%); box-shadow: inset 0 1px 0 #FFFFFF, inset 0 -2px 3px rgba(0,0,0,.10), 0 0 0 1px #A8A69F, 0 4px 0 #ABA9A3, 0 7px 10px -4px rgba(0,0,0,.35); transition: transform .06s ease-out; }
+.v3-rec-key { border-radius: 9999px; background: radial-gradient(circle at 50% 28%, #FF9A70 0%, #FF6A2E 46%, #E2470F 100%); box-shadow: inset 0 1px 1px rgba(255,255,255,.6), inset 0 -2px 3px rgba(0,0,0,.25), 0 1px 2px rgba(0,0,0,.35); transition: transform .06s ease-out, box-shadow .06s ease-out; }
+.v3-rec-key--on { transform: translateY(1px); background: radial-gradient(circle at 50% 28%, #FF8A5A 0%, #F25A1F 50%, #D2400C 100%); box-shadow: inset 0 2px 3px rgba(0,0,0,.25), 0 0 16px rgba(255,91,31,.65); }
+.v3-speaker { background: #D7D6D1; box-shadow: inset 0 1px 3px rgba(0,0,0,.22), inset 0 -1px 0 rgba(255,255,255,.7); }
+.v3-speaker-hole { background: #3A3834; box-shadow: 0 0.5px 0 rgba(255,255,255,.85); }
+.v3-mini { color: #A3AAA6; background: #0E100F; box-shadow: inset 0 0 0 1px #000, 0 0 0 3px #CBC9C4; }
+/* 网页端品牌：小程序同款猫咪图标缓缓旋转（像唱片），悬停时停下；系统要求减少动画时不转 */
+@keyframes v3-logo-spin { to { transform: rotate(360deg); } }
+.v3-logo { animation: v3-logo-spin 18s linear infinite; }
+.v3-logo:hover { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .v3-logo { animation: none; } }
