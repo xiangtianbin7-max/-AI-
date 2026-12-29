@@ -60,6 +60,8 @@ import {
 } from './store/jobStore.js';
 // S3 · SQLite 任务队列：execution 与「谁来接请求」解耦 —— API 只入队，worker 负责跑。
 import * as queue from './store/jobQueue.js';
+// 清理落盘任务时要知道哪些任务还被作品引用（详情页 / 分享页靠它）
+import { liveWorkJobIds } from './store/workStore.js';
 // P0 · 服务端额度账本：终态退款（失败/拦截退还 1 次），权威余额在服务端。
 import { refundGeneration } from './account/ledger.js';
 // S1 · 上游成本埋点 + 日成本熔断：让"真实毛利"可计算，且上游失控不纯亏损。
@@ -238,7 +240,10 @@ async function restoreJobs() {
     restoreReport.loaded++;
   }
 
-  await pruneJobs(jobs).catch(() => {});
+  // 还有作品引用的成功任务不能删；作品库读不出来时传 undefined → 成功任务一律保留
+  let keepJobIds;
+  try { keepJobIds = liveWorkJobIds(); } catch (e) { logWarn('[R2] 读取作品引用失败，本次不清理成功任务：', e?.message || e); }
+  await pruneJobs(jobs, { keepJobIds }).catch(() => {});
   if (restoreReport.persisted) {
     console.log(
       `[R2] 已恢复落盘任务 ${restoreReport.persisted} 条` +

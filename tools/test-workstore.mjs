@@ -25,6 +25,9 @@ import {
   getWorkStats,
   getUsageByUser,
   WORK_STATUS,
+  liveWorkJobIds,
+  hasWork,
+  toIsoTime,
 } from '../server/store/workStore.js';
 
 let pass = 0;
@@ -264,6 +267,27 @@ try {
   {
     const r = await upsertWork('u11', { title: '没有 id' }, D);
     ok(r.ok === false, '缺少 id 被拒绝');
+  }
+
+  // ── 21. 旧版本地时间串按真实时间排序（不能因为 "/" > "-" 排到最新作品前面） ──
+  {
+    await upsertWork('u21', work('legacy', { createdAt: '2026/10/02 22:33' }), D);
+    await upsertWork('u21', work('fresh', { createdAt: '2026-12-26T11:20:14.508Z' }), D);
+    const list = await listWorks('u21', D);
+    ok(list[0]?.id === 'fresh', '新作品排第一，旧时间串排后面', list.map((w) => w.id).join(','));
+    ok(list[1]?.createdAt === '2026-10-02T14:33:00.000Z', '旧时间串入库时按北京时间转成 ISO', list[1]?.createdAt);
+    ok(toIsoTime('2026-08-26 14:20') === '2026-08-26T06:20:00.000Z', '无时区时间按北京时间理解');
+    ok(toIsoTime('乱写') === '' && toIsoTime(1798284014508) === '2026-12-26T11:20:14.508Z', '认不出返回空；毫秒时间戳照认');
+  }
+
+  // ── 22. 还被作品引用的任务 ──
+  {
+    await upsertWork('u22', work('live'), D);
+    await upsertWork('u22', work('gone', { status: WORK_STATUS.ARCHIVED }), D);
+    await upsertWork('u22', work('nojob', { jobId: '' }), D);
+    const live = liveWorkJobIds(D);
+    ok(live.has('job_live') && !live.has('job_gone') && !live.has(''), '只算未清理作品的任务号', [...live].join(','));
+    ok(hasWork('u22', 'gone', D) && !hasWork('u22', 'nope', D), 'hasWork 认已清理作品，不认不存在的');
   }
 } finally {
   await import('../server/store/db.js').then((m) => m.closeAll()).catch(() => {});

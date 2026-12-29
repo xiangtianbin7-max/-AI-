@@ -22,6 +22,10 @@ import path from 'node:path';
 
 const DIR = process.env.JOB_STORE_DIR || 'data/jobs';
 const RETENTION_DAYS = Number(process.env.JOB_RETENTION_DAYS || 7);
+/** 成功任务的保留期：跟作品音频一致（WORK_RETENTION_DAYS 默认 60 天） */
+const SUCCESS_RETENTION_DAYS = Number(
+  process.env.JOB_SUCCESS_RETENTION_DAYS || process.env.WORK_RETENTION_DAYS || 60,
+);
 const MAX_JOBS = Number(process.env.JOB_STORE_MAX || 800);
 /** 进行中任务的自动落盘间隔（毫秒） */
 const AUTOSAVE_MS = Number(process.env.JOB_AUTOSAVE_MS || 1000);
@@ -208,21 +212,31 @@ export async function removeJobPayload(jobId) {
 }
 
 /**
- * 清理陈旧落盘文件：超期（默认 7 天）或超过条数上限时删除**已落终态**的任务。
+ * 清理陈旧落盘文件：超期或超过条数上限时删除**已落终态**的任务。
  * 活跃任务永不清理 —— 删了就等于丢单。
+ *
+ * 成功任务是作品详情页 / 好友分享页的数据来源（歌词、A/B 两面、高潮片段），
+ * 音频文件按作品保留 60 天（标星永久）。所以：
+ * - keepJobIds：还有「未清理作品」引用的任务，一律不删（含标星作品）；
+ * - 传不进 keepJobIds（作品库读不出来）时，成功任务一律不删 —— 宁可多占几 KB，也不能让歌打不开；
+ * - 其余成功任务按 SUCCESS_RETENTION_DAYS（默认 60 天，与作品一致）清理；
+ * - 失败 / 拦截等终态仍按 RETENTION_DAYS（默认 7 天）清理。
  */
-export async function pruneJobs(jobs, { now = Date.now() } = {}) {
+export async function pruneJobs(jobs, { now = Date.now(), keepJobIds } = {}) {
   await ensureDir();
-  const ageLimit = RETENTION_DAYS * 24 * 3600 * 1000;
+  const day = 24 * 3600 * 1000;
+  const keep = keepJobIds instanceof Set ? keepJobIds : null;
   const terminal = [];
   for (const job of jobs.values()) {
     if (ACTIVE_STATUSES.includes(job.status)) continue;
+    if (job.status === 'success' && (!keep || keep.has(job.jobId))) continue;
     terminal.push(job);
   }
   const dead = [];
   for (const job of terminal) {
     const ts = Number(job.updatedAt || job.createdAt || 0);
-    if (ts && now - ts > ageLimit) dead.push(job);
+    const limit = (job.status === 'success' ? SUCCESS_RETENTION_DAYS : RETENTION_DAYS) * day;
+    if (ts && now - ts > limit) dead.push(job);
   }
   // 条数上限：优先删最老的终态任务
   const survivors = terminal.filter((j) => !dead.includes(j));
@@ -237,7 +251,7 @@ export async function pruneJobs(jobs, { now = Date.now() } = {}) {
     jobs.delete(job.jobId);
     removed++;
   }
-  return { removed, retentionDays: RETENTION_DAYS, maxJobs: MAX_JOBS };
+  return { removed, retentionDays: RETENTION_DAYS, successRetentionDays: SUCCESS_RETENTION_DAYS, maxJobs: MAX_JOBS };
 }
 
 /**

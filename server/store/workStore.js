@@ -171,7 +171,51 @@ export async function listWorks(userId, opts = {}) {
   const d = db(opts);
   const includeDeleted = Boolean(opts.includeDeleted);
   const rows = d.prepare('SELECT * FROM works WHERE userId=? ORDER BY createdAt DESC').all(userId);
-  return rows.map(parseWork).filter((w) => includeDeleted || w.status !== WORK_STATUS.DELETED);
+  // 按真实时间排：早期版本存过「2026/10/02 22:33」这类本地时间串，按字符串排会排到最新作品前面
+  return rows
+    .map(parseWork)
+    .filter((w) => includeDeleted || w.status !== WORK_STATUS.DELETED)
+    .sort((a, b) => timeMs(b.createdAt) - timeMs(a.createdAt));
+}
+
+/** 还被「未清理作品」引用的任务（标星作品也是 ready）。任务清理据此保留详情页 / 分享页的数据。 */
+export function liveWorkJobIds(opts = {}) {
+  const rows = db(opts)
+    .prepare(`SELECT DISTINCT jobId FROM works WHERE jobId != '' AND status = ?`)
+    .all(WORK_STATUS.READY);
+  return new Set(rows.map((r) => r.jobId));
+}
+
+/** 这个用户是否已有这条作品（含已清理 / 已删除） */
+export function hasWork(userId, workId, opts = {}) {
+  return Boolean(db(opts).prepare('SELECT 1 FROM works WHERE userId=? AND id=?').get(userId, String(workId)));
+}
+
+/**
+ * 时间统一成 ISO 字符串。早期客户端存过没有时区的本地时间（「2026/10/02 22:33」「2026-08-26 14:20」），
+ * 用户都在国内，按北京时间理解。认不出来返回 fallback。
+ */
+export function toIsoTime(value, fallback = '') {
+  if (value == null || value === '') return fallback;
+  const raw = String(value).trim();
+  if (/^\d{10,13}$/.test(raw)) {
+    const n = Number(raw);
+    const d = new Date(raw.length === 10 ? n * 1000 : n);
+    return Number.isNaN(d.getTime()) ? fallback : d.toISOString();
+  }
+  const m = raw.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (m) {
+    const [, y, mo, d, h = '0', mi = '0', se = '0'] = m;
+    const t = Date.UTC(+y, +mo - 1, +d, +h - 8, +mi, +se);
+    return Number.isFinite(t) ? new Date(t).toISOString() : fallback;
+  }
+  const t = Date.parse(raw);
+  return Number.isFinite(t) ? new Date(t).toISOString() : fallback;
+}
+
+function timeMs(value) {
+  const t = Date.parse(toIsoTime(value));
+  return Number.isFinite(t) ? t : 0;
 }
 
 export function listWorkTitlesForJob(userId, jobId, opts = {}) {
@@ -447,7 +491,7 @@ export async function getUsageByUser(opts = {}) {
 // ───────────────────────── 内部 ─────────────────────────
 
 function normalizeWork(input, userId, existing, nowIso) {
-  const createdAt = input.createdAt || existing?.createdAt || nowIso;
+  const createdAt = toIsoTime(input.createdAt) || toIsoTime(existing?.createdAt) || nowIso;
   return {
     id: String(input.id),
     userId: String(userId),
@@ -471,7 +515,7 @@ function normalizeWork(input, userId, existing, nowIso) {
     status: input.status || existing?.status || WORK_STATUS.READY,
     createdAt,
     updatedAt: nowIso,
-    lastAccessAt: input.lastAccessAt || existing?.lastAccessAt || createdAt,
+    lastAccessAt: toIsoTime(input.lastAccessAt) || toIsoTime(existing?.lastAccessAt) || createdAt,
     ...(existing?.deletedAt ? { deletedAt: existing.deletedAt } : {}),
     ...(existing?.archivedAt ? { archivedAt: existing.archivedAt } : {}),
   };

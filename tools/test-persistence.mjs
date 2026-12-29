@@ -92,14 +92,26 @@ const store = await import('../server/store/jobStore.js');
     jobs.set(id, j);
     return j;
   };
-  mk('job_old_terminal', 'success', old);
+  const ancient = Date.now() - 90 * 24 * 3600 * 1000; // 90 天前
+  mk('job_old_terminal', 'failed', old);
   mk('job_new_terminal', 'success', Date.now());
   mk('job_active_old', 'processing', old); // 活跃任务再老也不能删
-  const pruned = await store.pruneJobs(jobs);
-  ok('清理-删除超期终态任务', !jobs.has('job_old_terminal'));
+  mk('job_success_30d', 'success', old); // 作品音频保留 60 天：30 天的成功任务不能删
+  mk('job_success_90d', 'success', ancient);
+  mk('job_success_90d_live', 'success', ancient); // 还有作品引用（如标星）→ 再老也不删
+  const pruned = await store.pruneJobs(jobs, { keepJobIds: new Set(['job_success_90d_live']) });
+  ok('清理-删除超期失败任务', !jobs.has('job_old_terminal'));
   ok('清理-保留未超期终态任务', jobs.has('job_new_terminal'));
   ok('清理-活跃任务永不删除', jobs.has('job_active_old'));
-  ok('清理-返回删除条数', pruned.removed >= 1, `removed=${pruned.removed}`);
+  ok('清理-30 天的成功任务保留（作品还能打开）', jobs.has('job_success_30d'));
+  ok('清理-超过 60 天且无作品引用的成功任务删除', !jobs.has('job_success_90d'));
+  ok('清理-有作品引用的成功任务永不删除', jobs.has('job_success_90d_live'));
+  ok('清理-返回删除条数', pruned.removed === 2, `removed=${pruned.removed}`);
+
+  // 作品库读不出来（keepJobIds 缺省）：成功任务一律保留
+  const jobs2 = new Map([['job_s', { jobId: 'job_s', status: 'success', createdAt: ancient, updatedAt: ancient }]]);
+  await store.pruneJobs(jobs2);
+  ok('清理-不知道作品引用时成功任务一律保留', jobs2.has('job_s'));
 }
 
 // ---------------------------------------------------------------
