@@ -175,6 +175,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
         setSelectedStyleIndex(targetStyleIdx);
         setSelectedMoodIndex(targetMoodIdx);
         setSelectedTrackIndex(targetTrackIdx);
+        chosenKnobsRef.current = new Set(); // 新录音：旋钮回到「AI 推荐」
         setIsAiAnalyzingKnobs(false);
         haptics.buttonPress();
 
@@ -218,6 +219,8 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   const recordingActiveRef = useRef(false);
   const analysisSeqRef = useRef(0);
   const knobSpinIntervalRef = useRef<number | null>(null);
+  // 用户亲手拧过的旋钮：只有这些按用户的意思出歌；没拧过的交给服务端按录音挑配方
+  const chosenKnobsRef = useRef<Set<string>>(new Set());
   const playWorkIdRef = useRef<string | null>(null);
 
   const selectedStyle = MUSIC_STYLES[selectedStyleIndex];
@@ -508,6 +511,10 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
     const inputDesc = `${selectedStyle.name} · ${selectedMood.name}`;
     const result = appStore.startGenerationTask(selectedStyle.id, inputDesc, {
       style: selectedStyle.sunoTag || selectedStyle.id,
+      styleId: selectedStyle.id,
+      moodId: selectedMood.id,
+      trackId: selectedTrack.id,
+      chosen: [...chosenKnobsRef.current],
       instruments: selectedTrack.sunoInstrument,
       structureMood: selectedMood.sunoMood,
       makeInstrumental: selectedTrack.id === 'instrumental',
@@ -582,6 +589,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
   const handleRotateStyleKnob = () => {
     haptics.knobTick();
+    chosenKnobsRef.current.add('style');
     const nextIdx = (selectedStyleIndex + 1) % MUSIC_STYLES.length;
     setSelectedStyleIndex(nextIdx);
     const style = MUSIC_STYLES[nextIdx];
@@ -590,6 +598,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
   const handleRotateMoodKnob = () => {
     haptics.knobTick();
+    chosenKnobsRef.current.add('mood');
     const nextIdx = (selectedMoodIndex + 1) % MOOD_PRESETS.length;
     setSelectedMoodIndex(nextIdx);
     const mood = MOOD_PRESETS[nextIdx];
@@ -598,6 +607,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
   const handleRotateTrackKnob = () => {
     haptics.knobTick();
+    chosenKnobsRef.current.add('track');
     const nextIdx = (selectedTrackIndex + 1) % TRACK_PRESETS.length;
     setSelectedTrackIndex(nextIdx);
     const track = TRACK_PRESETS[nextIdx];

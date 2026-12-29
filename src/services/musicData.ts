@@ -106,6 +106,9 @@ export const MOOD_PRESETS: MoodPreset[] = [
   { id: 'romantic', name: '浪漫唯美', enName: 'ROMANTIC', desc: '轻甜细腻，诉说温柔心事' , sunoMood: 'soft intimate verse into a warm romantic chorus'},
   { id: 'nostalgic', name: '复古怀旧', enName: 'NOSTALGIA', desc: '岁月留痕，带有一丝胶片质感' , sunoMood: 'verse / chorus / bridge / outro, nostalgic retro feel'},
   { id: 'joyful', name: '欢快雀跃', enName: 'JOYFUL', desc: '脚步轻快，随时随地想跳舞' , sunoMood: 'upbeat and joyful throughout, bouncy'},
+  { id: 'sad', name: '伤感心碎', enName: 'SAD', desc: '小调与留白，越听越想哭', sunoMood: 'melancholic, heartbreak, minor key' },
+  { id: 'epic', name: '史诗恢弘', enName: 'EPIC', desc: '大鼓与合唱，像电影高潮', sunoMood: 'epic, cinematic, soaring' },
+  { id: 'dark', name: '暗黑酷感', enName: 'DARK', desc: '低频压迫，冷到发酷', sunoMood: 'dark, moody, heavy low end' },
 ];
 
 export interface TrackPreset {
@@ -121,6 +124,10 @@ export const TRACK_PRESETS: TrackPreset[] = [
   { id: 'band', name: '丰满全乐队', enName: 'FULL BAND', desc: '主唱+和声+贝斯鼓组全套编曲' , sunoInstrument: 'full band: drums, bass, guitars'},
   { id: 'guitar', name: '原声木吉他', enName: 'ACOUSTIC', desc: '不插电纯粹木吉他扫弦伴奏' , sunoInstrument: 'acoustic guitar'},
   { id: 'piano', name: '深情钢琴伴奏', enName: 'PIANO SOLO', desc: '黑白键流淌的唯美古典质感' , sunoInstrument: 'piano'},
+  { id: 'orchestral', name: '管弦交响', enName: 'ORCHESTRA', desc: '弦乐、铜管与合唱铺满', sunoInstrument: 'orchestral strings, brass and choir' },
+  { id: 'electronic', name: '电子合成器', enName: 'SYNTH', desc: '合成器、808 低音与鼓机', sunoInstrument: 'synthesizers, 808 bass, drum machine' },
+  { id: 'chinese', name: '东方民乐', enName: 'CHINESE', desc: '古筝、笛子、琵琶', sunoInstrument: 'guzheng, dizi, pipa' },
+  { id: 'toy', name: '童趣小乐器', enName: 'TOY', desc: '尤克里里、钟琴、玩具钢琴', sunoInstrument: 'ukulele, glockenspiel, toy piano' },
   { id: 'instrumental', name: '纯伴奏器乐', enName: 'INSTRUMENT', desc: '无AI人声，纯粹乐器演奏版' , sunoInstrument: 'pure instrumental arrangement'},
 ];
 

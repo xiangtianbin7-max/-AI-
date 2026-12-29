@@ -11,6 +11,8 @@
  */
 
 import { sanitizeChosen } from './styleTags.js';
+import { FAMILY_IDS } from './recipes.js';
+import { MOODS, TRACKS } from './recipePicker.js';
 
 const STRIP =/[\u0000-\u001f\u007f<>{}[\]\\`|]/g;
 
@@ -54,6 +56,10 @@ export function sanitizeKnobs(raw) {
   }
   const single = str(raw.instrument, KNOB_LIMITS.instrument);
   if (single && !out.instruments) out.instrument = single;
+  // 旋钮刻度 id（小程序 2.0.4+ / 新网页包）：只认白名单里的值
+  if (FAMILY_IDS.includes(raw.styleId)) out.styleId = raw.styleId;
+  if (Object.hasOwn(MOODS, String(raw.moodId || ''))) out.moodId = raw.moodId;
+  if (Object.hasOwn(TRACKS, String(raw.trackId || ''))) out.trackId = raw.trackId;
   const dur = num(raw.durationSec, 60, 300);
   if (dur !== undefined) out.durationSec = Math.round(dur);
   if (raw.vocalGender === 'm' || raw.vocalGender === 'f') out.vocalGender = raw.vocalGender;

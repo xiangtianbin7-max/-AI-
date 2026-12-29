@@ -16,6 +16,7 @@ import { analyzeAudio, guessGender } from './providers/audio.js';
 import { composeMinimalTags, vocalTagFromAnalysis } from './generation/styleTags.js';
 import { varyStyle, tempoTag, applyAnalysisDefaults } from './generation/styleVariety.js';
 import { chooseLook, applyLook } from './generation/sceneProfiles.js';
+import { pickRecipe, composeRecipeTags, MOODS } from './generation/recipePicker.js';
 import { expandLyrics, splitLyricsTitle } from './providers/lyrics.js';
 // 出歌模型不再直连某个厂商：统一走 provider 注册层，由 SONG_PROVIDER 决定用 SUNO 还是 Mureka。
 // 轮询必须回到**提交时用的那个厂商**，所以 submitSong 返回的 provider 会记在 job 上。
@@ -100,6 +101,19 @@ export function recentLooksFor(owner, exceptJobId = '') {
     .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
     .slice(0, 3)
     .map((j) => j.styleVariety.look);
+}
+
+/** 逗号分隔的标签串合并去重（大小写不敏感），空则返回 undefined */
+export function mergeTagLists(...lists) {
+  const seen = new Set();
+  const out = [];
+  for (const list of lists) {
+    for (const raw of String(list || '').split(',')) {
+      const t = raw.trim();
+      if (t && !seen.has(t.toLowerCase())) { seen.add(t.toLowerCase()); out.push(t); }
+    }
+  }
+  return out.length ? out.join(', ').slice(0, 300) : undefined;
 }
 
 /** 终态：这些状态不会再被任何循环推进（结算过额度就不再动） */
@@ -890,10 +904,35 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
     //    先补旋钮（小程序录完立刻生成时由这次分析补齐），再在同一大类里换个具体子风格（10 首别一个味道），
     //    子风格自带相配的速度；用户亲手选的风格 / 网页端选的节奏一律尊重。
     knobs = applyAnalysisDefaults(knobs, analysis);
-    // 用户没选风格：按录到的是什么声音（吼叫 / 朗诵 / 海浪 / 宝宝…）定一整套声音方案，并避开这位用户最近用过的
-    const look = chooseLook({ analysis, knobs, recent: recentLooksFor(job.userId || job.deviceId, job.jobId) });
+    // 风格配方（2026-12-29）：按「听到了什么 + 旋钮方向」挑一套具体做法（曲风 + 节奏组 + 主奏 + 唱法 + 速度 + 词形），
+    // 相关性优先、变化其次；避开这位用户最近用过的配方。网页端高级选项 / 自定义标签仍走原来的路径。
+    const recent = recentLooksFor(job.userId || job.deviceId, job.jobId);
+    const recipe = !knobs.pro && !knobs.tags ? pickRecipe({ analysis, knobs, recent }) : null;
+    let recipeTags = null;
+    const look = recipe ? null : chooseLook({ analysis, knobs, recent });
     let variety;
-    if (look) {
+    if (recipe) {
+      const humanVoice = analysis?.audioType === 'human_voice';
+      const texture = vocalTagFromAnalysis(analysis, '').replace(/\s*vocal$/, '');
+      recipeTags = composeRecipeTags(recipe, {
+        vocalGender: humanVoice ? knobs.vocalGender || guessGender(analysis) : knobs.vocalGender || '',
+        vocalTexture: humanVoice ? texture : '',
+      });
+      knobs = {
+        ...knobs,
+        style: recipe.genre,
+        rhythm: `${recipe.bpmValue} BPM`,
+        // 只有亲手拧到「纯伴奏」才出纯伴奏；没拧过一律唱出来
+        makeInstrumental: recipeTags.instrumental,
+      };
+      variety = {
+        style: recipe.genre, rhythm: knobs.rhythm, varied: true, family: recipe.family, look: recipe.id, label: recipe.label,
+        energy: recipe.band, form: recipe.form, score: recipe.score, bpmFromRecording: recipe.bpmFromRecording,
+        moodId: recipe.moodId, trackId: recipe.trackId, moodChosen: recipe.moodChosen, trackChosen: recipe.trackChosen,
+        delivery: analysis?.delivery || '', groove: analysis?.groove || '',
+      };
+      job.styleName = recipe.label;
+    } else if (look) {
       knobs = applyLook(knobs, look);
       if (look.vocal && !String(look.vocal).match(/kids|choir|group/)) {
         const g = { m: 'male', f: 'female' }[knobs.vocalGender || guessGender(analysis)];
@@ -907,12 +946,16 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
     }
     job.styleVariety = variety;
     const rhythm = variety.rhythm || resolveRhythm(knobs.rhythm);
-    const tempo = resolveTempo({ bpm: parseBpm(rhythm), style: knobs.style });
+    const tempo = resolveTempo({ bpm: parseBpm(rhythm), style: knobs.style, trust: Boolean(recipe) });
     const targetSec = clampFullDuration(knobs.durationSec);
     job.targetDurationSec = targetSec;
     job.tempo = { bpm: tempo.bpm, tier: tempo.tier.id, tierLabel: tempo.tier.label, source: tempo.source, rhythm };
 
-    const brief = buildLyricBrief({ bpm: tempo.bpm, style: knobs.style, durationSec: targetSec });
+    const lyricForm = recipe?.form || '';
+    const brief = buildLyricBrief({ bpm: tempo.bpm, style: knobs.style, durationSec: targetSec, form: lyricForm, trustBpm: Boolean(recipe) });
+    // 写词用的风格 / 情绪说明：配方给人能看懂的名字（如「燃爆迪斯科（nu-disco）」），情绪取旋钮（拧过的或 AI 推荐的）
+    const lyricStyle = recipe ? `${recipe.label}（${recipe.genre}）` : knobs.style || '';
+    const lyricMood = recipe ? MOODS[recipe.moodId]?.label || '' : knobs.structureMood || '';
     job.lyricBrief = { min: brief.min, max: brief.max, target: brief.target, structure: brief.structure, bpm: brief.bpm, tier: brief.tier.id };
 
     job.stage = 'lyrics';
@@ -922,11 +965,13 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
     const tLyrics = Date.now();
     let lyrics = await expandLyrics({
       analysis,
-      style: knobs.style || '',
-      mood: knobs.structureMood || '',
+      style: lyricStyle,
+      mood: lyricMood,
       direction: knobs.lyricDirection || '',
       durationSec: targetSec,
       bpm: tempo.bpm,
+      form: lyricForm,
+      trustBpm: Boolean(recipe),
     });
     job.timings = { ...(job.timings || {}), lyricsMs: Date.now() - tLyrics };
     // 埋点：写词模型（DeepSeek）每次真实调用记一笔
@@ -951,11 +996,13 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
       try {
         const retryLyrics = await expandLyrics({
           analysis,
-          style: knobs.style || '',
-          mood: knobs.structureMood || '',
+          style: lyricStyle,
+          mood: lyricMood,
           direction: knobs.lyricDirection || '',
           durationSec: targetSec,
           bpm: tempo.bpm,
+          form: lyricForm,
+          trustBpm: Boolean(recipe),
           avoidTerms,
         });
         const retryCheck = await checkText(retryLyrics, { scene: 'output:lyrics:retry' });
@@ -1003,7 +1050,13 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
     //    ⚠️ 给上游的是**钳制后**的速度（与写词预算同一个 BPM）：以前把原始抽到的 'fast 140 BPM' 发出去，
     //    歌词却按 88 BPM 慢歌的字数写，词曲错配 → 歌短、节奏怪。
     const stylePrompt = buildStylePrompt(analysis, { ...knobs, rhythm: tempoTag(tempo.bpm, tempo.tier.id) });
+    if (recipeTags) stylePrompt.tags = recipeTags.tags;
     job.stylePrompt = stylePrompt;
+    // 不要的元素：网页端用户填的 + 配方 / 情绪自带的 + 服务器默认（SUNO_NEGATIVE_TAGS），合并去重
+    const negativeTags = recipeTags
+      ? mergeTagLists(knobs.negativeTags, recipeTags.negativeTags, process.env.SUNO_NEGATIVE_TAGS)
+      : knobs.negativeTags;
+    if (negativeTags) job.negativeTags = negativeTags;
 
     // 4) 提交出歌（代理商返回 2 个任务 / 2 首歌）
     job.stage = 'submit';
@@ -1015,7 +1068,7 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
       styleTags: knobs.tags || stylePrompt.tags,
       stylePrompt: stylePrompt.text,
       title: knobs.title || job.aiTitle,
-      negativeTags: knobs.negativeTags,
+      negativeTags,
       vocalGender: knobs.vocalGender || guessGender(analysis),
       sliders: knobs.sliders,
       makeInstrumental: Boolean(knobs.makeInstrumental),

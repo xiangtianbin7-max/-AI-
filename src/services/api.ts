@@ -323,6 +323,10 @@ export interface GenerationKnobs {
   vocalGender?: 'm' | 'f';
   /** true = 纯伴奏（无 AI 人声） */
   makeInstrumental?: boolean;
+  /** 旋钮刻度 id：服务端按 id 挑配方（曲风 8 档、情绪 8 档、配器 8 档） */
+  styleId?: string;
+  moodId?: string;
+  trackId?: string;
   /** 用户明确选过的维度（style / mood / track），只有这些进出歌标签 */
   chosen?: string[];
   /** 网页端专业面板已开启（统计用） */

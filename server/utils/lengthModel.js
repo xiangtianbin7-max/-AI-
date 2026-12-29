@@ -99,8 +99,14 @@ const FAST_HINT = /rock|metal|punk|electronic|edm|dance|hip.?hop|rap|摇滚|电�
  * 风格用来修正极端值（民谣不会真的 140 BPM，摇滚也不该 70 BPM）。
  * @returns {{bpm:number, tier:object, source:'bpm'|'style'|'default'|'clamped'}}
  */
-export function resolveTempo({ bpm, style } = {}) {
+export function resolveTempo({ bpm, style, trust = false } = {}) {
   const text = `${style ?? ''}`;
+  // 速度来自配方（已按做法定好，如老派说唱 90 BPM、慢摇 Phonk 130 BPM）：不再按风格字眼钳制
+  if (trust && Number.isFinite(Number(bpm)) && Number(bpm) > 0) {
+    const n = Math.round(Number(bpm));
+    const tier = n < TEMPO_TIERS.mid.bpmRange[0] ? TEMPO_TIERS.slow : n < TEMPO_TIERS.upbeat.bpmRange[0] ? TEMPO_TIERS.mid : TEMPO_TIERS.upbeat;
+    return { bpm: n, tier, source: 'recipe' };
+  }
   let n = Number.isFinite(Number(bpm)) && bpm !== null && bpm !== '' ? Number(bpm) : parseBpm(style);
   let source = n != null ? (Number.isFinite(Number(bpm)) && bpm !== null && bpm !== '' ? 'bpm' : 'style') : 'default';
 
@@ -123,19 +129,40 @@ export function resolveTempo({ bpm, style } = {}) {
  * 词数预算：按 (时长 / 180s) 线性缩放档位基准，再钳到档位区间与硬上限。
  * @returns {{min:number, max:number, target:number, tier:object, bpm:number, durationSec:number, structure:string[]}}
  */
-export function wordBudget({ bpm, style, durationSec } = {}) {
+export function wordBudget({ bpm, style, durationSec, form = '', trustBpm = false } = {}) {
   const duration = clampFullDuration(durationSec);
-  const { bpm: resolvedBpm, tier, source } = resolveTempo({ bpm, style });
+  const { bpm: resolvedBpm, tier, source } = resolveTempo({ bpm, style, trust: trustBpm });
+  const fm = LYRIC_FORMS[form] || null;
   const ratio = duration / FULL_SONG_DEFAULT_SEC;
 
-  let [lo, hi] = tier.wordsAt180.map((v) => Math.round(v * ratio));
+  const k = fm ? fm.words : 1;
+  let [lo, hi] = tier.wordsAt180.map((v) => Math.round(v * ratio * k));
   lo = Math.max(40, lo);
-  hi = Math.min(tier.hardCap, Math.max(lo + 20, hi));
+  hi = Math.min(fm?.hardCap || Math.round(tier.hardCap * k), Math.max(lo + 20, hi));
 
   const target = Math.round((lo + hi) / 2);
-  const structure = structureFor(tier, duration);
+  const structure = fm?.structure ? formStructure(fm, duration) : structureFor(tier, duration);
 
   return { min: lo, max: hi, target, tier, bpm: resolvedBpm, bpmSource: source, durationSec: duration, structure };
+}
+
+/**
+ * 歌词写法（配方决定）对篇幅与结构的影响：
+ *   rap   说唱一拍好几个字 → 字数约 1.5 倍，副歌叫 [Hook]；
+ *   chant 舞曲口号式 → 字少、重复多，留 [Drop] 给鼓点和合成器；
+ *   kids  儿歌 → 句子短、重复多；
+ *   poetic / pop → 与原来一致。
+ */
+export const LYRIC_FORMS = {
+  rap: { words: 1.5, hardCap: 480, structure: ['Verse', 'Hook', 'Verse', 'Hook', 'Bridge', 'Hook'], short: ['Verse', 'Hook', 'Verse', 'Hook'] },
+  chant: { words: 0.8, structure: ['Verse', 'Chorus', 'Drop', 'Verse', 'Chorus', 'Drop'], short: ['Verse', 'Chorus', 'Drop', 'Chorus'] },
+  kids: { words: 0.8 },
+  poetic: { words: 1 },
+  pop: { words: 1 },
+};
+
+function formStructure(fm, durationSec) {
+  return [...(durationSec <= 150 && fm.short ? fm.short : fm.structure)];
 }
 
 /** 只有 2:30 左右时用的精简结构：拿掉 Bridge 与尾副歌，避免段落被压得太赶 */
@@ -183,8 +210,8 @@ export function mmss(sec) {
 /**
  * 生成给 LLM 的「篇幅说明书」（中文，结构化），由 lyrics.js 拼进提示词。
  */
-export function buildLyricBrief({ bpm, style, durationSec } = {}) {
-  const b = wordBudget({ bpm, style, durationSec });
+export function buildLyricBrief({ bpm, style, durationSec, form = '', trustBpm = false } = {}) {
+  const b = wordBudget({ bpm, style, durationSec, form, trustBpm });
   const lines = [
     `- 目标成歌时长：约 ${b.durationSec} 秒（${mmss(b.durationSec)}），允许 2:30–3:30`,
     `- 歌曲语速：约 ${b.bpm} BPM · ${b.tier.label}`,
