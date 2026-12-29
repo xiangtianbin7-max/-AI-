@@ -40,7 +40,7 @@ const icp = readFileSync(new URL('../src/components/IcpFooter.tsx', import.meta.
 const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
 const home = readFileSync(new URL('../src/home/SongHome.tsx', import.meta.url), 'utf8');
 ok(icp.includes('苏ICP备2026073986号-3') && icp.includes('/about/'), '页脚有备案号和介绍页链接');
-ok(app.includes('<IcpFooter />') && home.includes('<IcpFooter />'), '工作台和歌曲主页都显示页脚');
+ok(/<IcpFooter[ />]/.test(app) && home.includes('<IcpFooter />'), '工作台和歌曲主页都显示页脚');
 
 // 验证文件 / IndexNow
 const vf = S.verifyFiles();

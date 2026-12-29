@@ -27,6 +27,21 @@ import { ShareExportPage } from './pages/ShareExportPage';
 import { PrivacyPage } from './pages/PrivacyPage';
 import { isLinkedToPhone } from './services/webLogin';
 
+/**
+ * 打开 hum2.cn 时先显示哪种界面：
+ *   电脑宽屏（≥1024px、鼠标操作）→ 完整网页版；手机 / 平板 / 微信内 → 手机版界面。
+ *   ?view=phone / ?view=web 可强制指定（方便分享链接和排查）。
+ */
+function initialDisplayMode(): 'wechat' | 'web_studio' {
+  if (typeof window === 'undefined') return 'wechat';
+  const view = new URLSearchParams(window.location.search).get('view');
+  if (view === 'phone') return 'wechat';
+  if (view === 'web') return 'web_studio';
+  if (/MicroMessenger/i.test(navigator.userAgent)) return 'wechat';
+  const wide = window.matchMedia?.('(min-width: 1024px) and (pointer: fine)').matches;
+  return wide ? 'web_studio' : 'wechat';
+}
+
 export default function App() {
   const [currentRoute, setCurrentRoute] = useState<PageRoute>('home');
   const [routeHistory, setRouteHistory] = useState<PageRoute[]>(['home']);
@@ -42,7 +57,7 @@ export default function App() {
   const [selectedWorkForAudioExport, setSelectedWorkForAudioExport] = useState<SongWork | null>(null);
 
   // Multi-Platform Display Mode: 'wechat' (微信小程序) | 'web_studio' (hum2.cn 网页端) | 'admin_console' (hum2.cn 后台管理)
-  const [displayMode, setDisplayMode] = useState<'wechat' | 'web_studio'>('wechat');
+  const [displayMode, setDisplayMode] = useState<'wechat' | 'web_studio'>(initialDisplayMode);
 
   // Store Sync
   const [, setTick] = useState(0);
@@ -289,7 +304,7 @@ export default function App() {
       />
 
       {/* 页脚：ICP 备案号（网站必须展示）+ 介绍页链接 */}
-      <IcpFooter />
+      <IcpFooter light={displayMode === 'web_studio'} />
 
       {/* WeChat Share Bottom Sheet Modal */}
       <WeChatShareModal

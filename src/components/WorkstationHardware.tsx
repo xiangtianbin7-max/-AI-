@@ -17,6 +17,7 @@ import {
   FileMusic,
   Heart,
   Download,
+  Mic,
 } from 'lucide-react';
 import { MUSIC_STYLES, MOOD_PRESETS, TRACK_PRESETS, IDLE_DIALOGUES, PRESET_SAMPLES } from '../services/musicData';
 import { audioEngine, IDEAL_RECORD_MAX_SEC, IDEAL_RECORD_MIN_SEC, MAX_RECORD_SEC, MIN_RECORD_SEC } from '../services/audioEngine';
@@ -706,7 +707,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col justify-between p-3 sm:p-4 metal-chassis-bg bg-[#7A7E84] select-none text-[#E2E4E8] font-sans">
+    <div className="flex-1 flex flex-col justify-between p-3 sm:p-4 v3-chassis select-none font-sans">
       <audio
         ref={auditionAudioRef}
         onEnded={() => setIsAuditionPlaying(false)}
@@ -716,11 +717,11 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
       {/* Top Functional Header inside Hardware */}
       <div className="flex items-center justify-between px-1 mb-2">
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#15181B] text-[#00FF66] font-mono text-[10px] border border-[#00FF66]/30 shadow-[0_2px_4px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.1)]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#00FF66] shadow-[0_0_6px_#00FF66] animate-pulse" />
+          <div className="flex items-center gap-1.5 px-0.5 py-0.5 v3-ink font-mono text-[11px] font-semibold">
+            <span className={`w-1.5 h-1.5 rounded-full ${isRecording ? 'bg-[#FF5B1F] shadow-[0_0_5px_rgba(255,91,31,0.7)]' : 'bg-[#8D9490]'}`} />
             <span className="tracking-wider">AI MUSIC WORKSTATION</span>
           </div>
-          <span className="text-[10px] text-[#C2C6CC] font-mono font-medium drop-shadow-xs">
+          <span className="text-[11px] font-mono px-2 py-0.5 rounded-md v3-well text-[#3C3A37]">
             {appStore.isWebGuest() ? '扫码登录后创作' : isTrialAvailable ? '首次免费' : `余量:${remainingCount}首`}
           </span>
         </div>
@@ -733,10 +734,10 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
               haptics.lightTick();
               setShowInspirationDrawer(!showInspirationDrawer);
             }}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-gradient-to-b from-[#8C9096] to-[#75797F] hover:from-[#969AA0] hover:to-[#7E8288] active:from-[#6E7278] active:to-[#63666C] text-[#F0F1F3] text-[11px] font-medium border border-[#5C6066] shadow-[0_2px_5px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.45)] transition-all cursor-pointer"
+            className="flex items-center gap-1 px-2.5 py-1 rounded-lg v3-key text-[11px] font-medium"
           >
-            <Sparkles className="w-3 h-3 text-[#FFA028] drop-shadow-[0_0_3px_#FFA028]" />
-            <span className="drop-shadow-xs">灵感预设</span>
+            <Sparkles className="w-3 h-3 text-[#4F4D49]" />
+            <span>灵感预设</span>
           </button>
           <button
             id="btn-open-works-drawer"
@@ -744,7 +745,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
               haptics.lightTick();
               onNavigate('works');
             }}
-            className="p-1 rounded-full bg-gradient-to-b from-[#8C9096] to-[#75797F] hover:from-[#969AA0] hover:to-[#7E8288] active:from-[#6E7278] active:to-[#63666C] text-[#F0F1F3] border border-[#5C6066] shadow-[0_2px_5px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.45)] transition-all cursor-pointer"
+            className="p-1.5 rounded-lg v3-key"
             title="我的作品库"
           >
             <FileMusic className="w-3.5 h-3.5" />
@@ -759,16 +760,16 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
-            className="mb-2.5 bg-[#2B2F34] rounded-2xl p-3 border border-[#484D54] shadow-[0_10px_25px_rgba(0,0,0,0.5)] overflow-hidden text-xs text-[#E2E4E8]"
+            className="mb-2.5 v3-slab rounded-2xl p-3 overflow-hidden text-xs v3-ink"
           >
             <div className="flex items-center justify-between mb-2">
-              <span className="font-semibold text-[#F0F1F3]">快速加载创作方向</span>
+              <span className="font-semibold v3-ink">快速加载创作方向</span>
               <button
                 onClick={() => {
                   haptics.lightTick();
                   setShowInspirationDrawer(false);
                 }}
-                className="text-[#9BA0A8] hover:text-[#FFFFFF] text-[11px]"
+                className="v3-ink3 hover:text-[#1B1B1B] text-[11px]"
               >
                 关闭
               </button>
@@ -778,10 +779,10 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
                 <button
                   key={s.id}
                   onClick={() => handleLoadSample(s)}
-                  className="p-2 rounded-xl bg-[#363B42] hover:bg-[#414750] border border-[#4D535C] text-left transition-colors cursor-pointer shadow-xs"
+                  className="p-2 rounded-xl v3-key text-left"
                 >
-                  <p className="font-medium text-[#F0F1F3] truncate">{s.name}</p>
-                  <p className="text-[10px] text-[#A5ABB4] truncate mt-0.5">{s.tag} · 推荐搭配</p>
+                  <p className="font-medium v3-ink truncate">{s.name}</p>
+                  <p className="text-[10px] v3-ink3 truncate mt-0.5">{s.tag} · 推荐搭配</p>
                 </button>
               ))}
             </div>
@@ -792,45 +793,44 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
       {/* ========================================================================= */}
       {/* 1. TOP DARK OLED / CRT DISPLAY (Scanlines + Green Pixel Glowing Text)      */}
       {/* ========================================================================= */}
-      <div className="relative w-full rounded-3xl overflow-hidden shadow-[0_16px_36px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.2)] border-2 border-[#121417] bg-[#0A0C0E] text-[#00FF66] crt-screen flex flex-col justify-between p-4 min-h-[260px] sm:min-h-[290px]">
-        {/* CRT Scanline Overlay Texture */}
-        <div className="absolute inset-0 crt-scanlines opacity-40 z-20 pointer-events-none" />
+      <div className="v3-slab p-1.5 sm:p-2"><div className="v3-well rounded-[14px] p-[3px]">
+      <div className={`relative w-full rounded-[11px] v3-lcd flex flex-col justify-between p-4 min-h-[260px] sm:min-h-[290px] ${isRecording ? 'shadow-[inset_0_0_0_1px_#000,inset_0_4px_14px_rgba(0,0,0,0.85),inset_0_0_0_2px_rgba(255,91,31,0.45)]' : ''}`}>
+        <div className="v3-lcd-dots z-20" />
 
         {/* Display Status Bar */}
-        <div className="relative z-10 flex items-center justify-between text-xs font-mono tracking-wider opacity-90 border-b border-[#00FF66]/20 pb-1.5">
+        <div className="relative z-10 flex items-center justify-between text-xs font-mono tracking-wider border-b v3-lcd-line pb-1.5">
           <div className="flex items-center gap-2">
-            <span className="text-[11px] text-[#E0E0E0]">{currentTimeStr}</span>
+            <span className="text-[11px] v3-lws">{currentTimeStr}</span>
             <div className="flex items-center gap-1.5 text-[10px]">
               {/* Recessed Jewel Indicator LED */}
               <div className="w-2.5 h-2.5 rounded-full led-jewel-bezel flex items-center justify-center p-[0.5px]">
                 <span
                   className={`w-1.5 h-1.5 rounded-full inline-block ${
                     machineState === 'recording'
-                      ? 'bg-[#FF3344] shadow-[0_0_8px_#FF3344] animate-ping'
-                      : 'bg-[#FF3344] shadow-[0_0_5px_#FF3344]'
+                      ? 'bg-[#FF5B1F] shadow-[0_0_5px_#FF5B1F] animate-ping'
+                      : 'bg-[#8D9490]'
                   }`}
                 />
               </div>
-              <span className="text-[#FF3344] font-semibold tracking-tight">
+              <span className="v3-lw font-medium tracking-tight">
                 {machineState === 'recording' ? '● RECORDING' : '● NEW RECORDING'}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-[10px] text-[#E0E0E0]">
+          <div className="flex items-center gap-2 text-[10px] v3-lws">
             {machineState === 'playing_song' && (
-              <span className="text-[#00FF66] animate-pulse">▶ PLAYING</span>
+              <span className="v3-lw">▶ PLAYING</span>
             )}
             {isAuditionPlaying && (
-              <span className="text-[#FFB300] animate-pulse">▶ AUDITION</span>
+              <span className="v3-lw">▶ AUDITION</span>
             )}
             {machineState === 'generating' && (
-              <span className="text-[#00FF66] animate-pulse">⚡ SYNTH</span>
+              <span className="v3-lw">SYNTH</span>
             )}
             {/* Audio Engine Specs / Studio Status Tag */}
-            <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#1A2520] border border-[#00FF66]/30 text-[9px] font-mono text-[#00FF66]">
-              <span className="w-1 h-1 rounded-full bg-[#00FF66] inline-block animate-pulse" />
-              <span>AI-DSP · REAL SIGNAL</span>
+            <div className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-white/30 text-[9px] font-mono v3-lw">
+              <span>AI READY</span>
             </div>
           </div>
         </div>
@@ -868,7 +868,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
                       <div
                         key={i}
                         style={{ height: `${staticHeight}px` }}
-                        className="w-1.5 rounded-full bg-[#00FF66]/80 shadow-[0_0_6px_rgba(0,255,102,0.6)]"
+                        className="w-1.5 rounded-full bg-[#4FD98C] shadow-[0_0_4px_rgba(98,255,166,0.45)]"
                       />
                     );
                   })}
@@ -881,14 +881,14 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
           {machineState === 'generating' && (
             <div className="w-full flex flex-col items-center py-2">
               <div className="flex items-center gap-1.5 mb-2">
-                <Disc3 className="w-6 h-6 text-[#00FF66] animate-spin-slow" />
-                <span className="font-mono text-sm tracking-widest text-[#00FF66]">
+                <Disc3 className="w-6 h-6 v3-lw animate-spin-slow" />
+                <span className="font-mono text-sm tracking-widest v3-lg">
                   AI SYNTHESIZING {currentTask?.progressPercent || 45}%
                 </span>
               </div>
-              <div className="w-48 h-2 bg-[#1A2520] rounded-full overflow-hidden border border-[#00FF66]/30">
+              <div className="w-48 h-1.5 bg-white/10 rounded-full overflow-hidden">
                 <motion.div
-                  className="h-full bg-[#00FF66] shadow-[0_0_10px_#00FF66]"
+                  className="h-full bg-[#62FFA6]"
                   style={{ width: `${currentTask?.progressPercent || 45}%` }}
                 />
               </div>
@@ -898,16 +898,16 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
           {/* STATE D: Song Playing with Synchronized Green Pixel Lyrics */}
           {machineState === 'playing_song' && currentPlayingWork && (
             <div className="w-full flex flex-col items-center">
-              <div className="text-[11px] text-[#E0E0E0] mb-1 font-mono">
+              <div className="text-[11px] v3-lws mb-1 font-mono">
                 《{currentPlayingWork.title}》 · {currentPlayingWork.styleName}
               </div>
               {/* Karaoke Lyrics Carousel */}
               <div className="h-14 flex flex-col items-center justify-center px-3">
-                <p className="text-sm sm:text-base font-bold pixel-green-glow leading-snug tracking-wider">
+                <p className="text-sm sm:text-base font-semibold v3-lw leading-snug tracking-wider">
                   {currentPlayingWork.lyrics[getActiveLyricIndex()]?.replace(/\[.*?\]\s*/, '') ||
                     '随心哼唱 成为专属乐章'}
                 </p>
-                <p className="text-[10px] text-[#00FF66]/60 font-mono mt-1">
+                <p className="text-[10px] v3-lwd mt-1">
                   {currentPlayingWork.lyrics[(getActiveLyricIndex() + 1) % currentPlayingWork.lyrics.length]?.replace(
                     /\[.*?\]\s*/,
                     ''
@@ -935,14 +935,14 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
                         duration: 3 + (i % 4) * 0.5,
                         ease: 'easeInOut',
                       }}
-                      className="w-1 bg-[#FFFFFF] rounded-full shadow-[0_0_4px_rgba(255,255,255,0.7)]"
+                      className="w-1 bg-[#4FD98C] rounded-full shadow-[0_0_4px_rgba(98,255,166,0.45)]"
                       style={{ height: `${staticFactor}px` }}
                     />
                   );
                 })}
                 {/* Red Scanning Playhead Needle with Top Dot (As in PS Reference Sketch) */}
-                <div className="absolute top-0 bottom-0 left-[62%] w-[1.5px] bg-[#FF2D55] shadow-[0_0_8px_#FF2D55] pointer-events-none">
-                  <div className="w-2.5 h-2.5 rounded-full bg-[#FF2D55] -translate-x-[4px] -translate-y-1 shadow-[0_0_6px_#FF2D55]" />
+                <div className="absolute top-0 bottom-0 left-[62%] w-[1.5px] bg-[#62FFA6] shadow-[0_0_5px_#62FFA6] pointer-events-none">
+                  <div className="w-2.5 h-2.5 rounded-full bg-[#62FFA6] -translate-x-[4px] -translate-y-1 shadow-[0_0_5px_#62FFA6]" />
                 </div>
               </div>
             </div>
@@ -954,7 +954,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
               key={getDisplayMessage()}
               initial={{ opacity: 0, y: 3 }}
               animate={{ opacity: 1, y: 0 }}
-              className="text-xs sm:text-sm font-bold pixel-green-glow tracking-wider leading-tight text-center max-w-[340px]"
+              className="text-sm sm:text-base font-semibold v3-lw tracking-wide leading-tight text-center max-w-[340px]"
             >
               {getDisplayMessage()}
             </motion.p>
@@ -962,12 +962,12 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
         </div>
 
         {/* Display Bottom Row: Green Style Title (e.g. 摇滚) + Large Retro Timecode */}
-        <div className="relative z-10 pt-1.5 border-t border-[#00FF66]/20 flex items-end justify-between">
+        <div className="relative z-10 pt-1.5 border-t v3-lcd-line flex items-end justify-between">
           <div className="flex flex-col text-left">
-            <span className="text-sm font-bold text-[#00FF66] tracking-wider drop-shadow-[0_0_5px_rgba(0,255,102,0.6)]">
+            <span className="text-sm font-medium v3-lw tracking-wider">
               {selectedStyle.name}
             </span>
-            <span className="text-2xl sm:text-3xl font-mono font-normal tracking-wider text-[#FFFFFF] drop-shadow-[0_0_6px_rgba(255,255,255,0.6)]">
+            <span className="text-2xl sm:text-3xl font-mono font-normal tracking-wider v3-lg">
               {formatTimecode()}
             </span>
           </div>
@@ -979,7 +979,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
                   haptics.buttonPress();
                   if (onOpenShareModal) onOpenShareModal(currentPlayingWork);
                 }}
-                className="px-2.5 py-1 rounded-lg bg-[#00FF66] text-[#0A0C0E] font-bold text-[11px] flex items-center gap-1 shadow-[0_0_8px_rgba(0,255,102,0.8)] cursor-pointer hover:bg-white transition-all active:scale-95"
+                className="px-2.5 py-1 rounded-lg border border-white/30 v3-lw text-[11px] flex items-center gap-1 cursor-pointer hover:bg-white/10 transition-all"
               >
                 <Share2 className="w-3 h-3" />
                 <span>分享</span>
@@ -988,6 +988,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
           </div>
         </div>
       </div>
+      </div></div>
 
       {/* ========================================================================= */}
       {/* 2. MIDDLE HARDWARE SECTION: Playback Progress + Perforated Speaker Grill      */}
@@ -996,17 +997,17 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
         {/* Hardware Progress Capsule with Universal Controller Milled Finish */}
         <div
           id="hardware-playback-progress"
-          className="px-2 py-1 rounded-md bg-gradient-to-b from-[#8C9096] to-[#6E7278] text-[#F0F1F3] font-mono text-[10px] font-bold flex items-center gap-1.5 shadow-[0_2px_4px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.45)] shrink-0 border border-[#585B60] select-none"
+          className="px-2 py-1 rounded-md v3-mini font-mono text-[10px] flex items-center gap-1.5 shrink-0 select-none"
           title="当前歌曲/录音播放进度百分比"
         >
           {/* Universal Controller Slider Recessed Track */}
-          <div className="w-5 h-2.5 rounded-[3px] slider-groove p-[1px] overflow-hidden flex items-center border border-[#2D3035]">
+          <div className="w-5 h-2.5 rounded-[3px] p-[1px] overflow-hidden flex items-center border border-white/20 bg-white/5">
             <div
-              className="h-full bg-gradient-to-r from-[#FF9800] to-[#FFC107] rounded-[1.5px] transition-all duration-150 shadow-[0_0_4px_#FFA000]"
+              className="h-full bg-[#62FFA6] rounded-[1.5px] transition-all duration-150"
               style={{ width: `${getPlaybackPercentage()}%` }}
             />
           </div>
-          <span className="tracking-tight text-[#FFFFFF] font-extrabold font-mono min-w-[28px] text-right drop-shadow-xs">
+          <span className="tracking-tight v3-lws font-mono min-w-[28px] text-right">
             {getPlaybackPercentage()}%
           </span>
         </div>
@@ -1014,7 +1015,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
         {/* Dense Precision CNC Perforated Speaker Grill Holes */}
         <div
           id="hardware-speaker-grill"
-          className="flex-1 py-1.5 px-1.5 rounded-md bg-[#666970] border border-[#505358] shadow-[inset_0_2px_5px_rgba(0,0,0,0.45),0_1px_1px_rgba(255,255,255,0.25)] flex flex-col justify-between gap-[2.5px] overflow-hidden"
+          className="flex-1 py-1.5 px-1.5 rounded-md v3-speaker flex flex-col justify-between gap-[2.5px] overflow-hidden"
           title="立体声扬声器与拾音微孔"
         >
           {[0, 1, 2, 3].map((rowIdx) => {
@@ -1029,18 +1030,18 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
                   const isLit = dotIdx < litCount && (isRecording || isSongPlaying || isAuditionPlaying);
                   const ratio = dotIdx / totalDots;
 
-                  let litDotColor = 'bg-[#00FF66] shadow-[0_0_3px_#00FF66]';
+                  let litDotColor = 'bg-[#2FBF71]';
                   if (ratio > 0.88) {
-                    litDotColor = 'bg-[#FF3344] shadow-[0_0_4px_#FF3344]';
+                    litDotColor = 'bg-[#FF5B1F]';
                   } else if (ratio > 0.7) {
-                    litDotColor = 'bg-[#FFB300] shadow-[0_0_3px_#FFB300]';
+                    litDotColor = 'bg-[#E0A100]';
                   }
 
                   return (
                     <div
                       key={dotIdx}
                       className={`w-[2.5px] h-[2.5px] sm:w-[3px] sm:h-[3px] rounded-full transition-colors duration-75 ${
-                        isLit ? litDotColor : 'cnc-micro-hole'
+                        isLit ? litDotColor : 'v3-speaker-hole'
                       }`}
                     />
                   );
@@ -1055,21 +1056,21 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
       {/* 3. UNIFIED MODULAR HARDWARE CONTROL CHASSIS (KNOBS + BUTTONS ZERO GAPS)   */}
       {/* Classic metallic gray hardware chassis matching surrounding panel colors   */}
       {/* ========================================================================= */}
-      <div className="w-full rounded-2xl overflow-hidden border-2 border-[#15171A] bg-[#15171A] shadow-[0_12px_28px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.15)] flex flex-col gap-[1.5px]">
+      <div className="w-full rounded-[20px] overflow-hidden v3-slab flex flex-col px-1 pb-1">
         {/* ROW 1: 3 INDUSTRIAL CONTROL KNOBS (TILES 1, 2, 3) */}
-        <div className="grid grid-cols-3 gap-[1.5px] bg-[#15171A] relative">
+        <div className="grid grid-cols-3 relative border-b border-black/15">
           {/* KNOB 1: STYLE 曲风 */}
           <div
             id="knob-tile-style"
             onClick={handleRotateStyleKnob}
-            className="flex flex-col items-center justify-center py-4 px-2 transition-colors cursor-pointer select-none group relative metal-tile-bg hover:metal-tile-hover active:metal-tile-active"
+            className="flex flex-col items-center justify-center py-4 px-2 cursor-pointer select-none group relative v3-bay"
             title="点击手动旋转切换曲风（录音后 AI 自动感知旋转）"
           >
             {/* AI Perception Beacon */}
             {isAiAnalyzingKnobs && (
               <span className="absolute top-2 right-2 flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00FF66] opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#00FF66]" />
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#62FFA6] opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#2FBF71]" />
               </span>
             )}
             
@@ -1079,7 +1080,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
               {DIAL_INDEX_DOTS.map((dot, idx) => (
                 <span
                   key={idx}
-                  className="absolute w-[3px] h-[3px] rounded-full bg-[#181A1D] opacity-80 pointer-events-none shadow-[inset_0_1px_1px_rgba(0,0,0,0.8),0_0.5px_0.5px_rgba(255,255,255,0.25)]"
+                  className="absolute w-[3px] h-[3px] rounded-full v3-dial-dot pointer-events-none"
                   style={{
                     transform: `translate(${dot.x}px, ${dot.y}px)`,
                   }}
@@ -1088,23 +1089,23 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
               {/* Machined Cylindrical Brushed Aluminum Knob with Anisotropic Reflection */}
               <div
-                className={`relative w-13 h-13 sm:w-14 sm:h-14 rounded-full precision-aluminum-knob border border-white/80 cursor-pointer flex items-center justify-center transition-transform duration-300 ease-out group-hover:scale-102 active:scale-98 ${
-                  isAiAnalyzingKnobs ? 'ring-2 ring-[#00FF66]/80 shadow-[0_0_14px_rgba(0,255,102,0.45)]' : ''
+                className={`relative w-13 h-13 sm:w-14 sm:h-14 rounded-full v3-knob cursor-pointer flex items-center justify-center transition-transform duration-300 ease-out group-hover:scale-102 active:scale-98 ${
+                  isAiAnalyzingKnobs ? 'ring-2 ring-[#62FFA6]/60' : ''
                 }`}
                 style={{
                   transform: `rotate(${getKnobAngle(selectedStyleIndex, MUSIC_STYLES.length)}deg)`,
                 }}
               >
                 {/* Vermilion Red Lacquered Indicator Dot (matching anniu.jpg) */}
-                <div className="absolute top-2 left-1/2 -translate-x-1/2 w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full vermilion-indicator-dot" />
+                <div className="absolute top-1 left-1/2 -translate-x-1/2 v3-knob-mark" />
               </div>
             </div>
 
             {/* Precision Laser-Marked Typography */}
-            <span className="mt-2 text-xs font-bold text-[#F0F1F3] tracking-wider truncate max-w-full drop-shadow-xs">
+            <span className="mt-2 text-sm font-medium v3-ink tracking-wider truncate max-w-full">
               {selectedStyle.name}
             </span>
-            <span className="text-[9px] text-[#A8ACB4] uppercase font-mono font-semibold tracking-widest leading-none mt-0.5">
+            <span className="text-[9px] v3-ink2 uppercase font-mono tracking-widest leading-none mt-0.5">
               {selectedStyle.enName}
             </span>
           </div>
@@ -1113,13 +1114,13 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
           <div
             id="knob-tile-mood"
             onClick={handleRotateMoodKnob}
-            className="flex flex-col items-center justify-center py-4 px-2 transition-colors cursor-pointer select-none group relative metal-tile-bg hover:metal-tile-hover active:metal-tile-active"
+            className="flex flex-col items-center justify-center py-4 px-2 cursor-pointer select-none group relative v3-bay v3-bay--l"
             title="点击手动旋转切换情绪氛围（录音后 AI 自动感知旋转）"
           >
             {isAiAnalyzingKnobs && (
               <span className="absolute top-2 right-2 flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00FF66] opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#00FF66]" />
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#62FFA6] opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#2FBF71]" />
               </span>
             )}
             
@@ -1129,7 +1130,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
               {DIAL_INDEX_DOTS.map((dot, idx) => (
                 <span
                   key={idx}
-                  className="absolute w-[3px] h-[3px] rounded-full bg-[#181A1D] opacity-80 pointer-events-none shadow-[inset_0_1px_1px_rgba(0,0,0,0.8),0_0.5px_0.5px_rgba(255,255,255,0.25)]"
+                  className="absolute w-[3px] h-[3px] rounded-full v3-dial-dot pointer-events-none"
                   style={{
                     transform: `translate(${dot.x}px, ${dot.y}px)`,
                   }}
@@ -1138,23 +1139,23 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
               {/* Machined Cylindrical Brushed Aluminum Knob with Anisotropic Reflection */}
               <div
-                className={`relative w-13 h-13 sm:w-14 sm:h-14 rounded-full precision-aluminum-knob border border-white/80 cursor-pointer flex items-center justify-center transition-transform duration-300 ease-out group-hover:scale-102 active:scale-98 ${
-                  isAiAnalyzingKnobs ? 'ring-2 ring-[#00FF66]/80 shadow-[0_0_14px_rgba(0,255,102,0.45)]' : ''
+                className={`relative w-13 h-13 sm:w-14 sm:h-14 rounded-full v3-knob cursor-pointer flex items-center justify-center transition-transform duration-300 ease-out group-hover:scale-102 active:scale-98 ${
+                  isAiAnalyzingKnobs ? 'ring-2 ring-[#62FFA6]/60' : ''
                 }`}
                 style={{
                   transform: `rotate(${getKnobAngle(selectedMoodIndex, MOOD_PRESETS.length)}deg)`,
                 }}
               >
                 {/* Vermilion Red Lacquered Indicator Dot (matching anniu.jpg) */}
-                <div className="absolute top-2 left-1/2 -translate-x-1/2 w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full vermilion-indicator-dot" />
+                <div className="absolute top-1 left-1/2 -translate-x-1/2 v3-knob-mark" />
               </div>
             </div>
 
             {/* Precision Laser-Marked Typography */}
-            <span className="mt-2 text-xs font-bold text-[#F0F1F3] tracking-wider truncate max-w-full drop-shadow-xs">
+            <span className="mt-2 text-sm font-medium v3-ink tracking-wider truncate max-w-full">
               {selectedMood.name}
             </span>
-            <span className="text-[9px] text-[#A8ACB4] uppercase font-mono font-semibold tracking-widest leading-none mt-0.5">
+            <span className="text-[9px] v3-ink2 uppercase font-mono tracking-widest leading-none mt-0.5">
               {selectedMood.enName}
             </span>
           </div>
@@ -1163,13 +1164,13 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
           <div
             id="knob-tile-track"
             onClick={handleRotateTrackKnob}
-            className="flex flex-col items-center justify-center py-4 px-2 transition-colors cursor-pointer select-none group relative metal-tile-bg hover:metal-tile-hover active:metal-tile-active"
+            className="flex flex-col items-center justify-center py-4 px-2 cursor-pointer select-none group relative v3-bay v3-bay--l"
             title="点击手动旋转切换配器编曲（录音后 AI 自动感知旋转）"
           >
             {isAiAnalyzingKnobs && (
               <span className="absolute top-2 right-2 flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#00FF66] opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#00FF66]" />
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#62FFA6] opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-[#2FBF71]" />
               </span>
             )}
             
@@ -1179,7 +1180,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
               {DIAL_INDEX_DOTS.map((dot, idx) => (
                 <span
                   key={idx}
-                  className="absolute w-[3px] h-[3px] rounded-full bg-[#181A1D] opacity-80 pointer-events-none shadow-[inset_0_1px_1px_rgba(0,0,0,0.8),0_0.5px_0.5px_rgba(255,255,255,0.25)]"
+                  className="absolute w-[3px] h-[3px] rounded-full v3-dial-dot pointer-events-none"
                   style={{
                     transform: `translate(${dot.x}px, ${dot.y}px)`,
                   }}
@@ -1188,45 +1189,45 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
 
               {/* Machined Cylindrical Brushed Aluminum Knob with Anisotropic Reflection */}
               <div
-                className={`relative w-13 h-13 sm:w-14 sm:h-14 rounded-full precision-aluminum-knob border border-white/80 cursor-pointer flex items-center justify-center transition-transform duration-300 ease-out group-hover:scale-102 active:scale-98 ${
-                  isAiAnalyzingKnobs ? 'ring-2 ring-[#00FF66]/80 shadow-[0_0_14px_rgba(0,255,102,0.45)]' : ''
+                className={`relative w-13 h-13 sm:w-14 sm:h-14 rounded-full v3-knob cursor-pointer flex items-center justify-center transition-transform duration-300 ease-out group-hover:scale-102 active:scale-98 ${
+                  isAiAnalyzingKnobs ? 'ring-2 ring-[#62FFA6]/60' : ''
                 }`}
                 style={{
                   transform: `rotate(${getKnobAngle(selectedTrackIndex, TRACK_PRESETS.length)}deg)`,
                 }}
               >
                 {/* Vermilion Red Lacquered Indicator Dot (matching anniu.jpg) */}
-                <div className="absolute top-2 left-1/2 -translate-x-1/2 w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full vermilion-indicator-dot" />
+                <div className="absolute top-1 left-1/2 -translate-x-1/2 v3-knob-mark" />
               </div>
             </div>
 
             {/* Precision Laser-Marked Typography */}
-            <span className="mt-2 text-xs font-bold text-[#F0F1F3] tracking-wider truncate max-w-full drop-shadow-xs">
+            <span className="mt-2 text-sm font-medium v3-ink tracking-wider truncate max-w-full">
               {selectedTrack.name}
             </span>
-            <span className="text-[9px] text-[#A8ACB4] uppercase font-mono font-semibold tracking-widest leading-none mt-0.5">
+            <span className="text-[9px] v3-ink2 uppercase font-mono tracking-widest leading-none mt-0.5">
               {selectedTrack.enName}
             </span>
           </div>
         </div>
 
         {/* ROW 2: 3 TACTILE BUTTON BLOCKS (VERTICALLY 100% ALIGNED WITH ROW 1) */}
-        <div className="grid grid-cols-3 gap-[1.5px] bg-[#15171A]">
+        <div className="grid grid-cols-3 border-t border-white/80">
           {/* COLUMN 1: LEFT BUTTON (STOP / PLAY / AUDITION) */}
           <button
             id="btn-hardware-audition-play"
             onClick={handleToggleAudition}
-            className="h-28 sm:h-32 metal-tile-bg hover:metal-tile-hover active:metal-tile-active flex flex-col items-center justify-center cursor-pointer transition-colors select-none group"
+            className="h-28 sm:h-32 v3-bay flex flex-col items-center justify-center cursor-pointer select-none group"
             title={machineState === 'playing_song' ? '播放/暂停歌曲' : '试听刚刚录制的声音'}
           >
-            <div className="w-13 h-13 sm:w-15 sm:h-15 rounded-full bg-gradient-to-b from-[#8E9298] to-[#686C72] tactile-key-raised border border-[#52565C] flex items-center justify-center mb-1 group-active:scale-95 transition-transform">
+            <div className="w-13 h-13 sm:w-14 sm:h-14 rounded-xl v3-key flex items-center justify-center mb-1.5 group-active:translate-y-[2px]">
               {isAuditionPlaying || isSongPlaying ? (
-                <Pause className="w-5 h-5 fill-[#FFFFFF] text-[#FFFFFF] drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]" />
+                <Pause className="w-5 h-5 fill-[#4F4D49] text-[#4F4D49]" />
               ) : (
-                <Play className="w-5 h-5 fill-[#FFFFFF] text-[#FFFFFF] ml-0.5 drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]" />
+                <Play className="w-5 h-5 fill-[#4F4D49] text-[#4F4D49] ml-0.5" />
               )}
             </div>
-            <span className="text-[11px] font-bold text-[#F0F1F3] leading-tight drop-shadow-xs">
+            <span className="text-sm font-medium v3-ink leading-tight">
               {machineState === 'playing_song'
                 ? isSongPlaying
                   ? '暂停'
@@ -1235,7 +1236,7 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
                 ? '停止'
                 : '试听'}
             </span>
-            <span className="text-[9px] font-mono text-[#A8ACB4] font-semibold uppercase leading-none">
+            <span className="text-[9px] font-mono v3-ink2 uppercase leading-none">
               {machineState === 'playing_song' ? 'PLAY' : 'AUDITION'}
             </span>
           </button>
@@ -1265,43 +1266,35 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
             }}
             className={`h-28 sm:h-32 transition-colors cursor-pointer select-none flex flex-col items-center justify-center group ${
               isRecording
-                ? 'bg-[#E02636] text-white shadow-[inset_0_0_24px_rgba(0,0,0,0.5)]'
-                : 'metal-tile-bg hover:metal-tile-hover active:metal-tile-active'
+                ? 'v3-bay v3-bay--down v3-bay--l'
+                : 'v3-bay v3-bay--l'
             }`}
             title="按住录音，松开完成"
           >
             <div
-              className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full flex items-center justify-center mb-1 group-active:scale-95 transition-transform ${
-                isRecording
-                  ? 'bg-[#B01424] shadow-[inset_0_4px_8px_rgba(0,0,0,0.6)] border border-[#8C0E1B]'
-                  : 'concave-well border border-[#3A3D44]'
-              }`}
+              className={`w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] v3-rec-seat flex items-center justify-center mb-1.5 ${isRecording ? 'translate-y-[2px]' : ''}`}
             >
               {/* Red Raised Tactile Record Dome in Center */}
               <div
-                className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition-all ${
-                  isRecording
-                    ? 'bg-white shadow-[0_0_16px_#FFFFFF] animate-pulse'
-                    : 'bg-gradient-to-b from-[#FF453A] to-[#D6202A] shadow-[0_4px_8px_rgba(214,32,42,0.6),inset_0_1px_1px_rgba(255,255,255,0.6)] border border-[#B01822]'
-                }`}
+                className={`w-12 h-12 sm:w-[54px] sm:h-[54px] v3-rec-key flex items-center justify-center ${isRecording ? 'v3-rec-key--on' : ''}`}
               >
                 {isRecording ? (
-                  <Square className="w-3.5 h-3.5 fill-[#FF2D55] text-[#FF2D55]" />
+                  <Square className="w-3.5 h-3.5 fill-[#1B1B1B] text-[#1B1B1B]" />
                 ) : (
-                  <div className="w-3 h-3 rounded-full bg-white/40 shadow-[inset_0_1px_1px_rgba(255,255,255,0.8)]" />
+                  <Mic className="w-5 h-5 text-[#1B1B1B]" />
                 )}
               </div>
             </div>
             <span
-              className={`text-[11px] font-extrabold leading-tight ${
-                isRecording ? 'text-white drop-shadow-md' : 'text-[#F0F1F3] drop-shadow-xs'
+              className={`text-sm font-semibold leading-tight ${
+                'v3-ink'
               }`}
             >
               {isRecording ? '录音中…' : '按住录音'}
             </span>
             <span
-              className={`text-[9px] font-mono font-bold leading-none ${
-                isRecording ? 'text-white/90' : 'text-[#FF453A] drop-shadow-[0_0_4px_rgba(255,69,58,0.4)]'
+              className={`text-[9px] font-mono leading-none ${
+                'v3-ink2'
               }`}
             >
               REC / HOLD
@@ -1309,21 +1302,21 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
           </button>
 
           {/* COLUMN 3: RIGHT STACKED BUTTONS (TOP: GENERATE / SYNTH, BOTTOM: RESET / RETAKE) */}
-          <div className="h-28 sm:h-32 flex flex-col gap-[1.5px] bg-[#15171A]">
+          <div className="h-28 sm:h-32 flex flex-col v3-bay--l relative">
             {/* Top Sub-Button: Generate / AI Synth */}
             <button
               id="btn-hardware-confirm-generate"
               onClick={handleConfirmGenerate}
               disabled={machineState === 'generating'}
-              className="flex-1 metal-tile-bg hover:metal-tile-hover active:metal-tile-active flex items-center justify-center gap-2 cursor-pointer transition-colors select-none disabled:opacity-60 group"
+              className="flex-1 v3-bay flex items-center justify-center gap-2 cursor-pointer select-none disabled:opacity-60 group"
               title="确认开始生成歌曲"
             >
-              <div className="w-8 h-8 rounded-full concave-well border border-[#3A3D44] flex items-center justify-center group-active:scale-95 transition-transform">
-                <Sparkles className="w-4 h-4 text-[#FFA028] drop-shadow-[0_0_3px_#FFA028]" />
+              <div className={`w-9 h-9 rounded-[10px] v3-key flex items-center justify-center group-active:translate-y-[2px] ${machineState === 'audition_ready' ? 'v3-amber' : ''}`}>
+                <Sparkles className={`w-4 h-4 ${machineState === 'audition_ready' ? 'text-white' : 'text-[#4F4D49]'}`} />
               </div>
               <div className="text-left">
-                <p className="text-[11px] font-bold text-[#F0F1F3] leading-tight drop-shadow-xs">生成</p>
-                <p className="text-[8px] font-mono text-[#00FF66] font-bold leading-none drop-shadow-[0_0_2px_#00FF66]">SYNTH</p>
+                <p className={`text-sm leading-tight v3-ink ${machineState === 'audition_ready' ? 'font-bold' : 'font-medium'}`}>生成</p>
+                <p className="text-[8px] font-mono v3-ink2 leading-none">SYNTH</p>
               </div>
             </button>
 
@@ -1331,15 +1324,15 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
             <button
               id="btn-hardware-reset"
               onClick={handleRetake}
-              className="flex-1 metal-tile-bg hover:metal-tile-hover active:metal-tile-active flex items-center justify-center gap-2 cursor-pointer transition-colors select-none text-[#A8ACB4] hover:text-[#FFFFFF] group"
+              className="flex-1 v3-bay v3-bay--t flex items-center justify-center gap-2 cursor-pointer select-none group"
               title="重置录音"
             >
-              <div className="w-8 h-8 rounded-full concave-well border border-[#3A3D44] flex items-center justify-center group-active:scale-95 transition-transform">
-                <RotateCcw className="w-4 h-4 text-[#C2C6CC]" />
+              <div className="w-9 h-9 rounded-[10px] v3-key flex items-center justify-center group-active:translate-y-[2px]">
+                <RotateCcw className="w-4 h-4 text-[#4F4D49]" />
               </div>
               <div className="text-left">
-                <p className="text-[11px] font-bold text-[#F0F1F3] leading-tight drop-shadow-xs">重录</p>
-                <p className="text-[8px] font-mono text-[#A8ACB4] leading-none">RESET</p>
+                <p className="text-sm font-medium v3-ink leading-tight">重录</p>
+                <p className="text-[8px] font-mono v3-ink2 leading-none">RESET</p>
               </div>
             </button>
           </div>

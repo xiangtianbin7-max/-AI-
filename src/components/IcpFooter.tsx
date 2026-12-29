@@ -12,17 +12,18 @@ const DEFAULT_ICP_NO = '苏ICP备2026073986号-3';
 const ICP_NO = String(import.meta.env.VITE_ICP_NO || DEFAULT_ICP_NO).trim();
 const BEIAN_URL = 'https://beian.miit.gov.cn';
 
-export const IcpFooter: FC = () => {
+/** light：网页版浅色底上用深色字 */
+export const IcpFooter: FC<{ light?: boolean }> = ({ light = false }) => {
   if (!ICP_NO) return null;
   return (
-    <footer className="w-full py-4 text-center text-[11px] text-[#8C939E] leading-relaxed">
-      <a href="/about/" className="hover:text-[#C3C9D1] transition-colors">关于哼两句成歌</a>
+    <footer className={`w-full py-4 text-center text-[11px] leading-relaxed ${light ? 'text-[#4F4D49] bg-[#C7C5C0]' : 'text-[#8C939E]'}`}>
+      <a href="/about/" className={light ? 'hover:text-[#1B1B1B] transition-colors' : 'hover:text-[#C3C9D1] transition-colors'}>关于哼两句成歌</a>
       <span className="mx-2">·</span>
       <a
         href={BEIAN_URL}
         target="_blank"
         rel="noreferrer noopener"
-        className="hover:text-[#C3C9D1] transition-colors"
+        className={light ? 'hover:text-[#1B1B1B] transition-colors' : 'hover:text-[#C3C9D1] transition-colors'}
       >
         {ICP_NO}
       </a>

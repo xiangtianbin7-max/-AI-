@@ -150,6 +150,9 @@ jobs:
       - name: Repair orphan works script
         run: node tools/test-repair-orphan-works.mjs
 
+      - name: Web library ZIP download
+        run: node tools/test-zip-writer.mjs
+
       - name: Production configuration gate
         run: node tools/test-production-config.mjs
 
