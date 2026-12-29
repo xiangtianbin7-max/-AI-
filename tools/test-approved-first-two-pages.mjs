@@ -52,7 +52,7 @@ function harness(page, api = {}) {
       return { onStart() {}, onStop() {}, onError() {}, start() {}, stop() {} };
     },
   };
-  const fakeApi = { getAccount: async () => ({ ok: false }), listWorks: async () => ({ ok: true, data: [] }), ...api };
+  const fakeApi = { getAccount: async () => ({ ok: false }), listWorks: async () => ({ ok: true, data: [] }), getNotifyConfig: async () => ({ ok: false }), ...api };
   const moduleCache = new Map();
   function loadCommonJs(file) {
     if (moduleCache.has(file)) return moduleCache.get(file).exports;
@@ -128,7 +128,8 @@ await check('idle carousel cleans up and leaves recording/error/knob guidance in
   hintTimer.fn();
   assert.equal(h.page.data.subline, hint);
   h.page.onHide();
-  assert.equal(h.timers.size, 0);
+  // 页面自己的定时轮换都要停；埋点模块的一次性批量上报计时器不算
+  assert.equal([...h.timers.values()].filter(t => t.interval).length, 0);
 });
 
 await check('intermittent poll failures do not become a false generation failure', async () => {
@@ -177,7 +178,8 @@ await check('a late response after page hide never redirects or clears recovery'
   await nextTurn();
   assert.equal(h.navigation.length, 0);
   assert.equal(pending.get().jobId, 'background');
-  assert.equal(h.timers.size, 0);
+  // 页面自己的定时轮换都要停；埋点模块的一次性批量上报计时器不算
+  assert.equal([...h.timers.values()].filter(t => t.interval).length, 0);
 });
 
 await check('completion opens the unchanged 0.1.9 result route and clears only this pending task', async () => {
@@ -188,7 +190,8 @@ await check('completion opens the unchanged 0.1.9 result route and clears only t
   assert.equal(h.navigation[0], '/pages/detail/detail?jobId=completed');
   assert.equal(h.page.data.done, true);
   assert.equal(pending.get(), null);
-  assert.equal(h.timers.size, 0);
+  // 页面自己的定时轮换都要停；埋点模块的一次性批量上报计时器不算
+  assert.equal([...h.timers.values()].filter(t => t.interval).length, 0);
 });
 
 await check('long waits can keep checking the same task after the active polling budget', async () => {

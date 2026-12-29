@@ -25,6 +25,7 @@ import { readFileSync, existsSync, mkdirSync, writeFileSync, renameSync, readdir
 import { createSign, createVerify, createDecipheriv, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { creditPaid } from './account/ledger.js';
+import { PACKS } from './config/packs.js';
 
 const CFG = {
   mchid: process.env.WXPAY_MCHID || '',
@@ -42,9 +43,9 @@ const CFG = {
 
 const API_BASE = 'https://api.mch.weixin.qq.com';
 
-/** 套餐白名单（与前端 src/services/store.ts 的 ORDER_PACKAGES 一致 —— 后端唯一事实来源） */
-export const PACK_CREDITS = { credits_7_tier1: 7, credits_31_tier2: 31 };
-export const PACK_AMOUNT_FEN = { credits_7_tier1: 1290, credits_31_tier2: 3990 };
+/** 套餐白名单：来自 server/config/packs.js（后端唯一事实来源） */
+export const PACK_CREDITS = Object.fromEntries(Object.entries(PACKS).map(([k, v]) => [k, v.credits]));
+export const PACK_AMOUNT_FEN = Object.fromEntries(Object.entries(PACKS).map(([k, v]) => [k, v.amountFen]));
 
 /** 是否已配置好密钥（未配置时 /api/wxpay/* 优雅降级，不假装可用） */
 export function isConfigured() {

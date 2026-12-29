@@ -96,19 +96,17 @@ export interface MoodPreset {
   name: string;
   enName: string;
   desc: string;
-  /** 映射到 SUNO 五维提示词第 5 维「结构 + 情绪」 */
-  sunoMood?: string;
 }
 
 export const MOOD_PRESETS: MoodPreset[] = [
-  { id: 'healing', name: '治愈温暖', enName: 'HEALING', desc: '舒缓抚平焦躁，如春风拂面' , sunoMood: 'calm and gentle throughout, warm and comforting'},
-  { id: 'passionate', name: '激昂澎湃', enName: 'PASSION', desc: '充满力量与冲劲，高潮爆发' , sunoMood: 'slow build-up into an intense soaring climax'},
-  { id: 'romantic', name: '浪漫唯美', enName: 'ROMANTIC', desc: '轻甜细腻，诉说温柔心事' , sunoMood: 'soft intimate verse into a warm romantic chorus'},
-  { id: 'nostalgic', name: '复古怀旧', enName: 'NOSTALGIA', desc: '岁月留痕，带有一丝胶片质感' , sunoMood: 'verse / chorus / bridge / outro, nostalgic retro feel'},
-  { id: 'joyful', name: '欢快雀跃', enName: 'JOYFUL', desc: '脚步轻快，随时随地想跳舞' , sunoMood: 'upbeat and joyful throughout, bouncy'},
-  { id: 'sad', name: '伤感心碎', enName: 'SAD', desc: '小调与留白，越听越想哭', sunoMood: 'melancholic, heartbreak, minor key' },
-  { id: 'epic', name: '史诗恢弘', enName: 'EPIC', desc: '大鼓与合唱，像电影高潮', sunoMood: 'epic, cinematic, soaring' },
-  { id: 'dark', name: '暗黑酷感', enName: 'DARK', desc: '低频压迫，冷到发酷', sunoMood: 'dark, moody, heavy low end' },
+  { id: 'healing', name: '治愈温暖', enName: 'HEALING', desc: '舒缓抚平焦躁，如春风拂面' },
+  { id: 'passionate', name: '激昂澎湃', enName: 'PASSION', desc: '充满力量与冲劲，高潮爆发' },
+  { id: 'romantic', name: '浪漫唯美', enName: 'ROMANTIC', desc: '轻甜细腻，诉说温柔心事' },
+  { id: 'nostalgic', name: '复古怀旧', enName: 'NOSTALGIA', desc: '岁月留痕，带有一丝胶片质感' },
+  { id: 'joyful', name: '欢快雀跃', enName: 'JOYFUL', desc: '脚步轻快，随时随地想跳舞' },
+  { id: 'sad', name: '伤感心碎', enName: 'SAD', desc: '小调与留白，越听越想哭' },
+  { id: 'epic', name: '史诗恢弘', enName: 'EPIC', desc: '大鼓与合唱，像电影高潮' },
+  { id: 'dark', name: '暗黑酷感', enName: 'DARK', desc: '低频压迫，冷到发酷' },
 ];
 
 export interface TrackPreset {
@@ -116,19 +114,17 @@ export interface TrackPreset {
   name: string;
   enName: string;
   desc: string;
-  /** 映射到 SUNO 五维提示词第 4 维「配器」 */
-  sunoInstrument?: string;
 }
 
 export const TRACK_PRESETS: TrackPreset[] = [
-  { id: 'band', name: '丰满全乐队', enName: 'FULL BAND', desc: '主唱+和声+贝斯鼓组全套编曲' , sunoInstrument: 'full band: drums, bass, guitars'},
-  { id: 'guitar', name: '原声木吉他', enName: 'ACOUSTIC', desc: '不插电纯粹木吉他扫弦伴奏' , sunoInstrument: 'acoustic guitar'},
-  { id: 'piano', name: '深情钢琴伴奏', enName: 'PIANO SOLO', desc: '黑白键流淌的唯美古典质感' , sunoInstrument: 'piano'},
-  { id: 'orchestral', name: '管弦交响', enName: 'ORCHESTRA', desc: '弦乐、铜管与合唱铺满', sunoInstrument: 'orchestral strings, brass and choir' },
-  { id: 'electronic', name: '电子合成器', enName: 'SYNTH', desc: '合成器、808 低音与鼓机', sunoInstrument: 'synthesizers, 808 bass, drum machine' },
-  { id: 'chinese', name: '东方民乐', enName: 'CHINESE', desc: '古筝、笛子、琵琶', sunoInstrument: 'guzheng, dizi, pipa' },
-  { id: 'toy', name: '童趣小乐器', enName: 'TOY', desc: '尤克里里、钟琴、玩具钢琴', sunoInstrument: 'ukulele, glockenspiel, toy piano' },
-  { id: 'instrumental', name: '纯伴奏器乐', enName: 'INSTRUMENT', desc: '无AI人声，纯粹乐器演奏版' , sunoInstrument: 'pure instrumental arrangement'},
+  { id: 'band', name: '丰满全乐队', enName: 'FULL BAND', desc: '主唱+和声+贝斯鼓组全套编曲' },
+  { id: 'guitar', name: '原声木吉他', enName: 'GUITAR', desc: '不插电纯粹木吉他扫弦伴奏' },
+  { id: 'piano', name: '深情钢琴', enName: 'PIANO', desc: '黑白键流淌的唯美古典质感' },
+  { id: 'orchestral', name: '管弦交响', enName: 'ORCHESTRA', desc: '弦乐、铜管与合唱铺满' },
+  { id: 'electronic', name: '电子合成器', enName: 'SYNTH', desc: '合成器、808 低音与鼓机' },
+  { id: 'chinese', name: '东方民乐', enName: 'CHINESE', desc: '古筝、笛子、琵琶' },
+  { id: 'toy', name: '童趣小乐器', enName: 'TOY', desc: '尤克里里、钟琴、玩具钢琴' },
+  { id: 'instrumental', name: '纯伴奏器乐', enName: 'INSTRUMENT', desc: '无AI人声，纯粹乐器演奏版' },
 ];
 
 export const IDLE_DIALOGUES = [

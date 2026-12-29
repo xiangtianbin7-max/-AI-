@@ -42,7 +42,8 @@ function pageHarness(name) {
   const util = { createInnerAudioContext(h) { Object.assign(events, h); return audio; }, play(a) { a.playCalls++; } };
   const modules = { 'api.js': api, 'format.js': { mmss: s => String(s), fromNow: () => '' }, 'audio.js': util,
     'workContext.js': contextUtil, 'shareCover.js': cover, 'coverArt.js': coverArtModule.exports,
-    'mvPhotos.js': { get: () => [], set() {}, MAX: 9 } };
+    'mvPhotos.js': { get: () => [], set() {}, MAX: 9 },
+    'track.js': new Proxy({}, { get: () => () => {} }), 'shareRef.js': { remember() {}, current: () => '', consume: () => '', isReply: () => false, parseScene: () => '' } };
   const wx = { showToast() {}, showModal() {}, navigateTo() {}, switchTab() {} };
   vm.runInNewContext(fs.readFileSync(path.join(root, `miniprogram/pages/${name}/${name}.js`), 'utf8'), {
     Page: p => { definition = p; }, require: n => modules[n.split('/').pop()], wx, console, setTimeout,
