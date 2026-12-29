@@ -42,25 +42,25 @@ const MUSIC_STYLES = [
 ];
 
 const MOOD_PRESETS = [
-  { id: 'healing', name: '治愈温暖', enName: 'HEALING', sunoMood: 'warm, healing, intimate, emotionally gentle' },
-  { id: 'passionate', name: '激昂澎湃', enName: 'PASSION', sunoMood: 'passionate, energetic, building to a strong climax' },
-  { id: 'romantic', name: '浪漫唯美', enName: 'ROMANTIC', sunoMood: 'romantic, cinematic, tender and lyrical' },
-  { id: 'nostalgic', name: '复古怀旧', enName: 'NOSTALGIC', sunoMood: 'nostalgic, warm vintage feeling, memorable chorus' },
-  { id: 'joyful', name: '欢快雀跃', enName: 'JOYFUL', sunoMood: 'joyful, playful, bright and catchy' },
-  { id: 'sad', name: '伤感心碎', enName: 'SAD', sunoMood: 'melancholic, heartbreak, minor key' },
-  { id: 'epic', name: '史诗恢弘', enName: 'EPIC', sunoMood: 'epic, cinematic, soaring' },
-  { id: 'dark', name: '暗黑酷感', enName: 'DARK', sunoMood: 'dark, moody, heavy low end' },
+  { id: 'healing', name: '治愈温暖', enName: 'HEALING' },
+  { id: 'passionate', name: '激昂澎湃', enName: 'PASSION' },
+  { id: 'romantic', name: '浪漫唯美', enName: 'ROMANTIC' },
+  { id: 'nostalgic', name: '复古怀旧', enName: 'NOSTALGIA' },
+  { id: 'joyful', name: '欢快雀跃', enName: 'JOYFUL' },
+  { id: 'sad', name: '伤感心碎', enName: 'SAD' },
+  { id: 'epic', name: '史诗恢弘', enName: 'EPIC' },
+  { id: 'dark', name: '暗黑酷感', enName: 'DARK' },
 ];
 
 const TRACK_PRESETS = [
-  { id: 'band', name: '丰满全乐队', enName: 'FULL BAND', instruments: ['drums', 'bass', 'guitar', 'keys'], instrumental: false },
-  { id: 'guitar', name: '原声木吉他', enName: 'GUITAR', instruments: ['acoustic guitar'], instrumental: false },
-  { id: 'piano', name: '深情钢琴', enName: 'PIANO', instruments: ['piano', 'soft strings'], instrumental: false },
-  { id: 'orchestral', name: '管弦交响', enName: 'ORCHESTRA', instruments: ['orchestral strings', 'brass', 'choir'], instrumental: false },
-  { id: 'electronic', name: '电子合成器', enName: 'SYNTH', instruments: ['synthesizers', '808 bass', 'drum machine'], instrumental: false },
-  { id: 'chinese', name: '东方民乐', enName: 'CHINESE', instruments: ['guzheng', 'dizi', 'pipa'], instrumental: false },
-  { id: 'toy', name: '童趣小乐器', enName: 'TOY', instruments: ['ukulele', 'glockenspiel', 'toy piano'], instrumental: false },
-  { id: 'instrumental', name: '纯伴奏器乐', enName: 'INSTRUMENTAL', instruments: ['cinematic instruments'], instrumental: true },
+  { id: 'band', name: '丰满全乐队', enName: 'FULL BAND', instrumental: false },
+  { id: 'guitar', name: '原声木吉他', enName: 'GUITAR', instrumental: false },
+  { id: 'piano', name: '深情钢琴', enName: 'PIANO', instrumental: false },
+  { id: 'orchestral', name: '管弦交响', enName: 'ORCHESTRA', instrumental: false },
+  { id: 'electronic', name: '电子合成器', enName: 'SYNTH', instrumental: false },
+  { id: 'chinese', name: '东方民乐', enName: 'CHINESE', instrumental: false },
+  { id: 'toy', name: '童趣小乐器', enName: 'TOY', instrumental: false },
+  { id: 'instrumental', name: '纯伴奏器乐', enName: 'INSTRUMENT', instrumental: true },
 ];
 
 function angle(index, total) {
@@ -817,12 +817,10 @@ Page({
       analysisTicket: autoKnobs ? '' : this.data.analysisTicket,
       knobs: {
         style: style.sunoTag || style.id,
-        // 旋钮刻度 id：服务端按 id 选配方；上面的文字留给旧服务端
+        // 旋钮刻度 id：服务端按 id 选配方，出歌用的英文提示词也在服务端
         styleId: style.id,
         moodId: mood.id,
         trackId: track.id,
-        structureMood: mood.sunoMood,
-        instruments: track.instruments,
         makeInstrumental: !!track.instrumental,
         chosen: Object.keys(this._chosen || {}),
         // 没等到本地分析：没亲手拧过的旋钮交给服务端按这次分析补齐

@@ -60,6 +60,16 @@ export function sanitizeKnobs(raw) {
   if (FAMILY_IDS.includes(raw.styleId)) out.styleId = raw.styleId;
   if (Object.hasOwn(MOODS, String(raw.moodId || ''))) out.moodId = raw.moodId;
   if (Object.hasOwn(TRACKS, String(raw.trackId || ''))) out.trackId = raw.trackId;
+  // 带了刻度 id，就用后端那份英文提示词（两端不必各维护一套）。
+  // 例外：网页高级选项（pro）里用户亲手选的情绪 / 乐器文字保留，只在没选时补上。
+  const ownText = raw.pro === true;
+  if (out.moodId && (!ownText || !out.structureMood)) {
+    out.structureMood = [MOODS[out.moodId].tags, MOODS[out.moodId].arc].filter(Boolean).join(', ');
+  }
+  if (out.trackId && (!ownText || !(out.instruments || out.instrument))) {
+    out.instruments = TRACKS[out.trackId].tags;
+    delete out.instrument;
+  }
   const dur = num(raw.durationSec, 60, 300);
   if (dur !== undefined) out.durationSec = Math.round(dur);
   if (raw.vocalGender === 'm' || raw.vocalGender === 'f') out.vocalGender = raw.vocalGender;

@@ -16,10 +16,12 @@
 
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { wechatAccessToken } from './safety/moderation.js';
+import { PACKS } from './config/packs.js';
 
+// 价格和次数来自 server/config/packs.js；这里只补每个套餐在微信后台对应的道具 id 环境变量
 export const VIRTUAL_PACKS = Object.freeze({
-  credits_7_tier1: Object.freeze({ credits: 7, amountFen: 1290, productEnv: 'WX_VIRTUAL_PAY_PRODUCT_7' }),
-  credits_31_tier2: Object.freeze({ credits: 31, amountFen: 3990, productEnv: 'WX_VIRTUAL_PAY_PRODUCT_31' }),
+  credits_7_tier1: Object.freeze({ ...PACKS.credits_7_tier1, productEnv: 'WX_VIRTUAL_PAY_PRODUCT_7' }),
+  credits_31_tier2: Object.freeze({ ...PACKS.credits_31_tier2, productEnv: 'WX_VIRTUAL_PAY_PRODUCT_31' }),
 });
 
 function cfg() {

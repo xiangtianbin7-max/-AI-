@@ -515,8 +515,6 @@ export const WorkstationHardware: React.FC<WorkstationProps> = ({
       moodId: selectedMood.id,
       trackId: selectedTrack.id,
       chosen: [...chosenKnobsRef.current],
-      instruments: selectedTrack.sunoInstrument,
-      structureMood: selectedMood.sunoMood,
       makeInstrumental: selectedTrack.id === 'instrumental',
     });
     if (!result.success) {
