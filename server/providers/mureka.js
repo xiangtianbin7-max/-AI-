@@ -22,6 +22,7 @@
 //   docs/上线决策备忘-AI音乐生成与技术备案路径.md
 
 /** 与 suno.js 保持同一套 joinUrl 语义，避免两处 base 拼接行为不一致 */
+import { timeoutSignal } from '../utils/upstream.js';
 function joinUrl(base, path) {
   const b = String(base || '').trim().replace(/\/+$/, '');
   let p = String(path || '').trim();
@@ -120,7 +121,7 @@ export async function submitSong({
     body.prompt = `${body.prompt}, instrumental only, no vocals`;
   }
 
-  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: timeoutSignal('SUNO_SUBMIT_TIMEOUT_MS', 60_000) });
   const rawText = await res.text();
   if (!res.ok) {
     throw new Error(`Mureka 提交失败 ${res.status} @${url}: ${rawText.slice(0, 400)}`);
@@ -137,7 +138,7 @@ export async function submitSong({
   const taskIds = [String(id)];
   for (let i = 1; i < fanout; i++) {
     try {
-      const r2 = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+      const r2 = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal: timeoutSignal('SUNO_SUBMIT_TIMEOUT_MS', 60_000) });
       const t2 = await r2.text();
       const d2 = safeJson(t2);
       const id2 = d2?.id ?? d2?.data?.id ?? d2?.task_id;
@@ -156,7 +157,7 @@ export async function querySong(taskId) {
   const tpl = process.env.MUREKA_QUERY_PATH || '/v1/song/query/{id}';
   const url = joinUrl(base, tpl.replace('{id}', encodeURIComponent(taskId)));
 
-  const res = await fetch(url, { method: 'GET', headers });
+  const res = await fetch(url, { method: 'GET', headers, signal: timeoutSignal('SUNO_QUERY_TIMEOUT_MS', 20_000) });
   const rawText = await res.text();
   if (!res.ok) throw new Error(`Mureka 查询失败 ${res.status} @${url}: ${rawText.slice(0, 400)}`);
 

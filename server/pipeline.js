@@ -76,6 +76,7 @@ import {
 } from './store/costStore.js';
 // S1 · 结构化日志（替代散落的 console.error / console.warn）
 import { error as logError, warn as logWarn } from './utils/logger.js';
+import { publicJobError } from './utils/upstream.js';
 // 经营分析：生成成功 / 失败只在这里（状态真正变化时）记一次
 import { recordServerEvent } from './store/analyticsStore.js';
 import { notifySongReady } from './notify/songReady.js';
@@ -1105,8 +1106,10 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
     // S3：上游已经接单，原始音频入参再也不会用到 —— 几 MB 的 base64 立刻删掉。
     void removeJobPayload(job.jobId).catch(() => {});
   } catch (e) {
+    // 原文（可能含中转站地址和上游返回）只进日志；用户看到的是一句能看懂的话
+    logError('pipeline_failed', { jobId: job.jobId, message: String(e?.message || e) });
     job.status = 'failed';
-    job.error = String(e?.message || e);
+    job.error = publicJobError(e);
     job.stage = 'failed';
     job.updatedAt = Date.now();
     persist(job);
@@ -1284,7 +1287,9 @@ export function applySideOutcome(job, now = Date.now()) {
     if (pending.length) job.sidePendingAtRelease = pending.map((s) => s.index);
   } else if (job.status !== 'success' && songs.length && songs.every((s) => s.status === 'failed')) {
     job.status = 'failed';
-    job.error = songs.map((s) => s.error).filter(Boolean).join(' | ') || '生成失败';
+    const rawSongErrors = songs.map((s) => s.error).filter(Boolean).join(' | ');
+    if (rawSongErrors) logError('songs_failed', { jobId: job.jobId, message: rawSongErrors });
+    job.error = publicJobError(rawSongErrors);
     job.stage = 'failed';
   }
   return statusBefore;
@@ -1337,7 +1342,10 @@ async function doAdvanceUpstream(jobId) {
         if (q.coverUrl) s.coverUrl = q.coverUrl;
         if (q.duration) s.duration = q.duration;
         if (q.customId) s.customId = q.customId;
-        if (q.failedReason) s.error = q.failedReason;
+        if (q.failedReason) {
+          logWarn('song_failed_upstream', { jobId: job.jobId, index: s.index, message: String(q.failedReason) });
+          s.error = '这一首没有生成出来';
+        }
 
         if (q.status === 'success' && q.audioUrl) {
           s.remoteUrl = q.audioUrl;
@@ -1441,7 +1449,8 @@ async function doAdvanceUpstream(jobId) {
           }
         }
       } catch (e) {
-        s.error = String(e?.message || e);
+        logWarn('song_poll_failed', { jobId: job.jobId, index: s.index, message: String(e?.message || e) });
+        s.error = '查询出歌进度失败';
       }
     })
   );

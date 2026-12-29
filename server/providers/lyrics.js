@@ -8,6 +8,7 @@
 //     中快流行/摇滚 100–120 BPM 居中（150–250）。
 //   具体预算由 server/utils/lengthModel.js 按 (BPM, 目标时长) 算出，这里只负责写进提示词。
 
+import { envMs } from '../utils/upstream.js';
 import { buildLyricBrief, measureLyrics, mmss } from '../utils/lengthModel.js';
 
 const ROLE = `你是中文流行歌曲作词人。用户会给你一些零碎的词句种子（可能来自哼唱/方言/英文），以及这首歌的风格与情绪方向。
@@ -108,7 +109,9 @@ export async function expandLyrics({ analysis, style, mood, direction = '', dura
     { role: 'system', content: system },
     { role: 'user', content: userPrompt },
   ];
-  const ask = (msgs, thinking, timeoutMs = 0) => callLyricsModel({ base, key, model, messages: msgs, thinking, timeoutMs });
+  // 每次调用都限时：快写 / 快改默认 20 秒（正常 1–4 秒），卡住就当这一版失败，不拖住整单。
+  const fastTimeout = envMs('LYRICS_FAST_TIMEOUT_MS', 20_000);
+  const ask = (msgs, thinking, timeoutMs = fastTimeout) => callLyricsModel({ base, key, model, messages: msgs, thinking, timeoutMs });
 
   // 快写为主（2026-12-29 实测，同一套真实提示词）：
   //   · 关掉思考每版 1–4 秒，约 9 成一次合格；不合格的多是末尾多一段，或字数差一点；
@@ -119,7 +122,7 @@ export async function expandLyrics({ analysis, style, mood, direction = '', dura
   //     3. 仍不合格但差得不多（字数在预算 70%–115%、段落都在）→ 直接用，歌只是短 / 长十几秒；
   //     4. 差得太远才用思考模式重写，最多等 LYRICS_THINK_TIMEOUT_MS（默认 12 秒），超时用最接近的一版。
   //   DEEPSEEK_THINKING=1 直接走思考模式（不限时，等同旧行为）。
-  if (String(process.env.DEEPSEEK_THINKING || '0') === '1') return ask(messages, true);
+  if (String(process.env.DEEPSEEK_THINKING || '0') === '1') return ask(messages, true, envMs('LYRICS_THINK_ONLY_TIMEOUT_MS', 90_000));
 
   const drafts = [];
   let lastErr = null;

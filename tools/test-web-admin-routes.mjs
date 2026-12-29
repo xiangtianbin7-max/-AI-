@@ -49,10 +49,18 @@ try {
   // 扫码支付：商户没配置时如实 503，不假装能收钱
   assert.equal((await request('/api/v1/wxpay/nativeorder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"sku":"credits_7_tier1"}' })).status, 503);
   assert.equal((await request('/api/v1/miniprogram/code')).status, 503);
+  // Suno 中转站余额只给后台看
+  assert.equal((await request('/api/v1/points')).status, 401);
   console.log('PASS web/admin API: authenticated admin, blocked query tokens and internal credit, no anonymous web accounts, paid analysis needs login, QR pay honest when unconfigured, safe code failure');
 } finally {
+  // 优雅停机：收到 SIGTERM 要自己退出，而且要早于 pm2 的 8 秒强杀
   const stopped = once(child, 'exit');
+  const t0 = Date.now();
   child.kill('SIGTERM');
   if (child.exitCode === null) await stopped;
+  if (process.platform !== 'win32') {
+    assert.equal(child.signalCode, null, `进程被信号杀掉而不是自己退出：${logs.slice(-400)}`);
+    assert.ok(Date.now() - t0 < 6000, `停机用了 ${Date.now() - t0} 毫秒`);
+  }
   await rm(dir, { recursive: true, force: true });
 }
