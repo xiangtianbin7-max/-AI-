@@ -178,6 +178,7 @@ import { analyzeAudio } from './server/providers/audio.js';
 // S1 · 结构化日志（替代散落的 console.error / console.warn）
 import { error as logError, warn as logWarn, info as logInfo } from './server/utils/logger.js';
 import { retentionDays } from './server/utils/retention.js';
+import { signedMediaUrl, mayRedirectToCdn } from './server/utils/mediaCdn.js';
 import { PACKS } from './server/config/packs.js';
 import { registerAdminRoutes } from './server/routes/admin.js';
 // 后台 API 注册表：可增删改查、可一键启停接口
@@ -1927,6 +1928,13 @@ app.get('/api/v1/download/:jobId/:index', async (req, res) => {
 
     const derived = await ensureFormat(srcPublic, format);
     if (!derived.ok) return res.status(500).json({ error: derived.error });
+
+    // 歌曲文件走 CDN：鉴权已过，跳到带时效签名的 media.hum2.cn 地址（没开 CDN 时返回空串，照旧直接发）
+    const cdnUrl = mayRedirectToCdn(req) ? signedMediaUrl(derived.publicPath) : '';
+    if (cdnUrl) {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.redirect(302, cdnUrl);
+    }
 
     const label = variant === 'short' ? '短歌版' : '完整版';
     const utf8Name = `${safeTitle}-${label}.${format}`;
