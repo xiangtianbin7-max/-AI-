@@ -90,6 +90,9 @@ jobs:
       - name: A/B sides both delivered
         run: node tools/test-ab-sides.mjs
 
+      - name: Scene-based song styles
+        run: node tools/test-scene-profiles.mjs
+
       - name: Mini program instant generate and submission recovery
         run: node tools/test-miniprogram-submission-recovery.cjs
 

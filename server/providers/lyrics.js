@@ -45,7 +45,7 @@ const HUM_HOOK = `【哼唱记忆点】
  * @param {object} p
  * @param {string[]} [p.avoidTerms] 内容安全命中词 —— 重试时明确告诉模型「这些表述不可出现、也不可换说法暗示」
  */
-export async function expandLyrics({ analysis, style, mood, durationSec = 180, bpm = null, avoidTerms = [] }) {
+export async function expandLyrics({ analysis, style, mood, direction = '', durationSec = 180, bpm = null, avoidTerms = [] }) {
   const base = process.env.DEEPSEEK_BASE_URL;
   const key = process.env.DEEPSEEK_API_KEY;
   const model = process.env.DEEPSEEK_MODEL || 'deepseek-v4.1-flash';
@@ -61,6 +61,7 @@ export async function expandLyrics({ analysis, style, mood, durationSec = 180, b
     `韵律氛围：${analysis?.rhythmDesc || '无'}`,
     `风格：${style || '流行'}`,
     `情绪：${mood || '随风格而定'}`,
+    direction ? `歌曲方向：${direction}` : '',
     // 内容安全重试：把上一版命中的词明确排除，且**不允许换说法暗示**
     avoidTerms.length
       ? `【安全合规 · 硬约束】上一版歌词命中了违规表述，下列词及相关含义一律不得出现（也不要换用近义、谐音、拼音或拆分写法暗示）：${avoidTerms.join('、')}`

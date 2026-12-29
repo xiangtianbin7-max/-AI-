@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { analyzeAudio, guessGender } from './providers/audio.js';
 import { composeMinimalTags, vocalTagFromAnalysis } from './generation/styleTags.js';
 import { varyStyle, tempoTag, applyAnalysisDefaults } from './generation/styleVariety.js';
+import { chooseLook, applyLook } from './generation/sceneProfiles.js';
 import { expandLyrics, splitLyricsTitle } from './providers/lyrics.js';
 // 出歌模型不再直连某个厂商：统一走 provider 注册层，由 SONG_PROVIDER 决定用 SUNO 还是 Mureka。
 // 轮询必须回到**提交时用的那个厂商**，所以 submitSong 返回的 provider 会记在 job 上。
@@ -90,6 +91,16 @@ export {
 };
 
 const jobs = new Map(); // jobId -> job
+
+/** 这位用户最近 3 次用过的声音方案（新的在前），用来避免连着出同一种味道 */
+export function recentLooksFor(owner, exceptJobId = '') {
+  if (!owner) return [];
+  return [...jobs.values()]
+    .filter((j) => j.jobId !== exceptJobId && (j.userId === owner || j.deviceId === owner) && j.styleVariety?.look)
+    .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+    .slice(0, 3)
+    .map((j) => j.styleVariety.look);
+}
 
 /** 终态：这些状态不会再被任何循环推进（结算过额度就不再动） */
 const TERMINAL_STATUSES = ['success', 'failed', 'rejected'];
@@ -878,8 +889,21 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
     //    先补旋钮（小程序录完立刻生成时由这次分析补齐），再在同一大类里换个具体子风格（10 首别一个味道），
     //    子风格自带相配的速度；用户亲手选的风格 / 网页端选的节奏一律尊重。
     knobs = applyAnalysisDefaults(knobs, analysis);
-    const variety = varyStyle({ style: knobs.style, chosen: knobs.chosen, rhythm: knobs.rhythm });
-    if (variety.style) knobs = { ...knobs, style: variety.style };
+    // 用户没选风格：按录到的是什么声音（吼叫 / 朗诵 / 海浪 / 宝宝…）定一整套声音方案，并避开这位用户最近用过的
+    const look = chooseLook({ analysis, knobs, recent: recentLooksFor(job.userId || job.deviceId, job.jobId) });
+    let variety;
+    if (look) {
+      knobs = applyLook(knobs, look);
+      if (look.vocal && !String(look.vocal).match(/kids|choir|group/)) {
+        const g = { m: 'male', f: 'female' }[knobs.vocalGender || guessGender(analysis)];
+        if (g && knobs.vocal === look.vocal && !/male|female/.test(look.vocal)) knobs.vocal = look.vocal.replace(/ vocal$/, ` ${g} vocal`);
+      }
+      variety = { style: look.tag, rhythm: knobs.rhythm, varied: true, family: look.scene, look: look.id, label: look.label, energy: look.band };
+      job.styleName = look.label;
+    } else {
+      variety = varyStyle({ style: knobs.style, chosen: knobs.chosen, rhythm: knobs.rhythm });
+      if (variety.style) knobs = { ...knobs, style: variety.style };
+    }
     job.styleVariety = variety;
     const rhythm = variety.rhythm || resolveRhythm(knobs.rhythm);
     const tempo = resolveTempo({ bpm: parseBpm(rhythm), style: knobs.style });
@@ -899,6 +923,7 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
       analysis,
       style: knobs.style || '',
       mood: knobs.structureMood || '',
+      direction: knobs.lyricDirection || '',
       durationSec: targetSec,
       bpm: tempo.bpm,
     });
@@ -926,6 +951,7 @@ async function executePipeline(job, { audioBase64, mimeType, knobs = {}, preAnal
           analysis,
           style: knobs.style || '',
           mood: knobs.structureMood || '',
+          direction: knobs.lyricDirection || '',
           durationSec: targetSec,
           bpm: tempo.bpm,
           avoidTerms,
