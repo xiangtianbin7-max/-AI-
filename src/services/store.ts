@@ -167,6 +167,11 @@ function sleep(ms: number) {
   return new Promise<void>((r) => setTimeout(r, ms));
 }
 
+/** 只把真正生成过的歌推上服务端：演示样例、没有任务号的本地作品不推（否则会混进小程序作品库，点开是空的） */
+function isSyncableWork(w: SongWork): boolean {
+  return !w.isSimulated && !String(w.id || '').startsWith('work-demo-') && Boolean(w.jobId);
+}
+
 class AppStore {
   private user: User;
   private creditAccount: CreditAccount;
@@ -316,7 +321,7 @@ class AppStore {
       const remote = await fetchWorks();
       if (!Array.isArray(remote) || remote.length === 0) {
         // 服务端没有（新用户 / 首次接入）→ 把本地历史搬上去
-        const mine = this.works.filter((w) => !w.isSimulated);
+        const mine = this.works.filter(isSyncableWork);
         if (mine.length > 0) await saveWorks(mine.map((w) => this.toServerWork(w)));
         return;
       }
@@ -352,7 +357,7 @@ class AppStore {
       const localOnly = [...byId.values()];
       merged.push(...localOnly);
       if (localOnly.length > 0) {
-        void saveWorks(localOnly.filter((w) => !w.isSimulated).map((w) => this.toServerWork(w)));
+        void saveWorks(localOnly.filter(isSyncableWork).map((w) => this.toServerWork(w)));
       }
 
       merged.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
@@ -402,7 +407,7 @@ class AppStore {
 
   /** 新作品产出后推送到服务端（失败不影响本地使用） */
   private pushWorksToServer(works: SongWork[]) {
-    const payload = works.filter((w) => !w.isSimulated).map((w) => this.toServerWork(w));
+    const payload = works.filter(isSyncableWork).map((w) => this.toServerWork(w));
     if (payload.length === 0) return;
     void saveWorks(payload);
   }

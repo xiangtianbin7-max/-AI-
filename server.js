@@ -54,6 +54,7 @@ import {
   touchWork,
   upsertWork,
   upsertWorks,
+  hasWork,
 } from './server/store/workStore.js';
 import { loadJobs } from './server/store/jobStore.js';
 import { missingWorksFromJobs } from './server/store/jobWorkBackfill.js';
@@ -1825,7 +1826,7 @@ function noteShareView(req, job) {
 app.get('/api/v1/task/:id', async (req, res) => {
   try {
     const snapshot = peekJob(req.params.id);
-    if (!snapshot) return res.status(404).json({ error: 'job not found' });
+    if (!snapshot) return res.status(404).json({ error: '这首歌已过保存期或不存在', errorCode: 'JOB_NOT_FOUND' });
 
     const access = authorizeJobRead(req, snapshot);
     if (!access.ok) {
@@ -2124,17 +2125,32 @@ app.get('/api/v1/works', cheapGuard('works'), async (req, res) => {
   }
 });
 
+// 客户端推上来的作品只收「打得开」的：演示样例、没有任务号的、任务已不存在的新作品一律不收。
+// 否则网页端本地缓存里的旧歌 / 演示歌会混进小程序作品库，点进去就是 job not found。
+// 已有的作品照常更新（改名、标星等元数据）。
+function acceptableClientWork(owner, w) {
+  if (!w || typeof w !== 'object' || !w.id) return false;
+  if (String(w.id).startsWith('work-demo-')) return false;
+  if (hasWork(owner, w.id)) return true;
+  const jobId = String(w.jobId || '');
+  return Boolean(jobId && peekJob(jobId));
+}
+
 app.post('/api/v1/works', cheapGuard('works'), async (req, res) => {
   const owner = await workOwner(req, res);
   if (!owner) return;
   try {
     const { work, works } = req.body || {};
     if (Array.isArray(works)) {
-      const r = await upsertWorks(owner, works);
-      return res.json(r);
+      const ok = works.filter((w) => acceptableClientWork(owner, w));
+      const r = await upsertWorks(owner, ok);
+      return res.json({ ...r, skipped: works.length - ok.length });
     }
     if (!work || typeof work !== 'object') {
       return res.status(400).json({ error: '需要 work 对象或 works 数组' });
+    }
+    if (!acceptableClientWork(owner, work)) {
+      return res.status(409).json({ ok: false, error: '这首歌已不在服务器上，不再加入作品库', errorCode: 'WORK_JOB_MISSING' });
     }
     const r = await upsertWork(owner, { ...work, userId: owner });
     res.json(r);
