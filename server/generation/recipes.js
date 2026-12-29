@@ -71,7 +71,10 @@ export const RECIPES = [
   // ── 阳光流行 pop ──────────────────────────────────────────────
   R('pop', 'dancepop', '劲歌热舞', 'k-pop style dance pop',
     'punchy dance drums, synth bass, snaps', 'shiny synth hook',
-    'bright energetic vocal with group chants', [118, 128], 'chant', { groove: true, scenes: ['singing', 'laughter', 'rhythm'], neg: NO_SOFT }),
+    'bright energetic vocal with group chants', [118, 128], 'chant', { groove: true, scenes: ['singing', 'laughter', 'rhythm', 'shout'], neg: NO_SOFT }),
+  R('pop', 'softpop', '舒缓流行', 'soft pop, warm acoustic pop',
+    'brushed drums, warm round bass', 'electric piano and gentle strings',
+    'warm intimate vocal', [72, 88], 'pop', { energy: 'low', scenes: ['recitation', 'whisper', 'singing'], neg: 'edm, metal, rap' }),
   R('pop', 'citypop', '城市流行', 'city pop, retro funk',
     'tight funk drums, slap bass', 'electric piano and bright synths',
     'smooth breezy vocal', [104, 118], 'pop', { groove: true, scenes: ['city', 'singing', 'laughter'], neg: 'metal, folk' }),
@@ -86,7 +89,7 @@ export const RECIPES = [
     'powerful bright vocal', [120, 138], 'pop', { energy: 'high', scenes: ['shout', 'laughter', 'singing'], neg: 'ballad' }),
   R('pop', 'ostpop', '影视主题曲', 'cinematic pop, film soundtrack',
     'big cinematic drums, deep bass swells', 'soaring strings',
-    'emotional powerful vocal', [70, 84], 'pop', { scenes: ['sea', 'nature', 'singing'], neg: 'edm, rap' }),
+    'emotional powerful vocal', [70, 84], 'pop', { scenes: ['sea', 'nature', 'singing', 'recitation'], neg: 'edm, rap' }),
 
   // ── 热血摇滚 rock ─────────────────────────────────────────────
   R('rock', 'bandrock', '乐队摇滚', 'indie rock, live band',
@@ -111,7 +114,7 @@ export const RECIPES = [
   // ── 温暖民谣 folk ─────────────────────────────────────────────
   R('folk', 'indiefolk', '独立民谣', 'indie folk',
     'brushed drums, warm upright bass', 'fingerpicked acoustic guitar',
-    'warm natural vocal', [76, 88], 'pop', { energy: 'low', scenes: ['speech', 'singing'], neg: 'edm, metal' }),
+    'warm natural vocal', [76, 88], 'pop', { energy: 'low', scenes: ['speech', 'singing', 'recitation'], neg: 'edm, metal' }),
   R('folk', 'folkrock', '民谣摇滚', 'folk rock, stomp',
     'stomping kick and claps, driving bass', 'strummed acoustic guitar and banjo',
     'hearty group vocal', [112, 126], 'chant', { groove: true, scenes: ['laughter', 'rhythm', 'singing'], neg: 'edm' }),
@@ -143,7 +146,10 @@ export const RECIPES = [
     'soaring operatic vocal', [72, 88], 'poetic', { scenes: ['sea', 'nature', 'recitation'], neg: 'rap' }),
   R('guofeng', 'guofengpop', '国风流行', 'guofeng pop',
     'modern pop drums, bass guitar', 'guzheng and dizi',
-    'clear sweet vocal', [88, 104], 'poetic', { scenes: ['singing', 'speech'], neg: 'metal' }),
+    'clear sweet vocal', [88, 104], 'poetic', { scenes: ['singing', 'speech', 'recitation'], neg: 'metal' }),
+  R('guofeng', 'jiangnan', '江南小调', 'chinese folk song, jiangnan xiaodiao',
+    'gentle woodblock and frame drum, soft plucked bass', 'erhu, pipa and bamboo flute',
+    'sweet tender folk vocal', [70, 86], 'poetic', { scenes: ['recitation', 'singing', 'nature'], neg: 'edm, metal, rap' }),
 
   // ── 松弛爵士 jazz ─────────────────────────────────────────────
   R('jazz', 'lounge', '慵懒爵士', 'lounge jazz',
@@ -178,6 +184,9 @@ export const RECIPES = [
   R('musicbox', 'dreamambient', '梦境氛围', 'dreamy ambient pop',
     'slow soft pulse, sub swells', 'music box and harp',
     'angelic breathy vocal', [64, 78], 'poetic', { energy: 'low', scenes: ['sea', 'nature', 'whisper'], neg: 'drums kit, metal' }),
+  R('musicbox', 'flowpiano', '流淌钢琴', 'new age, flowing piano song',
+    'light soft pulse, gentle shaker', 'flowing piano arpeggios and cello',
+    'airy soft vocal', [66, 80], 'poetic', { scenes: ['recitation', 'sea', 'nature', 'whisper'], neg: 'metal, rap, edm' }),
   R('musicbox', 'orchestral', '交响史诗', 'epic orchestral',
     'timpani and taiko, deep low strings', 'sweeping strings and choir',
     'soaring operatic soprano vocal', [68, 84], 'poetic', { scenes: ['sea', 'nature'], neg: 'edm, rap' }),

@@ -110,23 +110,32 @@ export async function expandLyrics({ analysis, style, mood, direction = '', dura
   ];
   const ask = (msgs, thinking, timeoutMs = 0) => callLyricsModel({ base, key, model, messages: msgs, thinking, timeoutMs });
 
-  // 快写为主、思考兜底（2026-12-29 实测，同一套真实提示词）：
-  //   · deepseek-v4.1-flash 默认先「思考」约 2800 token，写一首 19–24 秒，偶尔 27–63 秒；
-  //   · 关掉思考 1.2–2.4 秒，9 版里 6 版一次合格；不合格的多是末尾多一段 [Outro]，或字数差一点。
-  //   流程：快写 →（本地修：去掉多出来的尾段）→ 合格就用；
-  //         否则带着具体问题快改一次 → 仍不合格才用思考模式重写，且最多等 LYRICS_THINK_TIMEOUT_MS（默认 25 秒），
-  //         超时就用几版里最接近预算的那版。R9 的字数预算仍是硬约束（只留约 10% 的容差）。
+  // 快写为主（2026-12-29 实测，同一套真实提示词）：
+  //   · 关掉思考每版 1–4 秒，约 9 成一次合格；不合格的多是末尾多一段，或字数差一点；
+  //   · 线上偶发：快改一次原样返回同一版，再进思考模式等满 18 秒 —— 用户白等 20 秒。
+  //   流程（全程通常 2–4 秒）：
+  //     1. 同时写两版（多一次文本调用，约 0.1 分钱），哪版先合格用哪版，不等另一版；
+  //     2. 都不合格 → 拿最接近的一版带着具体问题快改一次；
+  //     3. 仍不合格但差得不多（字数在预算 70%–115%、段落都在）→ 直接用，歌只是短 / 长十几秒；
+  //     4. 差得太远才用思考模式重写，最多等 LYRICS_THINK_TIMEOUT_MS（默认 12 秒），超时用最接近的一版。
   //   DEEPSEEK_THINKING=1 直接走思考模式（不限时，等同旧行为）。
   if (String(process.env.DEEPSEEK_THINKING || '0') === '1') return ask(messages, true);
 
   const drafts = [];
-  const first = repairLyricsShape(await ask(messages, false), brief);
-  drafts.push(first);
-  const check1 = checkLyricsShape(first, brief);
-  if (check1.ok) return first;
+  let lastErr = null;
+  const fastDraft = () => ask(messages, false).catch((e) => { lastErr = e; throw e; }).then((raw) => {
+    const d = repairLyricsShape(raw, brief);
+    drafts.push(d);
+    return d;
+  });
+  const firstOk = await firstPassing([fastDraft(), fastDraft()], (d) => checkLyricsShape(d, brief).ok);
+  if (firstOk) return firstOk;
+  if (!drafts.length) throw lastErr || new Error('写词模型没有返回内容');
 
+  const closest = pickClosestDraft(drafts, brief);
+  const check1 = checkLyricsShape(closest, brief);
   const fixedRaw = await ask(
-    [...messages, { role: 'assistant', content: first }, { role: 'user', content: check1.fix }],
+    [...messages, { role: 'assistant', content: closest }, { role: 'user', content: check1.fix }],
     false,
   ).catch(() => '');
   if (fixedRaw) {
@@ -134,15 +143,38 @@ export async function expandLyrics({ analysis, style, mood, direction = '', dura
     drafts.push(fixed);
     if (checkLyricsShape(fixed, brief).ok) return fixed;
   }
+  const best = pickClosestDraft(drafts, brief);
+  if (closeEnough(best, brief)) return best;
 
-  const thinkTimeout = Number(process.env.LYRICS_THINK_TIMEOUT_MS || 18_000);
+  const thinkTimeout = Number(process.env.LYRICS_THINK_TIMEOUT_MS || 12_000);
   try {
     const slow = repairLyricsShape(await ask(messages, true, thinkTimeout), brief);
     if (slow) return slow;
   } catch {
     // 思考模式超时 / 失败：用最接近预算的一版，总比整单失败好（上层还有安全检测与时长兜底）
   }
-  return pickClosestDraft(drafts, brief);
+  return best;
+}
+
+/** 几个并行的候选里，第一个满足条件的立即返回（不等其余）；都不满足返回空串。单个失败不影响其余。 */
+function firstPassing(promises, ok) {
+  return new Promise((resolve) => {
+    let left = promises.length;
+    const done = () => { if (--left === 0) resolve(''); };
+    for (const p of promises) {
+      p.then((v) => { if (v && ok(v)) resolve(v); else done(); }, done);
+    }
+  });
+}
+
+/** 差得不多：字数在预算 70%–115%，要求的每种段落都在 —— 直接用，不再花十几秒让模型重写 */
+export function closeEnough(raw, brief) {
+  const { lyrics } = splitLyricsTitle(raw || '');
+  if (!lyrics.trim()) return false;
+  const m = measureLyrics(lyrics, brief);
+  const got = m.sections.map((x) => String(x).toLowerCase());
+  const want = [...new Set((brief.structure || []).map((x) => String(x).toLowerCase()))];
+  return m.chars >= Math.floor(brief.min * 0.7) && m.chars <= Math.ceil(brief.max * 1.15) && want.every((w) => got.includes(w));
 }
 
 /** 一次写词调用。返回**纯字符串**（不要在上面挂属性：字符串是原始值） */

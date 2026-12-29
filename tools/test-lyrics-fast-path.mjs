@@ -6,7 +6,7 @@ process.env.DEEPSEEK_API_KEY = 'test';
 process.env.QWEN_BASE_URL = 'https://example.invalid/v1';
 process.env.QWEN_API_KEY = 'test';
 
-const { expandLyrics, checkLyricsShape, repairLyricsShape } = await import('../server/providers/lyrics.js');
+const { expandLyrics, checkLyricsShape, repairLyricsShape, closeEnough } = await import('../server/providers/lyrics.js');
 const { analyzeAudio } = await import('../server/providers/audio.js');
 const { buildLyricBrief } = await import('../server/utils/lengthModel.js');
 
@@ -72,44 +72,68 @@ await ok('checkLyricsShape: 没有副歌给出结构要求', () => {
   assert.match(r.fix, /段落结构必须严格是/);
 });
 
-await ok('第一版合格 → 只调一次，且不开思考', async () => {
+await ok('同时写两版，都合格 → 用先回来的那版，不开思考、不快改', async () => {
   stubFetch([GOOD]);
   const out = await expandLyrics(args);
   assert.equal(out, GOOD);
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0].enable_thinking, false);
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every((c) => c.enable_thinking === false));
 });
 
-await ok('第一版多一段 [Outro] → 本地修好、只调一次', async () => {
+await ok('一版多一段 [Outro] → 本地修好即可用', async () => {
   stubFetch([EXTRA_OUTRO]);
   const out = await expandLyrics(args);
   assertSameSong(out, GOOD);
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, 2);
 });
 
-await ok('第一版超字数 → 带着修改要求快改一次（不开思考）', async () => {
+await ok('一版超字数、另一版合格 → 直接用合格那版，不再快改', async () => {
   stubFetch([LONG, GOOD]);
   const out = await expandLyrics(args);
   assert.equal(out, GOOD);
   assert.equal(calls.length, 2);
-  assert.equal(calls[1].enable_thinking, false);
-  const lastUser = calls[1].messages.at(-1);
-  assert.equal(lastUser.role, 'user');
-  assert.match(lastUser.content, /超出上限/);
-  assert.equal(calls[1].messages.at(-2).role, 'assistant');
 });
 
-await ok('快改仍不合格 → 用思考模式重写原题', async () => {
-  stubFetch([LONG, WRONG_SHAPE, GOOD]);
+await ok('一版报错、另一版合格 → 照样用', async () => {
+  stubFetch([new Error('flaky'), GOOD]);
+  const out = await expandLyrics(args);
+  assert.equal(out, GOOD);
+});
+
+await ok('两版都超字数 → 带着修改要求快改一次（不开思考）', async () => {
+  stubFetch([LONG, LONG, GOOD]);
   const out = await expandLyrics(args);
   assert.equal(out, GOOD);
   assert.equal(calls.length, 3);
-  assert.equal(calls[2].enable_thinking, true);
-  assert.equal(calls[2].messages.length, 2, '思考模式重写用原始提示词，不带失败稿');
+  assert.equal(calls[2].enable_thinking, false);
+  const lastUser = calls[2].messages.at(-1);
+  assert.equal(lastUser.role, 'user');
+  assert.match(lastUser.content, /超出上限/);
+  assert.equal(calls[2].messages.at(-2).role, 'assistant');
 });
 
-await ok('思考模式也报错 → 退回字数最接近预算的一版，不让整单失败', async () => {
-  stubFetch([LONG, WRONG_SHAPE, new Error('boom')]);
+await ok('快改后仍略短（预算 70%–85%）→ 直接用，不进思考模式', async () => {
+  const SHORT = song(Math.floor((brief.min * 0.78) / brief.structure.length));
+  assert.equal(checkLyricsShape(SHORT, brief).ok, false);
+  assert.equal(closeEnough(SHORT, brief), true);
+  stubFetch([SHORT, SHORT, SHORT]);
+  const out = await expandLyrics(args);
+  assert.equal(out, SHORT);
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every((c) => c.enable_thinking === false));
+});
+
+await ok('差得太远（没有副歌）→ 用思考模式重写原题', async () => {
+  stubFetch([WRONG_SHAPE, WRONG_SHAPE, WRONG_SHAPE, GOOD]);
+  const out = await expandLyrics(args);
+  assert.equal(out, GOOD);
+  assert.equal(calls.length, 4);
+  assert.equal(calls[3].enable_thinking, true);
+  assert.equal(calls[3].messages.length, 2, '思考模式重写用原始提示词，不带失败稿');
+});
+
+await ok('思考模式也报错 → 退回最接近预算的一版，不让整单失败', async () => {
+  stubFetch([WRONG_SHAPE, WRONG_SHAPE, WRONG_SHAPE, new Error('boom')]);
   const out = await expandLyrics(args);
   assert.equal(out, WRONG_SHAPE);
 });
@@ -117,7 +141,7 @@ await ok('思考模式也报错 → 退回字数最接近预算的一版，不�
 await ok('思考模式超时（LYRICS_THINK_TIMEOUT_MS）→ 不再等，用最接近的一版', async () => {
   process.env.LYRICS_THINK_TIMEOUT_MS = '200';
   try {
-    stubFetch([LONG, WRONG_SHAPE, GOOD]);
+    stubFetch([WRONG_SHAPE, WRONG_SHAPE, WRONG_SHAPE, GOOD]);
     const fast = globalThis.fetch;
     globalThis.fetch = (url, init) => {
       if (!JSON.parse(init.body).enable_thinking) return fast(url, init);
@@ -134,7 +158,7 @@ await ok('思考模式超时（LYRICS_THINK_TIMEOUT_MS）→ 不再等，用最�
   }
 });
 
-await ok('第一版就报错 → 照常抛出（上层按失败处理）', async () => {
+await ok('两版都报错 → 照常抛出（上层按失败处理）', async () => {
   stubFetch([new Error('down')]);
   await assert.rejects(() => expandLyrics(args), /DeepSeek 请求失败 500/);
 });

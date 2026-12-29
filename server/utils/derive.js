@@ -14,7 +14,7 @@
 import { mkdir, access, stat } from 'node:fs/promises';
 import path from 'node:path';
 
-import { ffmpegExec, isFfmpegUsable } from './transcode.js';
+import { ffmpegExec, isFfmpegUsable, mp3Level } from './transcode.js';
 import { keyToFs, publicPathToKey, fsToPublicPath } from '../store/objectStore.js';
 
 const AUDIO_DIR = process.env.AUDIO_STORE_DIR || 'public/audio';
@@ -79,7 +79,7 @@ function codecArgs(format) {
       return ['-c:a', 'aac', '-b:a', '192k'];
     case 'mp3':
     default:
-      return ['-c:a', 'libmp3lame', '-b:a', '192k', '-id3v2_version', '3'];
+      return ['-c:a', 'libmp3lame', '-b:a', '192k', '-compression_level', mp3Level(), '-id3v2_version', '3'];
   }
 }
 

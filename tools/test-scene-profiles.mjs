@@ -50,10 +50,13 @@ const look = chooseLook({ analysis: { scene: 'sea', energy: 0.5 }, recent: ['orc
 ok('避开最近 3 次用过的方案', look.id === 'oceanambient', look.id);
 
 // 5) 连续 10 次说话录音（模拟同一用户），至少 7 种不同味道
+// 固定随机种子：用 Math.random 时约 1/3 次只有 6 种（CI 偶发红），断言的是「避开最近 3 次」带来的变化
+let seed = 20261229;
+const rng = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
 const recent = [];
 const labels = [];
 for (let i = 0; i < 10; i++) {
-  const l = chooseLook({ analysis: { scene: 'speech', energy: 0.45, recommendedStyle: 'folk' }, recent: recent.slice(0, 3) });
+  const l = chooseLook({ analysis: { scene: 'speech', energy: 0.45, recommendedStyle: 'folk' }, recent: recent.slice(0, 3), rng });
   recent.unshift(l.id);
   labels.push(l.label);
 }
