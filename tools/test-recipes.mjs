@@ -94,6 +94,38 @@ await test('避开最近用过的配方', () => {
   assert.ok(hits < 40 * 0.25, `最近用过的还被挑中 ${hits} 次`);
   assert.equal(again.length, 40);
 });
+console.log('挑配方：同一种录音也要有惊喜');
+await test('朗诵 → 至少 6 种做法轮着出（古风 / 江南小调 / 舒缓流行 / 流淌钢琴 / 民谣…），不往说唱上带', () => {
+  const poem = { audioType: 'human_voice', scene: 'recitation', energy: 0.3, delivery: 'recite', groove: 'light', recommendedStyle: 'guofeng', features: { bpm: 77, bpmConfidence: 0.12 } };
+  const picks = many(poem, {}, 120);
+  const ids = new Set(picks.map((r) => r.id));
+  assert.ok(ids.size >= 6, [...ids].join(','));
+  assert.ok(picks.every((r) => r.form !== 'rap'), '朗诵出了说唱');
+  assert.ok(new Set(picks.map((r) => r.family)).size >= 3, '家族太单一');
+  assert.ok(picks.filter((r) => r.id === 'guqin').length < picks.length * 0.3, '古琴吟唱占比太高');
+});
+await test('激烈高喊 → 摇滚 / 金属 / 舞曲 / 说唱都可能，至少 6 种', () => {
+  const shout = { audioType: 'human_voice', scene: 'shout', energy: 0.9, delivery: 'speak', groove: 'none', recommendedStyle: 'rock' };
+  const picks = many(shout, {}, 120);
+  assert.ok(new Set(picks.map((r) => r.id)).size >= 6);
+  const fams = new Set(picks.map((r) => r.family));
+  assert.ok(fams.has('rock') && fams.has('edm'), [...fams].join(','));
+  assert.ok(picks.every((r) => r.energy !== 'low'), '高能录音出了安静做法');
+});
+await test('宝宝声音 → 只在童趣 / 治愈家族里挑', () => {
+  const baby = { audioType: 'human_voice', scene: 'baby', energy: 0.5, delivery: 'none', groove: 'none' };
+  for (const r of many(baby, {}, 80)) assert.equal(r.family, 'musicbox', r.id);
+});
+await test('同一位用户用同一种声音连做 5 首，至少 4 种不同', () => {
+  const hum = { audioType: 'human_voice', scene: 'singing', energy: 0.45, delivery: 'hum', groove: 'light', recommendedStyle: 'pop' };
+  for (let k = 0; k < 10; k++) {
+    // 同一位用户连做 5 首：一条随机流 + 最近 3 首避开（与线上一致）
+    const rng = seeded(1000 + k);
+    const picks = [];
+    for (let i = 0; i < 5; i++) picks.push(pickRecipe({ analysis: hum, rng, recent: picks.slice(-3).map((r) => r.id) }));
+    assert.ok(new Set(picks.map((r) => r.id)).size >= 4, picks.map((r) => r.id).join(','));
+  }
+});
 await test('STYLE_RECIPES=0 → 关掉配方，走原来的路径', () => {
   process.env.STYLE_RECIPES = '0';
   assert.equal(pickRecipe({ analysis: DISCO }), null);

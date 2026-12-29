@@ -95,9 +95,11 @@ export function scoreRecipe(r, ctx) {
   let s = 0;
   const rap = ctx.delivery === 'rap';
   if (rap) s += r.form === 'rap' ? 6 : r.groove ? 0 : -4;
+  // 唱、哼、朗诵不往说唱上带（朗诵配鼓点的情况，本地特征会先把 delivery 改成 rap）
+  if (['sing', 'hum', 'recite'].includes(ctx.delivery) && r.form === 'rap') s -= 4;
   const strongGroove = ctx.groove === 'strong' || ctx.groove === 'dance';
   if (strongGroove) s += r.groove ? 4 : -3;
-  if (ctx.groove === 'dance' && ['edm', 'pop'].includes(r.family) && r.groove) s += 2; // 舞曲律动：电子 / 流行舞曲优先于民谣跺脚
+  if (ctx.groove === 'dance') s += ['edm', 'pop'].includes(r.family) && r.groove ? 3 : r.family === 'folk' ? -2 : 0; // 舞曲律动：电子 / 流行舞曲优先，不往民谣上带
   if (r.energy && r.energy !== ctx.band) s -= 6;
   if (ctx.band === 'high' && /no drums/.test(r.rhythm)) s -= 4;
   if (r.scenes.includes(ctx.scene)) s += 3;
@@ -145,10 +147,31 @@ export function pickRecipe({ analysis = {}, knobs = {}, recent = [], rng = Math.
   if (!pool.length) return null;
   const scored = pool.map((r) => ({ r, s: scoreRecipe(r, ctx) }));
   const best = Math.max(...scored.map((x) => x.s));
-  // 只在接近最高分的几套里随机：用户拧了曲风时放宽到 3 分（家族内本来就都对口），否则 2 分
-  const margin = family ? 3 : 2;
-  const top = scored.filter((x) => x.s >= best - margin);
-  const weights = top.map((x) => 1 + (x.s - (best - margin)));
+  // 候选池：对口的做法里随机，保证每次都有惊喜（2026-12-29 用户：同一种录音要有四五个模板轮着出）。
+  //   1. 只看不「明显不对口」的（比最高分低 7 分以内：能量、说唱、律动对得上）；
+  //   2. 场景对味的够 POOL_MIN 套 → 只在场景对味里挑（分数在最高分 4 分以内，至少 POOL_MIN 套）；
+  //      不够 → 场景对味的全要，再用同家族的补，最后按分数补到 POOL_MIN；
+  //   3. 最多 POOL_MAX 套；权重拉平：最对口的大约是池里最后一名的 2–3 倍。
+  const POOL_MIN = Number(process.env.STYLE_POOL_MIN || 5);
+  const POOL_MAX = 10;
+  let ranked = [...scored].sort((x, y) => y.s - x.s).filter((x) => x.s >= best - 7);
+  // 认出是说唱：只在说唱做法里挑（老派 / 陷阱 / 旋律 / 国风 / 爵士说唱…）
+  const rapOnly = ctx.delivery === 'rap' ? ranked.filter((x) => x.r.form === 'rap') : [];
+  if (rapOnly.length >= POOL_MIN) ranked = rapOnly;
+  const sceneHit = ranked.filter((x) => x.r.scenes.includes(ctx.scene));
+  let top;
+  if (sceneHit.length >= POOL_MIN) {
+    const sceneBest = sceneHit[0].s;
+    top = sceneHit.filter((x) => x.s >= sceneBest - 4);
+    if (top.length < POOL_MIN) top = sceneHit.slice(0, POOL_MIN);
+  } else {
+    const fams = new Set(sceneHit.map((x) => x.r.family));
+    const rest = ranked.filter((x) => !sceneHit.includes(x));
+    top = [...sceneHit, ...rest.filter((x) => fams.has(x.r.family)), ...rest.filter((x) => !fams.has(x.r.family))].slice(0, POOL_MIN);
+  }
+  top = top.slice(0, POOL_MAX);
+  const floor = Math.min(...top.map((x) => x.s));
+  const weights = top.map((x) => 1 + 0.35 * (x.s - floor));
   const total = weights.reduce((a, b) => a + b, 0);
   let roll = rng() * total;
   let pick = top[top.length - 1];
