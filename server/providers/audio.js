@@ -88,6 +88,9 @@ async function callQwen({ base, key, model, format, data, stream }) {
     ],
     modalities: ['text'],
     stream,
+    // 2026-12-29 实测：qwen3.8-omni-flash 默认先「思考」400–800 token 再答，单次 12–15 秒；
+    // 关掉后 4.7–5.8 秒，场景判断一致、JSON 照样完整。要恢复思考设 QWEN_OMNI_THINKING=1。
+    enable_thinking: String(process.env.QWEN_OMNI_THINKING || '0') === '1',
   };
 
   const res = await fetch(`${base}/chat/completions`, {

@@ -8,7 +8,7 @@
 //     中快流行/摇滚 100–120 BPM 居中（150–250）。
 //   具体预算由 server/utils/lengthModel.js 按 (BPM, 目标时长) 算出，这里只负责写进提示词。
 
-import { buildLyricBrief, mmss } from '../utils/lengthModel.js';
+import { buildLyricBrief, measureLyrics, mmss } from '../utils/lengthModel.js';
 
 const ROLE = `你是中文流行歌曲作词人。用户会给你一些零碎的词句种子（可能来自哼唱/方言/英文），以及这首歌的风格与情绪方向。
 请把它们扩写成一首**完整长度歌曲**的歌词。`;
@@ -70,29 +70,145 @@ export async function expandLyrics({ analysis, style, mood, direction = '', dura
     `请严格按上面的 ${brief.min}–${brief.max} 字预算与 ${brief.structure.map((s) => `[${s}]`).join('+')} 结构输出（目标约 ${brief.target} 字 / ${mmss(brief.durationSec)}）。`,
   ].join('\n');
 
-  const body = {
-    model,
-    messages: [
-      { role: 'system', content: system },
-      { role: 'user', content: userPrompt },
-    ],
-    stream: false,
-  };
+  const messages = [
+    { role: 'system', content: system },
+    { role: 'user', content: userPrompt },
+  ];
+  const ask = (msgs, thinking, timeoutMs = 0) => callLyricsModel({ base, key, model, messages: msgs, thinking, timeoutMs });
 
-  const res = await fetch(`${base}/chat/completions`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    throw new Error(`DeepSeek 请求失败 ${res.status}: ${(await res.text()).slice(0, 400)}`);
+  // 快写为主、思考兜底（2026-12-29 实测，同一套真实提示词）：
+  //   · deepseek-v4.1-flash 默认先「思考」约 2800 token，写一首 19–24 秒，偶尔 27–63 秒；
+  //   · 关掉思考 1.2–2.4 秒，9 版里 6 版一次合格；不合格的多是末尾多一段 [Outro]，或字数差一点。
+  //   流程：快写 →（本地修：去掉多出来的尾段）→ 合格就用；
+  //         否则带着具体问题快改一次 → 仍不合格才用思考模式重写，且最多等 LYRICS_THINK_TIMEOUT_MS（默认 25 秒），
+  //         超时就用几版里最接近预算的那版。R9 的字数预算仍是硬约束（只留约 10% 的容差）。
+  //   DEEPSEEK_THINKING=1 直接走思考模式（不限时，等同旧行为）。
+  if (String(process.env.DEEPSEEK_THINKING || '0') === '1') return ask(messages, true);
+
+  const drafts = [];
+  const first = repairLyricsShape(await ask(messages, false), brief);
+  drafts.push(first);
+  const check1 = checkLyricsShape(first, brief);
+  if (check1.ok) return first;
+
+  const fixedRaw = await ask(
+    [...messages, { role: 'assistant', content: first }, { role: 'user', content: check1.fix }],
+    false,
+  ).catch(() => '');
+  if (fixedRaw) {
+    const fixed = repairLyricsShape(fixedRaw, brief);
+    drafts.push(fixed);
+    if (checkLyricsShape(fixed, brief).ok) return fixed;
   }
-  const data = await res.json();
-  const text = data?.choices?.[0]?.message?.content ?? '';
 
-  // 返回**纯字符串**：调用方需要字数统计时用 measureLyrics()（见 utils/lengthModel.js）。
-  // ⚠️ 不要在这上面挂属性 —— 字符串是原始值，Object.defineProperty 会直接抛错。
-  return String(text).replace(/```[a-z]*|```/gi, '').trim();
+  const thinkTimeout = Number(process.env.LYRICS_THINK_TIMEOUT_MS || 25_000);
+  try {
+    const slow = repairLyricsShape(await ask(messages, true, thinkTimeout), brief);
+    if (slow) return slow;
+  } catch {
+    // 思考模式超时 / 失败：用最接近预算的一版，总比整单失败好（上层还有安全检测与时长兜底）
+  }
+  return pickClosestDraft(drafts, brief);
+}
+
+/** 一次写词调用。返回**纯字符串**（不要在上面挂属性：字符串是原始值） */
+async function callLyricsModel({ base, key, model, messages, thinking, timeoutMs = 0 }) {
+  const ctrl = timeoutMs > 0 ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    const res = await fetch(`${base}/chat/completions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+      body: JSON.stringify({ model, messages, stream: false, enable_thinking: Boolean(thinking) }),
+      ...(ctrl ? { signal: ctrl.signal } : {}),
+    });
+    if (!res.ok) {
+      throw new Error(`DeepSeek 请求失败 ${res.status}: ${(await res.text()).slice(0, 400)}`);
+    }
+    const data = await res.json();
+    const text = data?.choices?.[0]?.message?.content ?? '';
+    return String(text).replace(/```[a-z]*|```/gi, '').trim();
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** 字数容差：下限放宽 10%、上限放宽 5%（超字数更伤：SUNO 唱不完会砍段落） */
+function budgetRange(brief) {
+  return { lo: Math.floor(brief.min * 0.9), hi: Math.ceil(brief.max * 1.05) };
+}
+
+/** 按 [段落] 标签切块（第一个标签之前的内容归入首块） */
+function splitSections(lyrics) {
+  const blocks = [];
+  for (const line of String(lyrics).split(/\r?\n/)) {
+    if (/^\s*\[[^\]]+\]\s*$/.test(line) || !blocks.length) blocks.push([line]);
+    else blocks[blocks.length - 1].push(line);
+  }
+  return blocks.map((b) => b.join('\n').trim()).filter(Boolean);
+}
+
+/**
+ * 本地修形：段落比要求的多（最常见是末尾多一段 [Outro]）→ 去掉多出来的尾段，
+ * 只在去掉后字数仍够下限时才修，否则原样返回。不调模型、不改任何一句歌词。
+ */
+export function repairLyricsShape(raw, brief) {
+  const text = String(raw || '').trim();
+  const want = brief.structure || [];
+  if (!text || !want.length) return text;
+  const { title, lyrics } = splitLyricsTitle(text);
+  const blocks = splitSections(lyrics);
+  if (blocks.length <= want.length) return text;
+  const kept = blocks.slice(0, want.length).join('\n\n');
+  const m = measureLyrics(kept, brief);
+  if (m.chars < budgetRange(brief).lo) return text;
+  return title ? `TITLE: ${title}\n${kept}` : kept;
+}
+
+/**
+ * 篇幅与结构是否合格（R9）。不合格时给出一句可直接发回模型的修改要求。
+ *   · 字数：落在预算内（含容差）；
+ *   · 结构：段落数与要求相同，且有主歌、有副歌（顺序小差异不影响时长，不卡）。
+ * @returns {{ok:boolean, fix?:string, chars?:number}}
+ */
+export function checkLyricsShape(raw, brief) {
+  const { lyrics } = splitLyricsTitle(raw);
+  const m = measureLyrics(lyrics, brief);
+  const { lo, hi } = budgetRange(brief);
+  const want = (brief.structure || []).map((s) => String(s).toLowerCase());
+  const got = m.sections.map((s) => String(s).toLowerCase());
+  const charsOk = m.chars >= lo && m.chars <= hi;
+  const structureOk = !want.length || (got.length === want.length && got.includes('verse') && got.includes('chorus'));
+  if (charsOk && structureOk && lyrics.trim()) return { ok: true, chars: m.chars };
+  const problems = [];
+  if (!charsOk) {
+    problems.push(m.chars > hi
+      ? `正文 ${m.chars} 字，超出上限 ${brief.max} 字，请删减到 ${brief.min}–${brief.max} 字（目标 ${brief.target} 字左右）`
+      : `正文只有 ${m.chars} 字，不足下限 ${brief.min} 字，请扩写到 ${brief.min}–${brief.max} 字（目标 ${brief.target} 字左右）`);
+  }
+  if (!structureOk) {
+    problems.push(`段落结构必须严格是 ${brief.structure.map((s) => `[${s}]`).join(' + ')}，不多不少、顺序一致`);
+  }
+  return {
+    ok: false,
+    chars: m.chars,
+    fix: `上一版不合格：${problems.join('；')}。保留歌名与好句子，按同样的格式（首行 TITLE:）只输出修改后的完整歌词。`,
+  };
+}
+
+/** 几版都不合格时，选字数离预算最近、结构最接近的一版 */
+function pickClosestDraft(drafts, brief) {
+  const want = (brief.structure || []).length;
+  let best = drafts[0] || '';
+  let bestScore = Infinity;
+  for (const d of drafts) {
+    if (!d) continue;
+    const m = measureLyrics(splitLyricsTitle(d).lyrics, brief);
+    const off = m.chars > brief.max ? m.chars - brief.max : m.chars < brief.min ? brief.min - m.chars : 0;
+    const score = off + Math.abs(m.sections.length - want) * 20;
+    if (score < bestScore) { best = d; bestScore = score; }
+  }
+  return best;
 }
 
 /**

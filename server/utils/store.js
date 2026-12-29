@@ -65,14 +65,66 @@ function resolveKey(fileBase, ext, opts) {
  *                    mp3Path?:string, mp3Bytes?:number, mp3Error?:string, error?:string}>}
  */
 export async function storeAudio(remoteUrl, fileBase, opts = {}) {
-  if (!remoteUrl) return { ok: false, error: 'remoteUrl 为空' };
+  const urls = (Array.isArray(remoteUrl) ? remoteUrl : [remoteUrl]).filter(Boolean);
+  if (!urls.length) return { ok: false, error: 'remoteUrl 为空' };
   try {
-    const res = await fetch(remoteUrl, { redirect: 'follow' });
-    if (!res.ok) return { ok: false, error: `下载失败 ${res.status}` };
+    const got = await downloadFirst(urls);
+    if (!got.ok) return { ok: false, error: got.error };
+    const { buf, url: sourceUrl } = got;
+    const stored = await storeBuffer(buf, fileBase, opts);
+    return stored.ok ? { ...stored, sourceUrl } : stored;
+  } catch (e) {
+    return { ok: false, error: String(e?.message || e) };
+  }
+}
 
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length < 1024) return { ok: false, error: `下载内容过小（${buf.length}B），可能不是音频` };
+/**
+ * 同时下载所有地址，第一个**完整**下到手（HTTP 2xx 且 ≥1KB）的赢，其余立刻中止。
+ * 全部失败才算失败，错误信息按地址顺序拼在一起。单个地址最多等 DOWNLOAD_TIMEOUT_MS（默认 180 秒）。
+ * @param {string[]} urls
+ * @returns {Promise<{ok:true, buf:Buffer, url:string} | {ok:false, error:string}>}
+ */
+export async function downloadFirst(urls, { timeoutMs = Number(process.env.DOWNLOAD_TIMEOUT_MS || 180_000) } = {}) {
+  const controllers = urls.map(() => new AbortController());
+  const errors = new Array(urls.length).fill('');
+  const timer = setTimeout(() => controllers.forEach((c) => c.abort()), timeoutMs);
+  timer.unref?.();
+  try {
+    return await new Promise((resolve) => {
+      let pending = urls.length;
+      let settled = false;
+      urls.forEach((url, i) => {
+        (async () => {
+          const res = await fetch(url, { redirect: 'follow', signal: controllers[i].signal });
+          if (!res.ok) throw new Error(`下载失败 ${res.status}`);
+          const buf = Buffer.from(await res.arrayBuffer());
+          if (buf.length < 1024) throw new Error(`下载内容过小（${buf.length}B），可能不是音频`);
+          return buf;
+        })().then(
+          (buf) => {
+            if (settled) return;
+            settled = true;
+            controllers.forEach((c, j) => { if (j !== i) c.abort(); });
+            resolve({ ok: true, buf, url });
+          },
+          (e) => {
+            errors[i] = e?.name === 'AbortError' && !settled ? `下载超时（${Math.round(timeoutMs / 1000)}s）` : String(e?.message || e);
+            if (--pending === 0 && !settled) {
+              settled = true;
+              resolve({ ok: false, error: urls.length > 1 ? errors.map((m, j) => `#${j + 1} ${m}`).join('；') : errors[0] });
+            }
+          },
+        );
+      });
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
+/** 已下载的音频 buffer → 按格式策略入库（MP3 直存 / 转 MP3 / 转码失败兜底原样存） */
+async function storeBuffer(buf, fileBase, opts = {}) {
+  try {
     const { ext, mime } = sniffAudio(buf);
 
     // 源本身就是 MP3 → 直接入库

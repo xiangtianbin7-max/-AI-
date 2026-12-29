@@ -170,6 +170,44 @@ try {
     const r = await storeAudio('', 'nope');
     ok(r.ok === false, '空 remoteUrl 被拒绝');
   }
+
+  // ── 6. 多地址同时下载：谁先完整到手用谁（2026-12-29：主地址 50KB/s、备用地址 600KB/s） ──
+  {
+    const body = Buffer.concat([Buffer.from('ID3'), Buffer.alloc(8192, 2)]);
+    const servers = [];
+    const serve = (handler) => new Promise((resolve) => {
+      const s = http.createServer(handler);
+      servers.push(s);
+      s.listen(0, '127.0.0.1', () => resolve(`http://127.0.0.1:${s.address().port}/a.mp3`));
+    });
+    // 慢地址：先给一点，3 秒后才给完
+    const slow = await serve((req, res) => {
+      res.setHeader('Content-Length', body.length);
+      res.write(body.subarray(0, 100));
+      const t = setTimeout(() => res.end(body.subarray(100)), 3000);
+      req.on('close', () => clearTimeout(t));
+    });
+    const fast = await serve((req, res) => { res.setHeader('Content-Length', body.length); res.end(body); });
+    const dead = await serve((req, res) => res.writeHead(404).end('nope'));
+    try {
+      const outDir = path.join(base, 'race');
+      await mkdir(outDir, { recursive: true });
+      const mod = await loadStore({ AUDIO_STORE_DIR: outDir, AUDIO_MP3_ONLY: '1' });
+      let t = Date.now();
+      const r = await mod.storeAudio([slow, fast], 'job_race_0');
+      ok(r.ok && r.sourceUrl === fast, '慢的排第一也不等它：用先到手的备用地址', JSON.stringify({ ok: r.ok, src: r.sourceUrl }));
+      ok(Date.now() - t < 2000, '总耗时取决于最快的地址（< 2 秒）', `${Date.now() - t}ms`);
+      const r2 = await mod.storeAudio([dead, fast], 'job_race_1');
+      ok(r2.ok && r2.sourceUrl === fast, '一个地址 404 → 用另一个');
+      const r3 = await mod.storeAudio([dead, dead], 'job_race_2');
+      ok(!r3.ok && /#1 .*404/.test(r3.error) && /#2 .*404/.test(r3.error), '全部失败 → 报错里有每个地址的原因', String(r3.error));
+      t = Date.now();
+      const r4 = await mod.downloadFirst([slow], { timeoutMs: 300 });
+      ok(!r4.ok && /超时/.test(r4.error) && Date.now() - t < 1500, '单地址卡住 → 按超时放弃，不会永远挂着', `${r4.error} ${Date.now() - t}ms`);
+    } finally {
+      for (const s of servers) { s.closeAllConnections?.(); s.close(); }
+    }
+  }
 } finally {
   srv.close();
   await rm(base, { recursive: true, force: true });
